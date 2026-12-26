@@ -2,7 +2,7 @@
 
 Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance : 18:34:00.
 
-Cet historique garde les **30 versions** publiées (v0.1.0 → v1.0.8) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
+Cet historique garde les **31 versions** publiées (v0.1.0 → v1.1.0) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
 
 Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'architecture](docs/ARCHITECTURE.md), [les tests](docs/TESTS.md) et le [rapport d'analyse](RAPPORT-ANALYSE.md). Les images de référence sont dans [`captures/`](captures/).
 
@@ -220,3 +220,15 @@ Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'a
 - **Visible** : « Créer un serveur » est actif : l'écran **Héberger** choisit un nouveau monde ou un monde sauvegardé, puis écoute sur le port 7777 en TCP et en UDP. L'écran **Rejoindre** accepte l'adresse de l'hôte (port 7777 par défaut). L'hôte fait autorité : il avance tous les joueurs à pas fixe, reçoit les entrées des invités et envoie les états et les blocs. Les invités voient les avatars, leur sac, l'heure et les modifications de blocs ; seul l'hôte sauvegarde. Le mode solo reste inchangé.
 - **Aussi** : module `src/reseau.rs` avec `std::net` et `serde_json`, sans nouvelle dépendance ; écrans `Heberger` / `Rejoindre`, rendu des avatars distants, scénario robot `multi` à deux robots (33 vérifications, TCP + UDP sur 127.0.0.1) et scénario `coop` étendu (20 vérifications), captures `--menu --ecran heberger|rejoindre`, documentation mise à jour.
 - **Défauts connus** : réseau local seulement (pas de jeu en ligne ni de détection automatique des hôtes) ; créatures, conteneurs, néfs, carillons et chantiers ne sont pas encore synchronisés.
+
+## v1.1.0 — Le contenu du joueur (étape 3)
+
+- **Date** : 26 décembre 2026 (hors défi)
+- **Visible** :
+  - **Options de monde** à la création : Paisible (sans bêtes hostiles), Difficile (faim plus rapide, encre plus haute, plus de bêtes), Marée d'encre douce ou Sans marée d'encre, Journées plus courtes (temps × 0,72), Mort définitive (retour au menu au lieu de ranimer), Sans ruines ni phares. Paisible et Difficile s'excluent ; tout est désactivé par défaut et enregistré dans le monde.
+  - **Album photo** dans le carnet (**J**, onglets Étapes, Carte, Album, Chant) : liste des photos de `mondes/photos`, aperçu 224×126, navigation, suppression, et **Encadrer** qui pose un bloc **Cadre photo** (établi : 2 planches, 1 verre) sur le mur ou le sol visé ; le nom de la photo est conservé avec le cadre dans le monde.
+  - **Balises** sur la carte : touche **B**, nom au clavier, **Poser** (ou Entrée) à la position du joueur, **Suppr.** pour retirer la dernière (64 au plus).
+  - **Composeur de carillons** : onglet Chant, grille de seize temps (0,32 s), un clic passe à la note suivante, un clic droit au silence, quatre timbres (Clair, Garance, Mousse, Azur), **Écouter**, **Effacer**, **Partager** et **Charger** via `mondes/melodie.txt` et le code `FANAL-MEL-1-<timbre>-<16 notes>`.
+  - **Phare constructible** : le **foyer** s'artisanant à l'établi (8 briques de roche, 2 éclats de luminite, 1 lentille) et se trouve au catalogue créatif ; un clic droit avec 4 éclats l'éveille, repousse l'encre à 96 blocs et l'ajoute aux points de voyage.
+- **Aussi** : module `src/album.rs`, bloc et texture `CADRE`, recettes `CADRE` et `FOYER`, champs `Meta` (`balises`, `cadres`, `melodie`, `timbre_melodie`, `paisible`, `difficile`, `encre`, `jour_court`, `mort_definitive`, `sans_ruines`), `OptionsMonde` et `Game::create_opts`, scénario robot `contenu` (19 vérifications), documentation mise à jour.
+- **Défauts connus** : les options sont fixées à la création ; le bloc Cadre photo affiche pour l'instant la même marine de nuit et garde seulement le nom de la photo dans le monde (projeter l'image choisie reste à faire) ; la mélodie est une grille personnelle distincte des carillons posés dans le monde ; toujours pas d'essai sur deux PC physiques ni sur une carte modeste.

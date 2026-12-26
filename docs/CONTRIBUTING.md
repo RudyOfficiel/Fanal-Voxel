@@ -194,7 +194,7 @@ Separe l'etat joueur dans Joueur (v1.0.7)
 
 Un bon rapport permet de reproduire le défaut :
 
-1. **Version** : elle est en bas à gauche du menu principal (`FANAL 1.0.8`) et dans les propriétés de l'exécutable.
+1. **Version** : elle est en bas à gauche du menu principal (`FANAL 1.1.0`) et dans les propriétés de l'exécutable.
 2. **Environnement** : Windows 10 ou 11, carte graphique et pilote, usage ou non de `FANAL_API=logiciel`. Sous Linux, précisez le pilote Vulkan.
 3. **Étapes** : ce que vous avez fait, dans l'ordre, en partant si possible d'un monde neuf (nom et graine si ce n'est pas un monde neuf).
 4. **Attendu / obtenu** : ce que vous pensiez voir et ce qui s'est produit.
