@@ -303,7 +303,7 @@ Pourquoi ce choix ? Le réseau local et `std::net` évitent une dépendance lour
 
 - Un seul fil pour la logique et le rendu : `Game` et `App` ne sont pas conçus pour être partagés entre fils. Les tâches de fond du monde communiquent par canal et résultats appliqués sur le fil principal.
 - Le robot exige un adaptateur graphique (sauf `FANAL_API=logiciel`, DirectX 12 uniquement).
-- Aucune reprise sur perte de périphérique graphique (`DeviceLost`, `OutOfMemory`) : le jeu s'arrête et écrit `plantage.log`.
+- Perte de périphérique graphique (`DeviceLost`, `OutOfMemory`, erreur de validation wgpu) : les callbacks de `Renderer` retiennent un message clair ; le jeu sauvegarde la partie, écrit `plantage.log`, affiche une boîte d'erreur sous Windows et quitte proprement. Les erreurs de surface sont reconfigurées ; il n'y a pas encore de recréation complète du `Renderer` à chaud.
 - `Game` reste un objet central avec une soixantaine de champs `pub`, même si l'état d'un joueur est désormais isolé dans `Joueur`. Les tests unitaires ne couvrent que les sauvegardes et l'état des écrans de chargement ; le reste passe par des scénarios de bout en bout.
 - Le texte du jeu est en français dans le code, sans internationalisation.
 - Le multijoueur fonctionne en réseau local seulement (2 à 4 joueurs) : pas de jeu en ligne ni de détection automatique d'hôte ; les créatures, conteneurs, néfs, carillons et chantiers ne sont pas encore synchronisés. Les avatars, les sacs, l'heure, les phares et les blocs le sont.

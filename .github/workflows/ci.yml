@@ -36,6 +36,28 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Tests sans GPU
         run: cargo test --locked
+  fumee-robot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dépendances graphiques et audio
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev mesa-vulkan-drivers xvfb libxkbcommon-x11-0
+      - name: Compiler le robot
+        run: cargo build --release --locked --features robot
+      - name: Scénarios de fumée (coop, base, multi)
+        run: |
+          export FANAL_MONDES="$(mktemp -d)"
+          export WGPU_BACKEND=vulkan
+          Xvfb :99 -screen 0 1280x720x24 >/tmp/xvfb.log 2>&1 &
+          export DISPLAY=:99
+          sleep 1
+          for scenario in coop base multi; do
+            echo "--- $scenario ---"
+            target/release/fanal --test "$scenario"
+          done
   windows:
     runs-on: windows-latest
     timeout-minutes: 30

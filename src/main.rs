@@ -68,6 +68,8 @@ struct Win {
     app: App,
     size: (u32, u32),
     dirty: bool,
+    /// échecs de présentation consécutifs de la surface
+    pertes_surface: u8,
 }
 struct Main {
     inst: wgpu::Instance,
@@ -131,6 +133,7 @@ impl ApplicationHandler for Main {
                 app,
                 size: (s.width, s.height),
                 dirty: true,
+                pertes_surface: 0,
             })
         };
         match mk() {
@@ -277,15 +280,46 @@ impl ApplicationHandler for Main {
                 }
                 let f = w.app.tick(&mut w.r, &self.inp, dt, w.size.0, w.size.1);
                 self.inp.end();
+                if let Some(e) = w.r.erreur_gpu() {
+                    self.err = Some(e);
+                    el.exit();
+                    return;
+                }
                 match w.surf.get_current_texture() {
                     Ok(t) => {
                         let v = t.texture.create_view(&Default::default());
                         w.r.draw(&f, w.size.0, w.size.1, Some(&v));
                         w.win.pre_present_notify();
                         t.present();
+                        w.pertes_surface = 0;
+                    }
+                    Err(wgpu::SurfaceError::OutOfMemory) => {
+                        self.err = Some(
+                            "Mémoire graphique insuffisante : le jeu s'arrête proprement ; la partie a été sauvegardée."
+                                .into(),
+                        );
+                        el.exit();
+                        return;
                     }
                     Err(wgpu::SurfaceError::Timeout) => {}
-                    Err(_) => w.dirty = true,
+                    Err(e) => {
+                        // Surface perdue ou périmée : une reconfiguration suffit le plus souvent.
+                        // Après plusieurs échecs rapprochés, on sort proprement au lieu de boucler.
+                        w.pertes_surface = w.pertes_surface.saturating_add(1);
+                        if w.pertes_surface > 5 {
+                            self.err = Some(format!(
+                                "La surface graphique est perdue ({e}). Le jeu s'arrête proprement ; la partie a été sauvegardée."
+                            ));
+                            el.exit();
+                            return;
+                        }
+                        w.dirty = true;
+                    }
+                }
+                if let Some(e) = w.r.erreur_gpu() {
+                    self.err = Some(e);
+                    el.exit();
+                    return;
                 }
                 w.app.garder_vue(&w.r);
                 if w.app.shot {
@@ -355,6 +389,28 @@ fn icon() -> Option<Icon> {
     Icon::from_rgba(icon_px(64)?, 64, 64).ok()
 }
 
+/// Message clair sous Windows quand la fenêtre se ferme sans console visible.
+#[cfg(windows)]
+fn montrer_erreur(texte: &str) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(
+            hwnd: *mut std::ffi::c_void,
+            texte: *const u16,
+            titre: *const u16,
+            type_: u32,
+        ) -> i32;
+    }
+    let u = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+    let (t, c) = (u(texte), u("FANAL — erreur graphique"));
+    // 0x10 = icône d'erreur ; le message est aussi écrit dans plantage.log
+    unsafe {
+        MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), 0x10);
+    }
+}
+#[cfg(not(windows))]
+fn montrer_erreur(_texte: &str) {}
+
 fn main() {
     // consigne les plantages à côté des mondes, utile en version fenêtrée
     std::panic::set_hook(Box::new(|i| {
@@ -402,6 +458,7 @@ fn main() {
         let _ = std::fs::create_dir_all(save::root());
         let _ = std::fs::write(save::root().join("plantage.log"), &e);
         eprintln!("{e}");
+        montrer_erreur(&e);
         std::process::exit(1);
     }
     // les mondes sont déjà enregistrés : sortie immédiate, sans attendre la carte graphique

@@ -316,6 +316,6 @@ Pour repartir de zéro : fermez le jeu et supprimez ce dossier (ou videz le doss
 - Les habitants rebâtissent depuis la façade et ne dorment pas ; une lanterne céleste ne compose pas la pierre de veille.
 - Les boutons de la souris ne se réassignent pas. L'annulation (**U**) oublie les gestes à la fermeture du monde.
 - Le multijoueur est limité au réseau local (2 à 4 joueurs) : pas de jeu en ligne, pas de détection automatique des hôtes, et les créatures, conteneurs, néfs, carillons et chantiers ne sont pas encore synchronisés. Les avatars et les blocs le sont (scénario `multi`).
-- Testé sur une seule machine : Windows 11, GeForce RTX 4060. Les essais automatisés tournent aussi sous Linux avec llvmpipe (Vulkan logiciel).
+- Testé sur une seule machine : Windows 11, GeForce RTX 4060. Les essais automatisés tournent aussi sous Linux avec llvmpipe (Vulkan logiciel). En cas de perte de la carte graphique, le jeu affiche un message, sauvegarde la partie et se ferme proprement ; il ne recrée pas encore le moteur de rendu à chaud.
 
 Ce que chaque version a apporté : [VERSIONS.md](VERSIONS.md).

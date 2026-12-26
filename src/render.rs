@@ -7,6 +7,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, Mat4, Vec3, Vec4};
 use rustc_hash::FxHashMap;
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex};
 use wgpu::util::DeviceExt;
 
 pub const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -357,6 +358,8 @@ pub struct Renderer {
     pub stats: [usize; 3],
     /// incidents de rendu (mémoire vidéo insuffisante…), remontés au joueur
     incidents: Vec<String>,
+    /// panne fatale signalée par wgpu (périphérique perdu, mémoire, erreur de validation)
+    erreur_gpu: Arc<Mutex<Option<String>>>,
     pub format: wgpu::TextureFormat,
 }
 struct Pipes {
@@ -463,6 +466,39 @@ impl Renderer {
             None,
         ))
         .map_err(|e| e.to_string())?;
+        // Une panne du pilote ou une erreur de validation ne doit pas faire paniquer le jeu :
+        // on retient un message clair, et la boucle principale s'arrête proprement.
+        let erreur_gpu: Arc<Mutex<Option<String>>> = Default::default();
+        {
+            let erreur = erreur_gpu.clone();
+            dev.set_device_lost_callback(move |raison, message| {
+                if matches!(raison, wgpu::DeviceLostReason::Destroyed) && message.is_empty() {
+                    return;
+                }
+                let detail = if message.is_empty() {
+                    format!("{raison:?}")
+                } else {
+                    message
+                };
+                let mut e = erreur.lock().unwrap_or_else(|e| e.into_inner());
+                if e.is_none() {
+                    *e = Some(format!(
+                        "Périphérique graphique perdu ({detail}). Le jeu s'arrête proprement ; la partie a été sauvegardée."
+                    ));
+                }
+            });
+        }
+        {
+            let erreur = erreur_gpu.clone();
+            dev.on_uncaptured_error(Box::new(move |err: wgpu::Error| {
+                let mut e = erreur.lock().unwrap_or_else(|e| e.into_inner());
+                if e.is_none() {
+                    *e = Some(format!(
+                        "Erreur graphique : {err}. Le jeu s'arrête proprement ; la partie a été sauvegardée."
+                    ));
+                }
+            }));
+        }
         // limites réellement accordées : les arènes s'y tiennent et signalent si elles sont pleines
         let dlim = dev.limits();
         let (max_buf, storage) = (dlim.max_buffer_size, dlim.max_storage_buffer_binding_size);
@@ -1281,6 +1317,7 @@ impl Renderer {
             shadows: true,
             stats: [0; 3],
             incidents: vec![],
+            erreur_gpu,
             format,
         };
         // modèle 0 : cube texturé générique, remplacé au besoin
@@ -1405,6 +1442,13 @@ impl Renderer {
         if self.incidents.len() < 16 && !self.incidents.contains(&msg) {
             self.incidents.push(msg);
         }
+    }
+    /// Panne graphique fatale à signaler au joueur, s'il y en a une.
+    pub fn erreur_gpu(&self) -> Option<String> {
+        self.erreur_gpu
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
     /// Incidents de rendu en attente (mémoire vidéo insuffisante, réserve saturée…).
     pub fn prendre_incidents(&mut self) -> Vec<String> {
