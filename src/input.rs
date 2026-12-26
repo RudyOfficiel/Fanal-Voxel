@@ -26,6 +26,15 @@ impl Input {
     pub fn hit(&self, k: KeyCode) -> bool {
         self.pressed.contains(&k)
     }
+    /// Copie pour un sous-pas réseau : garde les touches et clics tenus, sans impulsion.
+    pub fn tenue(&self) -> Input {
+        Input {
+            held: self.held.clone(),
+            lmb: self.lmb,
+            rmb: self.rmb,
+            ..Default::default()
+        }
+    }
     /// Oublie les impulsions d'une image, garde les touches tenues.
     pub fn end(&mut self) {
         self.pressed.clear();

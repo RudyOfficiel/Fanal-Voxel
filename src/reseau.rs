@@ -1,0 +1,734 @@
+//! Multijoueur en réseau local : l'hôte fait autorité, l'invité envoie ses entrées.
+//!
+//! - TCP : arrivée d'un invité (`Bonjour`), monde initial (`Bienvenue`), blocs modifiés.
+//! - UDP : entrées de l'invité vers l'hôte, états de l'hôte vers les invités.
+//!
+//! Aucune dépendance réseau : `std::net` et `serde_json` suffisent.
+use crate::game::Meta;
+use crate::input::Input;
+use crate::items::Stack;
+use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::Duration;
+use winit::keyboard::KeyCode as K;
+
+pub const PORT_DEFAUT: u16 = 7777;
+pub const MAX_JOUEURS: usize = 4;
+const TAILLE_MAX: usize = 16 * 1024 * 1024;
+
+/// Rôle de cette machine dans la partie en cours.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum RoleJeu {
+    #[default]
+    Solo,
+    Hote,
+    Invite,
+}
+
+/// Entrées d'un joueur, envoyées de l'invité à l'hôte.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct EntreeJoueur {
+    /// avant (+1) / arrière (−1)
+    pub avant: i8,
+    /// droite (+1) / gauche (−1)
+    pub cote: i8,
+    pub saut: bool,
+    pub saut_presse: bool,
+    pub accroupi: bool,
+    pub courir: bool,
+    pub gauche: bool,
+    pub droite: bool,
+    pub gauche_pressee: bool,
+    pub droite_pressee: bool,
+    pub milieu_presse: bool,
+    pub molette: f32,
+    /// mouvement brut de la souris
+    pub regard: [f32; 2],
+    /// case choisie (0 à 8), ou −1
+    pub case: i8,
+    pub lacher: bool,
+    pub allumer: bool,
+    pub annuler: bool,
+    pub forme: bool,
+    pub vol: bool,
+}
+
+const CASES: [K; 9] = [
+    K::Digit1,
+    K::Digit2,
+    K::Digit3,
+    K::Digit4,
+    K::Digit5,
+    K::Digit6,
+    K::Digit7,
+    K::Digit8,
+    K::Digit9,
+];
+
+impl EntreeJoueur {
+    pub fn depuis_input(i: &Input) -> EntreeJoueur {
+        let ax = |a: K, b: K| i.down(a) as i8 - i.down(b) as i8;
+        EntreeJoueur {
+            avant: ax(K::KeyW, K::KeyS),
+            cote: ax(K::KeyD, K::KeyA),
+            saut: i.down(K::Space),
+            saut_presse: i.hit(K::Space),
+            accroupi: i.down(K::ShiftLeft),
+            courir: i.down(K::ControlLeft),
+            gauche: i.lmb,
+            droite: i.rmb,
+            gauche_pressee: i.lmb_p,
+            droite_pressee: i.rmb_p,
+            milieu_presse: i.mmb_p,
+            molette: i.wheel,
+            regard: [i.look.0, i.look.1],
+            case: CASES.iter().position(|k| i.hit(*k)).map_or(-1, |k| k as i8),
+            lacher: i.hit(K::KeyG),
+            allumer: i.hit(K::KeyL),
+            annuler: i.hit(K::KeyU),
+            forme: i.hit(K::KeyR),
+            vol: i.hit(K::KeyF),
+        }
+    }
+    /// Efface les impulsions (une seule fois par paquet) et garde l'état tenu.
+    pub fn effacer_impulsions(&mut self) {
+        self.saut_presse = false;
+        self.gauche_pressee = false;
+        self.droite_pressee = false;
+        self.milieu_presse = false;
+        self.molette = 0.0;
+        self.regard = [0.0, 0.0];
+        self.case = -1;
+        self.lacher = false;
+        self.allumer = false;
+        self.annuler = false;
+        self.forme = false;
+        self.vol = false;
+    }
+    pub fn tenue(&self) -> EntreeJoueur {
+        let mut e = self.clone();
+        e.effacer_impulsions();
+        e
+    }
+    /// Reconstruit une `Input` pour la simulation de l'hôte.
+    pub fn vers_input(&self) -> Input {
+        let mut i = Input::default();
+        let mut tenir = |k: K, v: bool, presse: bool| {
+            if v {
+                i.held.insert(k);
+                if presse {
+                    i.pressed.push(k);
+                }
+            }
+        };
+        tenir(K::KeyW, self.avant > 0, false);
+        tenir(K::KeyS, self.avant < 0, false);
+        tenir(K::KeyD, self.cote > 0, false);
+        tenir(K::KeyA, self.cote < 0, false);
+        tenir(K::Space, self.saut, self.saut_presse);
+        tenir(K::ShiftLeft, self.accroupi, false);
+        tenir(K::ControlLeft, self.courir, false);
+        if self.case >= 0 && (self.case as usize) < 9 {
+            i.pressed.push(CASES[self.case as usize]);
+        }
+        for (k, v) in [
+            (K::KeyG, self.lacher),
+            (K::KeyL, self.allumer),
+            (K::KeyU, self.annuler),
+            (K::KeyR, self.forme),
+            (K::KeyF, self.vol),
+        ] {
+            if v {
+                i.pressed.push(k);
+            }
+        }
+        i.look = (self.regard[0], self.regard[1]);
+        i.wheel = self.molette;
+        i.lmb = self.gauche;
+        i.lmb_p = self.gauche_pressee;
+        i.rmb = self.droite;
+        i.rmb_p = self.droite_pressee;
+        i.mmb_p = self.milieu_presse;
+        i
+    }
+}
+
+/// Un bloc modifié, tel qu'envoyé par l'hôte.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct BlocReseau {
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    pub s: u16,
+}
+
+/// État complet d'un joueur dans un instantané de l'hôte.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct EtatJoueur {
+    pub id: u8,
+    pub pos: [f64; 3],
+    pub prev: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub sel: u8,
+    pub hp: f32,
+    pub food: f32,
+    pub air: f32,
+    pub lit: bool,
+    pub inv: Vec<Stack>,
+    pub equipped: [Stack; 2],
+    pub swing: f32,
+    pub sneak: f32,
+    pub tenue: u16,
+}
+
+/// Instantané autoritaire de la partie, envoyé en UDP par l'hôte.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct EtatReseau {
+    pub tick: u32,
+    pub temps: f64,
+    pub joueurs: Vec<EtatJoueur>,
+    pub phares: Vec<[i32; 3]>,
+}
+
+/// Messages fiables de l'hôte vers un invité (TCP).
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "t")]
+pub enum MessageHote {
+    Bienvenue {
+        id: u8,
+        meta: Box<Meta>,
+        modifs: Vec<BlocReseau>,
+        temps: f64,
+    },
+    Bloc(BlocReseau),
+    Blocs(Vec<BlocReseau>),
+    Ferme {
+        raison: String,
+    },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Bonjour {
+    nom: String,
+    udp: u16,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct EntreeUdp {
+    id: u8,
+    seq: u32,
+    entree: EntreeJoueur,
+}
+
+fn trame(v: &impl Serialize) -> Result<Vec<u8>, String> {
+    let j = serde_json::to_vec(v).map_err(|e| e.to_string())?;
+    if j.len() > TAILLE_MAX {
+        return Err("message trop long".into());
+    }
+    let mut t = Vec::with_capacity(4 + j.len());
+    t.extend_from_slice(&(j.len() as u32).to_le_bytes());
+    t.extend_from_slice(&j);
+    Ok(t)
+}
+
+/// Extrait une trame complète du tampon de lecture, après contrôle de sa taille.
+fn extraire_trame(buf: &mut Vec<u8>) -> Result<Option<Vec<u8>>, String> {
+    if buf.len() < 4 {
+        return Ok(None);
+    }
+    let n = u32::from_le_bytes(buf[..4].try_into().unwrap()) as usize;
+    if n > TAILLE_MAX {
+        return Err("trame trop grande".into());
+    }
+    if buf.len() < 4 + n {
+        return Ok(None);
+    }
+    let data = buf[4..4 + n].to_vec();
+    buf.drain(..4 + n);
+    Ok(Some(data))
+}
+
+/// Adresse IP de cette machine sur le réseau local (127.0.0.1 si aucune route).
+pub fn ip_locale() -> String {
+    let Ok(s) = UdpSocket::bind("0.0.0.0:0") else {
+        return "127.0.0.1".into();
+    };
+    if s.connect("8.8.8.8:80").is_ok() {
+        if let Ok(a) = s.local_addr() {
+            let ip = a.ip();
+            if !ip.is_loopback() && !ip.is_unspecified() {
+                return ip.to_string();
+            }
+        }
+    }
+    "127.0.0.1".into()
+}
+
+/// Transforme « 192.168.1.10 », « 192.168.1.10:7777 » ou « localhost » en adresse complète.
+pub fn normaliser_adresse(s: &str) -> Result<SocketAddr, String> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Err("Adresse vide. Exemple : 192.168.1.20:7777.".into());
+    }
+    if let Ok(a) = s.parse::<SocketAddr>() {
+        return Ok(a);
+    }
+    if let Ok(ip) = s.parse::<IpAddr>() {
+        return Ok(SocketAddr::new(ip, PORT_DEFAUT));
+    }
+    let avec = if s.contains(':') {
+        s.to_string()
+    } else {
+        format!("{s}:{PORT_DEFAUT}")
+    };
+    avec.to_socket_addrs()
+        .ok()
+        .and_then(|mut it| it.next())
+        .ok_or_else(|| format!("Adresse invalide : « {s} » (exemple : 192.168.1.20:7777)."))
+}
+
+enum CmdHote {
+    Envoyer { cible: Option<u8>, msg: MessageHote },
+    Etat(EtatReseau),
+    Arreter,
+}
+
+/// Événements du serveur local vers l'application (fil principal).
+pub enum EvtHote {
+    Connexion { id: u8, nom: String },
+    Entree { id: u8, entree: EntreeJoueur },
+    Deconnexion { id: u8, nom: String },
+}
+
+/// Serveur local : écoute en TCP et en UDP sur le même port.
+pub struct Hote {
+    cmd: Sender<CmdHote>,
+    pub evts: Receiver<EvtHote>,
+    pub port: u16,
+    pub adresse: String,
+    pub joueurs: Vec<(u8, String)>,
+}
+
+impl Hote {
+    pub fn demarrer(port: u16) -> Result<Hote, String> {
+        let (tcp, udp, port) = lier(port).map_err(|e| format!("Port {port} indisponible : {e}"))?;
+        tcp.set_nonblocking(true).map_err(|e| e.to_string())?;
+        udp.set_nonblocking(true).map_err(|e| e.to_string())?;
+        let (tx, rx) = mpsc::channel::<CmdHote>();
+        let (etx, erx) = mpsc::channel::<EvtHote>();
+        let adresse = format!("{}:{port}", ip_locale());
+        std::thread::Builder::new()
+            .name("fanal-hote".into())
+            .spawn(move || serveur(tcp, udp, rx, etx))
+            .map_err(|e| e.to_string())?;
+        Ok(Hote {
+            cmd: tx,
+            evts: erx,
+            port,
+            adresse,
+            joueurs: vec![],
+        })
+    }
+    pub fn envoyer(&self, cible: Option<u8>, msg: &MessageHote) {
+        let _ = self.cmd.send(CmdHote::Envoyer {
+            cible,
+            msg: msg.clone(),
+        });
+    }
+    pub fn envoyer_etat(&self, etat: &EtatReseau) {
+        let _ = self.cmd.send(CmdHote::Etat(etat.clone()));
+    }
+}
+impl Drop for Hote {
+    fn drop(&mut self) {
+        let _ = self.cmd.send(CmdHote::Arreter);
+    }
+}
+
+fn lier(port: u16) -> std::io::Result<(TcpListener, UdpSocket, u16)> {
+    if port != 0 {
+        let tcp = TcpListener::bind(("0.0.0.0", port))?;
+        let udp = UdpSocket::bind(("0.0.0.0", port))?;
+        return Ok((tcp, udp, port));
+    }
+    for _ in 0..32 {
+        let tcp = TcpListener::bind(("0.0.0.0", 0))?;
+        let p = tcp.local_addr()?.port();
+        if let Ok(udp) = UdpSocket::bind(("0.0.0.0", p)) {
+            return Ok((tcp, udp, p));
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AddrInUse,
+        "aucun port libre (TCP et UDP)",
+    ))
+}
+
+struct FluxClient {
+    tcp: TcpStream,
+    buf_in: Vec<u8>,
+    buf_out: Vec<u8>,
+    id: Option<u8>,
+    nom: String,
+    udp: Option<SocketAddr>,
+}
+
+fn serveur(tcp: TcpListener, udp: UdpSocket, cmd: Receiver<CmdHote>, evts: Sender<EvtHote>) {
+    let mut clients: Vec<FluxClient> = vec![];
+    let mut libre = [true; MAX_JOUEURS];
+    libre[0] = false;
+    let mut tampon_udp = [0u8; 65536];
+    let mut occupe = false;
+    loop {
+        // --- commandes du fil principal
+        while let Ok(c) = cmd.try_recv() {
+            match c {
+                CmdHote::Arreter => {
+                    for f in &mut clients {
+                        if let Ok(t) = trame(&MessageHote::Ferme {
+                            raison: "L'hôte a fermé la partie.".into(),
+                        }) {
+                            f.buf_out.extend_from_slice(&t);
+                        }
+                        let _ = f.tcp.flush();
+                    }
+                    return;
+                }
+                CmdHote::Envoyer { cible, msg } => {
+                    let Ok(t) = trame(&msg) else { continue };
+                    for f in &mut clients {
+                        if f.id.is_some() && (cible.is_none() || f.id == cible) {
+                            f.buf_out.extend_from_slice(&t);
+                        }
+                    }
+                }
+                CmdHote::Etat(etat) => {
+                    let Ok(j) = serde_json::to_vec(&etat) else {
+                        continue;
+                    };
+                    for f in &clients {
+                        if let Some(a) = f.udp {
+                            let _ = udp.send_to(&j, a);
+                        }
+                    }
+                }
+            }
+            occupe = true;
+        }
+        // --- arrivées TCP
+        loop {
+            match tcp.accept() {
+                Ok((s, addr)) => {
+                    let _ = s.set_nonblocking(true);
+                    let _ = s.set_nodelay(true);
+                    clients.push(FluxClient {
+                        tcp: s,
+                        buf_in: vec![],
+                        buf_out: vec![],
+                        id: None,
+                        nom: String::new(),
+                        udp: Some(SocketAddr::new(addr.ip(), 0)),
+                    });
+                    occupe = true;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(_) => break,
+            }
+        }
+        // --- lecture, écriture, connexions
+        let mut a_retirer: Vec<usize> = vec![];
+        for (idx, f) in clients.iter_mut().enumerate() {
+            let mut t = [0u8; 4096];
+            let mut erreur = false;
+            loop {
+                match f.tcp.read(&mut t) {
+                    Ok(0) => {
+                        erreur = true;
+                        break;
+                    }
+                    Ok(n) => {
+                        f.buf_in.extend_from_slice(&t[..n]);
+                        occupe = true;
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                    Err(_) => {
+                        erreur = true;
+                        break;
+                    }
+                }
+            }
+            // trames complètes
+            loop {
+                match extraire_trame(&mut f.buf_in) {
+                    Ok(Some(d)) => {
+                        occupe = true;
+                        if f.id.is_none() {
+                            let Ok(b) = serde_json::from_slice::<Bonjour>(&d) else {
+                                erreur = true;
+                                break;
+                            };
+                            let Some(id) = (1..MAX_JOUEURS).find(|i| libre[*i]) else {
+                                if let Ok(t) = trame(&MessageHote::Ferme {
+                                    raison: "Partie complète (4 joueurs au maximum).".into(),
+                                }) {
+                                    f.buf_out.extend_from_slice(&t);
+                                }
+                                erreur = true;
+                                break;
+                            };
+                            libre[id] = false;
+                            f.id = Some(id as u8);
+                            f.nom = if b.nom.trim().is_empty() {
+                                format!("Joueur {}", id + 1)
+                            } else {
+                                b.nom.chars().take(20).collect()
+                            };
+                            if let Some(ip) = f.udp.map(|a| a.ip()) {
+                                f.udp = Some(SocketAddr::new(ip, b.udp));
+                            }
+                            let _ = evts.send(EvtHote::Connexion {
+                                id: id as u8,
+                                nom: f.nom.clone(),
+                            });
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(_) => {
+                        erreur = true;
+                        break;
+                    }
+                }
+            }
+            // écriture
+            while !f.buf_out.is_empty() {
+                match f.tcp.write(&f.buf_out) {
+                    Ok(0) => {
+                        erreur = true;
+                        break;
+                    }
+                    Ok(n) => {
+                        f.buf_out.drain(..n);
+                        occupe = true;
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                    Err(_) => {
+                        erreur = true;
+                        break;
+                    }
+                }
+            }
+            if erreur {
+                a_retirer.push(idx);
+            }
+        }
+        for idx in a_retirer.into_iter().rev() {
+            let f = clients.swap_remove(idx);
+            if let Some(id) = f.id {
+                if (id as usize) < MAX_JOUEURS {
+                    libre[id as usize] = true;
+                }
+                let _ = evts.send(EvtHote::Deconnexion { id, nom: f.nom });
+            }
+            occupe = true;
+        }
+        // --- entrées UDP des invités
+        loop {
+            match udp.recv_from(&mut tampon_udp) {
+                Ok((n, _)) => {
+                    occupe = true;
+                    if let Ok(m) = serde_json::from_slice::<EntreeUdp>(&tampon_udp[..n]) {
+                        if clients.iter().any(|f| f.id == Some(m.id)) {
+                            let _ = evts.send(EvtHote::Entree {
+                                id: m.id,
+                                entree: m.entree,
+                            });
+                        }
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(_) => break,
+            }
+        }
+        if !occupe {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        occupe = false;
+    }
+}
+
+enum CmdInvite {
+    Arreter,
+}
+
+/// Événements d'un invité vers l'application.
+pub enum EvtInvite {
+    Bienvenue {
+        id: u8,
+        meta: Box<Meta>,
+        modifs: Vec<BlocReseau>,
+        temps: f64,
+    },
+    Bloc(BlocReseau),
+    Blocs(Vec<BlocReseau>),
+    Etat(EtatReseau),
+    Ferme(String),
+}
+
+/// Client local connecté à un hôte.
+pub struct Invite {
+    udp: UdpSocket,
+    cible: SocketAddr,
+    cmd: Sender<CmdInvite>,
+    pub evts: Receiver<EvtInvite>,
+    pub adresse: String,
+    seq: u32,
+}
+
+impl Invite {
+    /// Se connecte à l'hôte (TCP) et prépare le fil de lecture (TCP + UDP).
+    pub fn connecter(adresse: &str, nom: &str) -> Result<Invite, String> {
+        let cible = normaliser_adresse(adresse)?;
+        let udp = UdpSocket::bind("0.0.0.0:0")
+            .map_err(|e| format!("Impossible d'ouvrir le port UDP local : {e}"))?;
+        let _ = udp.set_nonblocking(true);
+        let port_udp = udp.local_addr().map_err(|e| e.to_string())?.port();
+        let tcp = TcpStream::connect_timeout(&cible, Duration::from_secs(3))
+            .map_err(|e| format!("Connexion à {cible} impossible : {e}"))?;
+        let _ = tcp.set_nodelay(true);
+        let mut tcp = tcp;
+        let bonjour = Bonjour {
+            nom: nom.trim().chars().take(20).collect(),
+            udp: port_udp,
+        };
+        let t = trame(&bonjour)?;
+        tcp.write_all(&t)
+            .map_err(|e| format!("Envoi de la connexion impossible : {e}"))?;
+        let _ = tcp.set_read_timeout(Some(Duration::from_millis(20)));
+        let ecoute_udp = udp.try_clone().map_err(|e| e.to_string())?;
+        let (tx, rx) = mpsc::channel::<CmdInvite>();
+        let (etx, erx) = mpsc::channel::<EvtInvite>();
+        std::thread::Builder::new()
+            .name("fanal-invite".into())
+            .spawn(move || client(tcp, ecoute_udp, rx, etx))
+            .map_err(|e| e.to_string())?;
+        Ok(Invite {
+            udp,
+            cible,
+            cmd: tx,
+            evts: erx,
+            adresse: cible.to_string(),
+            seq: 0,
+        })
+    }
+    pub fn envoyer_entree(&mut self, id: u8, e: &EntreeJoueur) {
+        let m = EntreeUdp {
+            id,
+            seq: self.seq,
+            entree: e.clone(),
+        };
+        self.seq = self.seq.wrapping_add(1);
+        if let Ok(j) = serde_json::to_vec(&m) {
+            let _ = self.udp.send_to(&j, self.cible);
+        }
+    }
+}
+impl Drop for Invite {
+    fn drop(&mut self) {
+        let _ = self.cmd.send(CmdInvite::Arreter);
+    }
+}
+
+fn client(mut tcp: TcpStream, udp: UdpSocket, cmd: Receiver<CmdInvite>, evts: Sender<EvtInvite>) {
+    let _ = udp.set_nonblocking(true);
+    let mut buf = Vec::new();
+    let mut tampon_tcp = [0u8; 8192];
+    let mut tampon_udp = [0u8; 65536];
+    let mut occupe = false;
+    loop {
+        match cmd.try_recv() {
+            Ok(CmdInvite::Arreter) | Err(mpsc::TryRecvError::Disconnected) => return,
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        // --- TCP (fiables)
+        loop {
+            match tcp.read(&mut tampon_tcp) {
+                Ok(0) => {
+                    let _ = evts.send(EvtInvite::Ferme("L'hôte a fermé la partie.".into()));
+                    return;
+                }
+                Ok(n) => {
+                    occupe = true;
+                    buf.extend_from_slice(&tampon_tcp[..n]);
+                }
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut =>
+                {
+                    break;
+                }
+                Err(e) => {
+                    let _ = evts.send(EvtInvite::Ferme(format!("Connexion perdue : {e}")));
+                    return;
+                }
+            }
+        }
+        loop {
+            match extraire_trame(&mut buf) {
+                Ok(Some(d)) => {
+                    occupe = true;
+                    match serde_json::from_slice::<MessageHote>(&d) {
+                        Ok(MessageHote::Bienvenue {
+                            id,
+                            meta,
+                            modifs,
+                            temps,
+                        }) => {
+                            let _ = evts.send(EvtInvite::Bienvenue {
+                                id,
+                                meta,
+                                modifs,
+                                temps,
+                            });
+                        }
+                        Ok(MessageHote::Bloc(b)) => {
+                            let _ = evts.send(EvtInvite::Bloc(b));
+                        }
+                        Ok(MessageHote::Blocs(v)) => {
+                            let _ = evts.send(EvtInvite::Blocs(v));
+                        }
+                        Ok(MessageHote::Ferme { raison }) => {
+                            let _ = evts.send(EvtInvite::Ferme(raison));
+                            return;
+                        }
+                        Err(_) => {}
+                    }
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    let _ = evts.send(EvtInvite::Ferme(format!("Message invalide : {e}")));
+                    return;
+                }
+            }
+        }
+        // --- UDP (états de l'hôte)
+        loop {
+            match udp.recv_from(&mut tampon_udp) {
+                Ok((n, _)) => {
+                    occupe = true;
+                    if let Ok(e) = serde_json::from_slice::<EtatReseau>(&tampon_udp[..n]) {
+                        let _ = evts.send(EvtInvite::Etat(e));
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(_) => break,
+            }
+        }
+        if !occupe {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        occupe = false;
+    }
+}

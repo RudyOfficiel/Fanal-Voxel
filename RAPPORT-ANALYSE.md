@@ -1,8 +1,9 @@
-# Rapport d'analyse — FANAL (révision du 26 décembre 2026, v1.0.7)
+# Rapport d'analyse — FANAL (révision du 26 décembre 2026, v1.0.7, complétée pour la v1.0.8)
 
 - **Dépôt** : `RudyOfficiel/Fanal-Voxel`, branche `main` (l'ancien nom `Minecraft-Voxels` redirige vers ce dépôt).
-- **Version de référence** : v1.0.7, commit `9babf11` (« Ajoute la séparation de l'état joueur et le menu Multijoueur (v1.0.7) »), publiée le 26 décembre 2026 ; elle suit la v1.0.6 (crédits et boussole) et la v1.0.5 (écrans de chargement).
-- **Périmètre** : 44 fichiers `src/*.rs` (environ 36 600 lignes, dont 4 438 pour les scénarios du robot), 8 shaders WGSL dans `src/shaders/`, 11 tests unitaires, 25 scénarios robot + le singe, CI, paquets, documentation et `captures/` (environ 169 Mo, dont 7 nouvelles captures v1.0.7).
+- **Version de référence** : v1.0.8 (multijoueur en réseau local), publiée le 26 décembre 2026 ; elle suit la v1.0.7 (séparation de l'état joueur et menu Multijoueur, commit `9babf11`), la v1.0.6 (crédits et boussole) et la v1.0.5 (écrans de chargement).
+- **Note après l'étape 2 du multijoueur** : la v1.0.8 livre le réseau local, l'autorité de l'hôte, le pas fixe, les écrans « Héberger » / « Rejoindre » et le scénario `multi`. Les chiffres et l'état décrits ci-dessous sont mis à jour pour cette étape ; les constats datés v1.0.7 restent historiques.
+- **Périmètre** : 45 fichiers `src/*.rs` (environ 38 800 lignes, dont 4 933 pour les scénarios du robot), 8 shaders WGSL dans `src/shaders/`, 11 tests unitaires, 26 scénarios robot + le singe, CI, paquets, documentation et `captures/` (environ 169 Mo, dont 7 nouvelles captures v1.0.7).
 
 > Cette révision remplace celle établie sur la v1.0.6. Les constats des versions précédentes qui ne sont plus exacts (nombre de versions, état du menu, taille des fichiers, captures) sont corrigés ci-dessous. Seuls les points de la section « Ce qui reste à traiter » sont encore ouverts.
 
@@ -10,22 +11,22 @@
 
 - Revue statique du code, des shaders, des documents, des workflows et des captures.
 - Outils : `cargo fmt --all --check` (aucun écart), `cargo clippy --locked -- -D warnings` et `cargo clippy --locked --features robot -- -D warnings` (aucun diagnostic), `cargo test --locked` (11 tests sans GPU, 11 réussis), `cargo build --release --locked` avec et sans la fonctionnalité `robot`.
-- Scénarios du robot sous Linux avec llvmpipe (Vulkan logiciel, adaptateur processeur), dossier `FANAL_MONDES` jetable : lors de la campagne de la v1.0.7, `coop` (16/16), `credits` (7/7) et `base` (14/14) ont été rejoués ; la campagne précédente avait relevé `chargement` (10/10), `nef` (13/13), `hameau` (13/13), `anciens` (2/2), plus `base` avec `FANAL_ARENE_ESSAI=1` (arènes réduites à 64 entrées pour forcer leur croissance). Aucun incident de rendu.
+- Scénarios du robot sous Linux avec llvmpipe (Vulkan logiciel, adaptateur processeur), dossier `FANAL_MONDES` jetable : lors de la campagne de la v1.0.7, `coop` (16/16), `credits` (7/7) et `base` (14/14) ont été rejoués ; la campagne précédente avait relevé `chargement` (10/10), `nef` (13/13), `hameau` (13/13), `anciens` (2/2), plus `base` avec `FANAL_ARENE_ESSAI=1` (arènes réduites à 64 entrées pour forcer leur croissance). Après l'étape 2, `multi` (33/33), `coop` (20/20), `credits` (7/7), `base` (14/14) et `chargement` (10/10) passent sous llvmpipe ; aucun incident de rendu.
 - Captures v1.0.7 régénérées par l'outil `robot` (`--menu`, `--chargement`) et relues visuellement : `v1.0.7-menu.png`, `v1.0.7-multijoueur.png`, `v1.0.7-credits.png`, `v1.0.7-reglages.png`, `v1.0.7-creation.png`, `v1.0.7-chargement.png`, `v1.0.7-boussole.png`.
 - CI : `.github/workflows/ci.yml` (formatage, Clippy avec et sans `robot`, tests sans GPU sous Ubuntu ; tests Windows en release et compilation du jeu livré) et `.github/workflows/paquets.yml` (installation réelle de l'installateur et lancement 45 s avant publication) ont réussi pour la v1.0.7 ; la branche de documentation passera par la CI de PR.
-- **Non vérifié** : campagne automatisée complète sur une carte graphique physique (les essais du cadre de travail tournent sous llvmpipe ; la machine Windows 11 / RTX 4060 de l'auteur n'a pas servi à une campagne robot complète ici) ; écoute des sons (niveaux mesurés seulement) ; remplacement d'un fichier réellement verrouillé par un antivirus sous Windows (les essais répétés sous Windows et le repli par copie sont couverts par les tests et la CI) ; test réseau (il n'existe pas encore).
+- **Non vérifié** : campagne automatisée complète sur une carte graphique physique (les essais du cadre de travail tournent sous llvmpipe ; la machine Windows 11 / RTX 4060 de l'auteur n'a pas servi à une campagne robot complète ici) ; écoute des sons (niveaux mesurés seulement) ; remplacement d'un fichier réellement verrouillé par un antivirus sous Windows (les essais répétés sous Windows et le repli par copie sont couverts par les tests et la CI) ; réseau entre deux machines physiques distinctes (l'étape 2 est vérifiée par `multi`, deux robots dans le même processus sur `127.0.0.1`).
 
 ## En bref
 
-FANAL est un jeu voxel de survie, d'exploration et de construction en Rust, sans moteur externe : rendu wgpu, fenêtre winit, son cpal, image procédurale, sauvegardes en régions compressées. En v1.0.7, le dépôt a gagné une **étape structurante vers le multijoueur** : tout l'état d'un joueur vit dans `Joueur`, `Game` en contient plusieurs et le solo reste compatible par `Deref` ; le menu titre expose une entrée **Multijoueur** avec un écran d'attente honnête ; le scénario `coop` couvre cette base (16 vérifications). La documentation et le README ont été réécrits avec des captures et des explications détaillées, pour montrer le jeu réel et justifier ses choix.
+FANAL est un jeu voxel de survie, d'exploration et de construction en Rust, sans moteur externe : rendu wgpu, fenêtre winit, son cpal, image procédurale, sauvegardes en régions compressées. En v1.0.7, le dépôt a gagné une **étape structurante vers le multijoueur** : tout l'état d'un joueur vit dans `Joueur`, `Game` en contient plusieurs et le solo reste compatible par `Deref` ; le menu titre expose une entrée **Multijoueur** avec un écran d'attente honnête ; le scénario `coop` couvre cette base (16 vérifications). La v1.0.8 ajoute le **réseau local** : autorité de l'hôte, pas fixe, écrans « Héberger » / « Rejoindre », synchronisation des avatars et des blocs, et scénario `multi` à deux robots (33 vérifications). La documentation et le README ont été réécrits avec des captures et des explications détaillées, pour montrer le jeu réel et justifier ses choix.
 
-Les principaux risques restants sont la **reprise après perte du périphérique graphique**, la **taille de `Game` et des fichiers géants**, le fait que les **scénarios du robot ne tournent pas sur chaque pull request**, et le **réseau absent** derrière l'écran Multijoueur (qui reste volontairement inactif).
+Les principaux risques restants sont la **reprise après perte du périphérique graphique**, la **taille de `Game` et des fichiers géants**, le fait que les **scénarios du robot ne tournent pas sur chaque pull request**, et la **synchronisation réseau encore partielle** (réseau local seulement : créatures, conteneurs, néfs, carillons et chantiers ne sont pas synchronisés).
 
 ## Ce qui est bien
 
 ### 1. Un jeu complet, original et documenté
 
-- **29 versions documentées** dans `VERSIONS.md` (v0.1.0 → v1.0.7) : un monde généré (biomes, grottes, plusieurs milieux), la survie (récolte, fabrication, fourneau, faim), les bêtes, les phares, la nef volante, le Léviathan, les rayons (lentilles, miroirs, carillons, vitraux), le carnet et la carte, l'eau, la météo, le mode photo, le menu, les réglages, les écrans de chargement (lancement, création et ouverture d'un monde), l'écran de crédits, la boussole retravaillée, et depuis la v1.0.7 la séparation de l'état joueur et l'écran Multijoueur.
+- **30 versions documentées** dans `VERSIONS.md` (v0.1.0 → v1.0.8) : un monde généré (biomes, grottes, plusieurs milieux), la survie (récolte, fabrication, fourneau, faim), les bêtes, les phares, la nef volante, le Léviathan, les rayons (lentilles, miroirs, carillons, vitraux), le carnet et la carte, l'eau, la météo, le mode photo, le menu, les réglages, les écrans de chargement (lancement, création et ouverture d'un monde), l'écran de crédits, la boussole retravaillée, depuis la v1.0.7 la séparation de l'état joueur et l'écran Multijoueur, et depuis la v1.0.8 le réseau local coopératif.
 - **Cohérence française** : textes, noms de types et commentaires sont en français, avec des noms compréhensibles par un joueur (« phare », « hameau », « pierre de veille », « marée d'encre »).
 - **Documentation illustrée et argumentée** : `README.md` (galerie, installation, interface, première journée, lumière, nef, hameaux, sous terre, mer, état du multijoueur, développement, sauvegardes, limites), `docs/ARCHITECTURE.md`, `docs/TESTS.md`, `docs/CONTRIBUTING.md`, `docs/GLOSSAIRE.md`, `docs/TODO.md`, ce rapport, `LICENSE` (MIT) et `VERSIONS.md`. Les captures de la v1.0.7 montrent les écrans réels ; les captures de gameplay (lanternes, rayons, nef, hameau, grotte, barque) illustrent les règles.
 
@@ -49,13 +50,13 @@ Les principaux risques restants sont la **reprise après perte du périphérique
 
 - Très peu d'`unsafe` ; hook de panique qui écrit `plantage.log` ; pas de `unwrap` dans les chemins d'entrée fichier critiques ; sauvegardes atomiques avec copie de secours ; décodage strict ; erreurs de sauvegarde visibles à l'écran et journalisées.
 - CI de publication qui construit l'installateur, vérifie l'absence du robot dans le jeu livré et lance une installation réelle.
-- Le menu Multijoueur suit la même honnêteté : un bouton visible, un écran clair « Bientôt disponible. », et aucune promesse de serveur tant que le réseau n'existe pas.
+- Le menu Multijoueur annonce désormais des fonctions réelles : « Créer un serveur » et « Rejoindre » ne sont actifs que parce que le réseau local et le scénario `multi` existent ; le solo reste strictement séparé.
 
 ### 6. Un harnais de test rare pour un projet solo
 
-- 25 scénarios nommés et un « singe » aléatoire, pilotés par un robot à travers les entrées du joueur (`src/tests.rs`, `src/tools.rs`), avec vérifications chiffrées et code de sortie.
+- 26 scénarios nommés et un « singe » aléatoire, pilotés par un robot à travers les entrées du joueur (`src/tests.rs`, `src/tools.rs`), avec vérifications chiffrées et code de sortie.
 - 11 tests unitaires sans GPU (format, corruption, quarantaine, remplacement atomique, restauration, progression et textes des écrans de chargement, textes des crédits).
-- Le scénario `coop` vérifie la nouvelle séparation : deux `Joueur` distincts, `Deref` vers le joueur local, sauvegarde du joueur 0, et le parcours du bouton Multijoueur jusqu'au retour au menu.
+- Le scénario `coop` vérifie la séparation : deux `Joueur` distincts, `Deref` vers le joueur local, sauvegarde du joueur 0, et le parcours des écrans Multijoueur, Héberger et Rejoindre. Le scénario `multi` ajoute deux robots en réseau local réel (TCP + UDP sur `127.0.0.1`) : accueil, autorité de l'hôte, pas fixe, entrées, regard, pose et casse de blocs, sauvegarde de l'hôte seul.
 
 ### 7. CI de PR et CI de publication
 
@@ -72,7 +73,7 @@ Les captures ci-dessous sont celles de la documentation, toutes produites par le
 
 ![Écran Multijoueur](captures/v1.0.7-multijoueur.png)
 
-*L'écran Multijoueur : « Créer un serveur » est grisé, « Bientôt disponible. » et « Le monde solo reste solo. » sont affichés, « Retour » est actif. C'est un écran d'attente, pas un serveur caché.*
+*L'écran Multijoueur en v1.0.7 : « Créer un serveur » était grisé et « Bientôt disponible. » s'affichait. Depuis l'étape 2, « Créer un serveur » ouvre « Héberger » et « Rejoindre » ouvre l'écran d'adresse.*
 
 ![Écran de crédits](captures/v1.0.7-credits.png)
 
@@ -123,14 +124,14 @@ Les captures ci-dessous sont celles de la documentation, toutes produites par le
 ### P1 — qualité et fiabilité
 
 3. **Objet-dieu `Game`, à moitié dégonflé** — environ 60 champs `pub` dans `src/game.rs`, comportement réparti sur 17 fichiers (`mobs.rs`, `game.rs`, `survie.rs`, `nef.rs`, `leviathan.rs`, `optique.rs`, `meteo.rs`…). L'état d'un joueur est maintenant isolé dans `Joueur` (`src/joueur.rs`), ce qui est un progrès réel, mais le monde, les entités et les règles restent dans `Game` : toute règle peut lire et écrire n'importe quel état. À découper par sous-objets possédés (monde, entités, néfs, chantier, ciel, effets), en commençant par le plus indépendant, sans toucher aux sauvegardes.
-4. **Fichiers et fonctions géants** — `src/app.rs` (2 210 lignes : menus, HUD, mode photo, réglages, mondes, icônes), `src/render.rs` (2 398 lignes : création GPU, passes, captures), `src/game.rs` (1 841 lignes), `src/tests.rs` (4 438 lignes), `textures::paint`, `tools::run` (1 037 lignes). La compilation reste rapide, mais la lecture et la revue en souffrent, et les conflits de fusion deviennent probables sur `app.rs` et `tests.rs`.
-5. **Scénarios du robot absents de la CI de PR** — seuls les tests unitaires sans GPU tournent sur chaque pull request ; les 25 scénarios et le singe ne tournent jamais à chaque pull request, et à la publication d'un tag seul `nef` tourne. Un test de fumée (`base` ou `coop`, sous `FANAL_API=logiciel` sur `windows-latest`) éviterait des régressions de gameplay ou d'interface.
+4. **Fichiers et fonctions géants** — `src/app.rs` (2 666 lignes : menus, HUD, mode photo, réglages, mondes, icônes, réseau), `src/render.rs` (2 398 lignes : création GPU, passes, captures), `src/game.rs` (2 235 lignes), `src/tests.rs` (4 933 lignes), `textures::paint`, `tools::run` (1 037 lignes). La compilation reste rapide, mais la lecture et la revue en souffrent, et les conflits de fusion deviennent probables sur `app.rs` et `tests.rs`.
+5. **Scénarios du robot absents de la CI de PR** — seuls les tests unitaires sans GPU tournent sur chaque pull request ; les 26 scénarios et le singe ne tournent jamais à chaque pull request, et à la publication d'un tag seul `nef` tourne. Un test de fumée (`base` ou `coop`, sous `FANAL_API=logiciel` sur `windows-latest`) éviterait des régressions de gameplay ou d'interface.
 6. **Tests unitaires à étendre** — 11 tests couvrent les sauvegardes, l'état des écrans de chargement et les textes des crédits ; recettes, inventaire, `seed_from`, génération, touches et transformations ne sont vérifiés que par des scénarios avec rendu.
 7. **État global non borné** — `ruins::CACHE` n'est jamais purgée (croît avec le nombre de graines vues) ; `touches::NOMS` est un statique mutable.
 8. **Verrous empoisonnables** — `.lock().unwrap()` répété (`src/world.rs`, `src/ruins.rs`, `src/save.rs`) : une panique dans une tâche de fond fait ensuite paniquer le jeu.
 9. **`view_calls` non plafonné** — l'écriture des instances (`view_ents`) est plafonnée à 8 192 dans `src/render.rs`, la liste `view_calls` ne l'est pas.
 10. **`FANAL_API=logiciel` limité à Windows** — le repli logiciel force DirectX 12 ; sous Linux, llvmpipe (Vulkan) sert d'adaptateur de test, mais le jeu n'offre pas de repli équivalent.
-11. **Multijoueur : suite du chantier** — l'écran `Multiplayer` est un écran d'attente. Il reste la simulation à pas fixe pour tous les joueurs, l'autorité de l'hôte, le réseau local avec `std::net`, les écrans « Héberger » / « Rejoindre », la synchronisation (blocs, conteneurs, néfs, phares, créatures, lanternes) et un scénario réseau à deux robots. Tant que ce n'est pas fait, « Créer un serveur » doit rester désactivé.
+11. **Multijoueur : suite du chantier** — l'étape 2 a livré le pas fixe, l'autorité de l'hôte, le réseau local avec `std::net`, les écrans « Héberger » / « Rejoindre », la synchronisation des avatars, des sacs, de l'heure, des phares et des blocs, et le scénario `multi` à deux robots. Restent la synchronisation des créatures et bêtes, des conteneurs, des néfs, des carillons et des chantiers, la détection automatique des hôtes et le jeu en ligne.
 
 ### P2 — finitions
 
@@ -148,7 +149,7 @@ Les captures ci-dessous sont celles de la documentation, toutes produites par le
 1. **Gérer `DeviceLost` / `OutOfMemory`** : sortie propre avec message, puis recréation du `Renderer` et de la surface. C'est le seul risque de plantage matériel encore silencieux, et il augmente avec le nombre de PC visés.
 2. **Lancer un scénario du robot sur chaque pull request** (Windows, `FANAL_API=logiciel`, ou llvmpipe sous Linux ; `--test base` puis `--test coop`). La v1.0.7 montre que les écrans et l'état joueur bougent vite : un test de fumée éviterait qu'un menu cassé n'arrive sur `main`.
 3. **Essayer le jeu sur une vraie carte modeste** avec `FANAL_ARENE_ESSAI=1`, pour confirmer la croissance des arènes sur un pilote réel.
-4. **Finir le modèle multijoueur avant d'activer le bouton** : pas fixe, autorité de l'hôte, réseau local sans nouvelle dépendance, puis synchronisation ; écrire le scénario réseau en même temps que le transport. Ne pas activer « Créer un serveur » tant que le scénario `multi` n'existe pas.
+4. **Finir la synchronisation multijoueur** : le pas fixe, l'autorité de l'hôte, le réseau local et le scénario `multi` sont en place (étape 2) ; poursuivre par les créatures, conteneurs, néfs, carillons et chantiers, en rejouant `multi` et `coop` à chaque changement. Ne pas ajouter de bouton actif sans scénario réseau.
 5. **Découper progressivement** `Game`, `app.rs`, `render.rs`, `tools.rs`, avec les tests unitaires et les scénarios comme filet. Commencer par `Game` (monde, entités) pour préparer le réseau, puis `app.rs`.
 6. **Borner les caches, remplacer les `.lock().unwrap()`**, plafonner `view_calls`.
 7. **Finitions** : alléger `captures/`, retirer les restes macOS, compléter les tests unitaires, documenter le repli logiciel.
@@ -158,4 +159,4 @@ Les captures ci-dessous sont celles de la documentation, toutes produites par le
 
 La v1.0.7 ne change pas seulement le menu : elle prépare le multijoueur en séparant l'état d'un joueur, sans casser le solo ni les sauvegardes, et elle rend ce chantier visible et honnête dans l'interface. En parallèle, le dépôt a maintenant une documentation illustrée qui montre le jeu réel (menu, Multijoueur, crédits, boussole, chargement, rayons) et explique les choix techniques qui rendent ces écrans possibles : `Frame`, arènes GPU, sauvegardes atomiques, robot de test.
 
-Les points de fiabilité déjà traités (licence, métadonnées, formatage, Clippy, CI de PR, tests Windows, sauvegardes strictes, arènes qui grandissent et signalent leurs échecs, écrans de chargement, crédits, boussole) tiennent toujours. Les risques restants sont connus et listés dans [docs/TODO.md](docs/TODO.md) : reprise GPU, scénarios en CI, taille de `Game` et des fichiers, réseau. Aucun ne remet en cause le fonctionnement actuel du jeu sur une machine disposant d'un adaptateur graphique conforme ; le prochain pas le plus utile est de mettre un scénario de fumée en CI, puis de commencer l'étape réseau.
+Les points de fiabilité déjà traités (licence, métadonnées, formatage, Clippy, CI de PR, tests Windows, sauvegardes strictes, arènes qui grandissent et signalent leurs échecs, écrans de chargement, crédits, boussole) tiennent toujours. L'étape 2 du multijoueur ajoute un réseau local réel, l'autorité de l'hôte et un scénario à deux robots, sans casser le solo. Les risques restants sont connus et listés dans [docs/TODO.md](docs/TODO.md) : reprise GPU, scénarios en CI, taille de `Game` et des fichiers, synchronisation réseau partielle. Aucun ne remet en cause le fonctionnement actuel du jeu sur une machine disposant d'un adaptateur graphique conforme ; le prochain pas le plus utile est de mettre un scénario de fumée en CI, puis de compléter la synchronisation réseau.

@@ -2,13 +2,13 @@
 
 Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance : 18:34:00.
 
-Cet historique garde les **29 versions** publiées (v0.1.0 → v1.0.7) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
+Cet historique garde les **30 versions** publiées (v0.1.0 → v1.0.8) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
 
 Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'architecture](docs/ARCHITECTURE.md), [les tests](docs/TESTS.md) et le [rapport d'analyse](RAPPORT-ANALYSE.md). Les images de référence sont dans [`captures/`](captures/).
 
 ![Écran de chargement de la v1.0.7](captures/v1.0.7-chargement.png)
 
-*L'écran de chargement de la dernière version documentée (v1.0.7), produit par l'outil `robot` (`--chargement`) : la scène du phare, le logo et une barre qui suit le vrai travail.*
+*L'écran de chargement de la v1.0.7, produit par l'outil `robot` (`--chargement`) : la scène du phare, le logo et une barre qui suit le vrai travail.*
 
 ## v0.1.0 — Terrain et déplacements
 
@@ -213,3 +213,10 @@ Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'a
 - **Visible** : le menu titre gagne un bouton **Multijoueur** sous « Nouveau monde ». Il ouvre un écran d'attente : « Créer un serveur » (désactivé pour l'instant), « Bientôt disponible. » et « Retour ». Le monde solo reste solo : cet écran ne crée ni ne modifie aucun monde. La création de serveur viendra dans une prochaine version.
 - **Aussi** : tout l'état d'un joueur (avatar, sac, main, équipement, santé, faim, souffle, statuts, minage en cours, truelle, optique, chant, plan du hameau et gestes annulables) vit maintenant dans `Joueur` (`src/joueur.rs`). `Game` tient `joueurs: Vec<Joueur>` et `local` ; le premier joueur est l'hôte et la sauvegarde solo écrit le joueur 0. Le code solo garde `g.pl`, `g.inv`, `g.hp`… par `Deref` vers le joueur actif. Scénario robot `coop` étendu (menu Multijoueur, deux joueurs sur la même machine, outils séparés, sauvegarde de l'hôte), capture `--menu --ecran multijoueur`, documentation mise à jour (README, TESTS, ARCHITECTURE, TODO, RAPPORT).
 - **Défauts connus** : le bouton « Créer un serveur » est désactivé ; aucun réseau ni écran « Héberger » / « Rejoindre » pour l'instant.
+
+## v1.0.8 — Le multijoueur en réseau local
+
+- **Date** : 26 décembre 2026 (hors défi)
+- **Visible** : « Créer un serveur » est actif : l'écran **Héberger** choisit un nouveau monde ou un monde sauvegardé, puis écoute sur le port 7777 en TCP et en UDP. L'écran **Rejoindre** accepte l'adresse de l'hôte (port 7777 par défaut). L'hôte fait autorité : il avance tous les joueurs à pas fixe, reçoit les entrées des invités et envoie les états et les blocs. Les invités voient les avatars, leur sac, l'heure et les modifications de blocs ; seul l'hôte sauvegarde. Le mode solo reste inchangé.
+- **Aussi** : module `src/reseau.rs` avec `std::net` et `serde_json`, sans nouvelle dépendance ; écrans `Heberger` / `Rejoindre`, rendu des avatars distants, scénario robot `multi` à deux robots (33 vérifications, TCP + UDP sur 127.0.0.1) et scénario `coop` étendu (20 vérifications), captures `--menu --ecran heberger|rejoindre`, documentation mise à jour.
+- **Défauts connus** : réseau local seulement (pas de jeu en ligne ni de détection automatique des hôtes) ; créatures, conteneurs, néfs, carillons et chantiers ne sont pas encore synchronisés.

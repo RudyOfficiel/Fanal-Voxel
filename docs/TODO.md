@@ -1,6 +1,6 @@
 # TODO — feuille de route de FANAL
 
-Liste priorisée des chantiers, tirée du [rapport d'analyse](../RAPPORT-ANALYSE.md) (révisé pour la v1.0.7, le 26 décembre 2026), complétée par les envies prioritaires et les idées de jeu. Chaque entrée indique le problème ou l'idée, **pourquoi** elle compte, les fichiers concernés quand ils sont connus, l'action proposée et l'effort estimé (S : quelques heures, M : une journée, L : plusieurs jours, XL : plusieurs semaines). Cochez au fur et à mesure.
+Liste priorisée des chantiers, tirée du [rapport d'analyse](../RAPPORT-ANALYSE.md) (révisé pour la v1.0.7 puis complété après l'étape 2 du multijoueur, le 26 décembre 2026), complétée par les envies prioritaires et les idées de jeu. Chaque entrée indique le problème ou l'idée, **pourquoi** elle compte, les fichiers concernés quand ils sont connus, l'action proposée et l'effort estimé (S : quelques heures, M : une journée, L : plusieurs jours, XL : plusieurs semaines). Cochez au fur et à mesure.
 
 **Comment lire ces priorités :**
 
@@ -29,7 +29,8 @@ Cette liste garde la mémoire de ce qui a été livré, pour éviter de rouvrir 
 - [x] Rendu : réserves GPU initiales réduites (16 Mio pour les quads, 32 Mio pour les détails, au lieu de 192 et 240 Mio), croissance des arènes `quads` et `detail` par copie côté carte, limites demandées bornées à celles de la carte, échecs d'allocation signalés (toast + journal) sans jamais insérer une section à moitié. Éprouvé sous llvmpipe (Vulkan logiciel) avec `FANAL_ARENE_ESSAI=1`. *Pourquoi* : l'incident d'origine était une coque de nef ignorée sans message sur une carte où la réserve de modèles était pleine ; depuis, le jeu grandit avec la carte ou le dit clairement.
 - [x] Écrans de chargement (v1.0.5) : lancement (avant la scène du menu), création et ouverture d'un monde ; scène de nuit au phare, barre de progression qui suit le vrai travail sans reculer, fondu enchaîné ; banque de sons synthétisée dans un fil. Couverts par trois tests unitaires et le scénario robot `chargement`. *Pourquoi* : le chargement d'un monde voxel est un vrai travail ; le montrer évite de croire à un gel et rend le lancement plus soigné.
 - [x] Écran de crédits et boussole retravaillée (v1.0.6) : écran de crédits (`src/credits.rs`) accessible depuis le menu titre et la pause, scénario robot `credits` ; boussole en ruban d'encre et de laiton (fond, graduations, points cardinaux, nord doré), icônes de phares et de retour, flèche au bord quand le prochain phare éteint approche du bord ou sort du ruban, avec son nom et sa distance. *Pourquoi* : les crédits reconnaissent les outils et l'originalité du projet ; la boussole est le principal outil de navigation, elle devait être lisible et fiable.
-- [x] Multijoueur coopératif, étape 1 (v1.0.7) : tout l'état d'un joueur est extrait dans `Joueur` (`src/joueur.rs` : avatar, sac, main, équipement, santé, faim, souffle, statuts, minage en cours, truelle, optique, chant, plan du hameau et gestes annulables), `Game.joueurs` et `Game.local`, accès solo conservé par `Deref`, sauvegarde de l'hôte (joueur 0) dans `Meta` ; bouton « Multijoueur » sous « Nouveau monde » dans le menu titre, ouvrant un écran d'attente (`Screen::Multiplayer`, « Créer un serveur » désactivé pour l'instant) ; scénario robot `coop` (16 vérifications). Le réseau, la création de serveur et les écrans « Héberger » / « Rejoindre » restent à faire.
+- [x] Multijoueur coopératif, étape 1 (v1.0.7) : tout l'état d'un joueur est extrait dans `Joueur` (`src/joueur.rs` : avatar, sac, main, équipement, santé, faim, souffle, statuts, minage en cours, truelle, optique, chant, plan du hameau et gestes annulables), `Game.joueurs` et `Game.local`, accès solo conservé par `Deref`, sauvegarde de l'hôte (joueur 0) dans `Meta` ; bouton « Multijoueur » sous « Nouveau monde » dans le menu titre, ouvrant un écran d'attente (`Screen::Multiplayer`) ; scénario robot `coop`.
+- [x] Multijoueur coopératif, étape 2 : module `src/reseau.rs` avec `std::net` et `serde_json` (TCP pour `Bonjour`, `Bienvenue`, les blocs et `Ferme` ; UDP pour les entrées et les instantanés d'état), sans nouvelle dépendance. L'hôte fait autorité : `Game::update_hote` avance à pas fixe `DT = 1/120 s` l'hôte (`Game::update`) et chaque invité actif (`Game::pas_distant`), consomme les impulsions au premier sous-pas, envoie les blocs du journal de `World` et des instantanés `EtatReseau` toutes les ~33 ms ; l'invité (`Game::update_invite`) ne simule pas le monde et applique les blocs reçus. Écrans « Héberger » (nouveau monde ou monde sauvegardé, port 7777) et « Rejoindre » (saisie d'adresse, `normaliser_adresse`), bouton « Créer un serveur » actif, rendu des avatars distants (`joueurs_geo`), sauvegarde interdite aux invités, accueil d'un invité avec `Game::blocs_modifies()`. Scénario robot `multi` à deux robots dans le même processus sur `127.0.0.1` (33 vérifications, dont l'hébergement par l'interface), scénario `coop` étendu à 20 vérifications. *Reste* : synchronisation des créatures, conteneurs, néfs, carillons et chantiers, détection automatique des hôtes et jeu en ligne.
 
 ## Envies prioritaires (nouveaux chantiers)
 
@@ -37,24 +38,24 @@ Cette liste garde la mémoire de ce qui a été livré, pour éviter de rouvrir 
 
 - [ ] **Multijoueur coopératif** — jouer à 2 à 4 dans le même monde : explorer, rallumer les phares, bâtir une nef et tenir la nuit ensemble.
 
-  *Ce qui est fait (étape 1, v1.0.7)* : tout l'état d'un joueur (position, sac, main, équipement, santé, faim, souffle, statuts, minage, truelle, optique, chant, plan, gestes) vit dans `Joueur` (`src/joueur.rs`) ; `Game` tient `joueurs: Vec<Joueur>` et `local`, ajoute un joueur avec `ajouter_joueur()`, et garde l'accès solo `g.pl`, `g.inv`, `g.hp`… par `Deref` vers le joueur actif ; `Game::save` écrit le joueur 0 (hôte) dans le format solo ; entrée « Multijoueur » dans le menu titre ouvrant un écran d'attente (création de serveur à venir) ; scénario `coop` (deux joueurs sur la même machine et vérification du menu).
+  *Ce qui est fait (étapes 1 et 2)* : tout l'état d'un joueur (position, sac, main, équipement, santé, faim, souffle, statuts, minage, truelle, optique, chant, plan, gestes) vit dans `Joueur` (`src/joueur.rs`) ; `Game` tient `joueurs: Vec<Joueur>` et `local`, ajoute un joueur avec `ajouter_joueur()`, et garde l'accès solo `g.pl`, `g.inv`, `g.hp`… par `Deref` vers le joueur actif ; `Game::save` écrit le joueur 0 (hôte) dans le format solo et ne fait rien pour un invité. Le module `src/reseau.rs` fournit le réseau local avec `std::net` (TCP pour l'arrivée, le monde initial, les blocs et la fermeture ; UDP pour les entrées et les instantanés d'état). L'hôte fait autorité et avance tous les joueurs à pas fixe (`update_hote`, `pas_distant`) ; l'invité envoie ses entrées et applique ce que l'hôte envoie (`update_invite`, `recevoir_bloc`, `appliquer_etat`). Les écrans « Multijoueur » → « Héberger » et « Rejoindre » sont actifs ; les avatars distants sont dessinés ; les blocs modifiés sont synchronisés (journal de `World`, accueil par `blocs_modifies()`). Le scénario `coop` (20 vérifications) couvre la séparation locale et le menu ; le scénario `multi` (33 vérifications) relie deux robots en réseau local réel.
 
   *Pourquoi c'est la priorité visible* : le jeu est déjà jouable seul de bout en bout ; le coopératif est la fonctionnalité qui changerait le plus l'expérience et qui justifie la séparation de `Joueur` faite en v1.0.7. L'écran d'attente existe pour annoncer le chantier sans faire croire que le réseau est prêt.
 
   *Reste par étapes* :
 
-  1. simulation à pas fixe reproductible pour tous les joueurs ;
-  2. autorité de l'hôte — l'hôte tient le monde, le temps, les bêtes, les blocs et les sauvegardes, les invités envoient leurs entrées ;
-  3. réseau local d'abord avec `std::net` (UDP pour les positions et les coups, TCP pour l'arrivée et les morceaux de monde), sans nouvelle dépendance ;
-  4. écrans « Héberger » et « Rejoindre » (adresse ou détection sur le réseau local), choix du monde et des droits (les invités peuvent casser et poser, ou non) ;
-  5. synchronisation des blocs modifiés, des conteneurs, des néfs, des phares, des créatures et des lanternes ;
-  6. test avec deux robots en réseau (`--test multi`).
+  1. ~~simulation à pas fixe reproductible pour tous les joueurs~~ (fait à l'étape 2) ;
+  2. ~~autorité de l'hôte — l'hôte tient le monde, le temps, les bêtes, les blocs et les sauvegardes, les invités envoient leurs entrées~~ (fait pour les blocs, les joueurs, l'heure et les phares) ;
+  3. ~~réseau local avec `std::net` (UDP pour les entrées et les états, TCP pour l'arrivée, le monde initial et les blocs), sans nouvelle dépendance~~ (fait) ;
+  4. ~~écrans « Héberger » et « Rejoindre », choix du monde~~ (faits ; restent la détection automatique des hôtes et le choix des droits des invités) ;
+  5. **À faire** : synchronisation des créatures et des bêtes, des conteneurs (coffres, fourneaux), des néfs, des carillons, des phares allumés et des chantiers ;
+  6. ~~test avec deux robots en réseau (`--test multi`)~~ (fait, 33 vérifications).
 
   *Critère de réussite* : deux joueurs sur le même réseau local voient le même monde, cassent et posent sans conflit, tiennent une nuit ensemble, et le solo reste strictement identique (mêmes sauvegardes, mêmes scénarios). *Effort : XL, à découper en plusieurs versions.*
 
   ![Écran Multijoueur en v1.0.7](../captures/v1.0.7-multijoueur.png)
 
-  *L'écran d'attente actuel : « Créer un serveur » est désactivé et « Le monde solo reste solo. » rappelle que rien n'est encore branché. C'est le point de départ de l'étape 2, pas une fonctionnalité terminée.*
+  *L'écran Multijoueur en v1.0.7, avant l'étape 2 : depuis, « Créer un serveur » ouvre l'écran « Héberger » et « Rejoindre » ouvre l'écran d'adresse.*
 
 ## P0 — fiabilité, à traiter avant de s'appuyer sur le dépôt
 
@@ -64,7 +65,7 @@ Cette liste garde la mémoire de ce qui a été livré, pour éviter de rouvrir 
 
 ## P1 — qualité et fiabilité
 
-- [ ] **Scénarios du robot en CI** — la CI de PR ne lance que les tests sans GPU ; les 25 scénarios et le singe ne tournent jamais à chaque pull request, et sur tag `v*` seul `nef` est exécuté. *Pourquoi* : une régression de gameplay (rayon, hameau, menu) peut passer la CI actuelle et n'être vue qu'à la main, ou après publication. *Action* : lancer quelques scénarios sur `windows-latest` (ou via `FANAL_API=logiciel`) à chaque pull request, par exemple `base`, `coop`, `chargement`, `credits`. *Effort : M.*
+- [ ] **Scénarios du robot en CI** — la CI de PR ne lance que les tests sans GPU ; les 26 scénarios et le singe ne tournent jamais à chaque pull request, et sur tag `v*` seul `nef` est exécuté. *Pourquoi* : une régression de gameplay (rayon, hameau, menu) peut passer la CI actuelle et n'être vue qu'à la main, ou après publication. *Action* : lancer quelques scénarios sur `windows-latest` (ou via `FANAL_API=logiciel`) à chaque pull request, par exemple `base`, `coop`, `chargement`, `credits`. *Effort : M.*
 
 - [ ] **Étendre les tests unitaires sans GPU** — 11 tests couvrent les sauvegardes, l'état des écrans de chargement et les textes des crédits ; reste : recettes, inventaire, `seed_from` et génération, touches, transformations. *Pourquoi* : ces règles pures sont rapides à tester et leurs erreurs sont coûteuses (une recette impossible, une graine qui change de monde, une touche mal traduite). *Action* : un petit test ciblé par règle, sans GPU, dans le module concerné. *Effort : M.*
 

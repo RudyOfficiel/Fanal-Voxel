@@ -8,7 +8,7 @@ Ce document explique **comment FANAL est construit et pourquoi**. Il complète l
 
 ## Vue d'ensemble
 
-- **Un seul binaire Rust** : la crate `fanal` (édition 2021), environ 36 600 lignes dans `src/` (dont 4 440 pour les scénarios du robot), 44 fichiers `.rs` et 8 shaders WGSL.
+- **Un seul binaire Rust** : la crate `fanal` (édition 2021), environ 38 800 lignes dans `src/` (dont 4 930 pour les scénarios du robot), 45 fichiers `.rs` et 8 shaders WGSL.
 - **Bibliothèques** : `wgpu` 24 (Vulkan / DirectX 12), `winit` 0.30 (fenêtre et entrées), `glam` (mathématiques), `cpal` (sortie audio), `serde` / `serde_json` (sauvegarde), `flate2` (compression des régions), `png` (captures), `rustc-hash`, `pollster`, `bytemuck`.
 - **Aucun contenu externe** : textures, police, sons, modèles de créatures, icônes et interface sont générés par le code au démarrage. Ce choix rend le dépôt autonome : il n'y a ni atlas à télécharger, ni licence tierce à suivre, ni décalage entre le code et ses ressources.
 - **Cible** : Windows 10/11 64 bits (Vulkan ou DirectX 12). La CI et l'installateur ne construisent que pour Windows. Linux compile pour le développement (`libasound2-dev` requis) ; macOS n'est plus pris en charge.
@@ -25,8 +25,9 @@ src/main.rs (Main, Win) ──► src/input.rs (Input)
        │                        │
        │                        ▼
        │             src/app.rs : App::tick
-       │               ├─ écrans (titre, mondes, création, réglages, commandes, crédits, multijoueur, pause, chargement)
+       │               ├─ écrans (titre, mondes, création, réglages, commandes, crédits, multijoueur, héberger, rejoindre, pause, chargement)
        │               ├─ mode photo
+       │               ├─ réseau local : src/reseau.rs (hôte ou invité, événements non bloquants)
        │               ├─ src/audio.rs (sons demandés par la partie)
        │               └─ si une partie est en cours :
        │                    src/game.rs : Game (règles, monde, joueurs, entités…)
@@ -65,13 +66,14 @@ Le harnais de test (`--features robot`) appelle exactement `App::tick` et `Rende
 
 *Le menu titre : le bouton « Multijoueur » se place sous « Nouveau monde ». Le décor derrière le menu est un vrai monde voxel (`panorama`).*
 
-- `Screen` : `Title`, `Worlds`, `Create`, `Settings`, `Keys` (liste des commandes), `Credits`, `Multiplayer`, `Play`, `Pause`, `Loading`.
+- `Screen` : `Title`, `Worlds`, `Create`, `Settings`, `Keys` (liste des commandes), `Credits`, `Multiplayer`, `Heberger`, `Rejoindre`, `Play`, `Pause`, `Loading`.
 - `Settings` : champ de vision, sensibilité, rayon de chargement (`radius`, 11 par défaut), taille de l'interface (`scale`), synchro verticale, ombres, plein écran, volumes, musique, balancement de la vue, touches réassignées. Lus et écrits dans `mondes/reglages.json` (`Settings::load`, `Settings::store`).
 - `App` tient aussi : l'écran courant, la partie en cours (`Option<Game>`), l'atlas de l'interface, le mode photo (`Photo`), les vignettes de mondes, l'état de la capture (`shot`), la file des sons à jouer.
 - `panorama()` crée un petit `World` pour l'arrière-plan du menu titre. Le joueur y flotte au-dessus du paysage ; le monde est figé mais reste rendu par le même moteur que le jeu.
 - `App::new_en_chargement` (lancement réel, appelé par `src/main.rs`) affiche d'abord `Screen::Loading` : la banque de sons est synthétisée dans un fil (`banque`), le panorama du menu se charge derrière l'écran, puis le fondu de sortie passe à `Title`. `App::new` reste synchrone pour les outils et les scénarios du robot.
 - `Screen::Credits` affiche l'écran de crédits, dont tous les textes sont dans `src/credits.rs` (titre, rubriques, mention) ; il s'ouvre depuis le menu titre et depuis la pause. « Retour » ou Échap revient à l'écran d'origine ; ouvert depuis la pause, le monde reste figé.
-- `Screen::Multiplayer` s'ouvre par le bouton « Multijoueur » du menu titre, sous « Nouveau monde ». Il montre « Créer un serveur » (désactivé pour l'instant), « Bientôt disponible. » et « Retour » ; Échap ou « Retour » ramène au menu titre. Aucun monde solo n'est créé ni modifié ; la création de serveur viendra à l'étape suivante.
+- `Screen::Multiplayer` s'ouvre par le bouton « Multijoueur » du menu titre, sous « Nouveau monde ». Il propose « Créer un serveur » (vers `Screen::Heberger`) et « Rejoindre » (vers `Screen::Rejoindre`), avec « Réseau local. 2 à 4 joueurs. », « Le monde solo reste solo. » et « Retour » ; Échap ou « Retour » ramène au menu titre. Aucun monde solo n'est créé ni modifié par ces écrans.
+- `Screen::Heberger` choisit un nouveau monde ou un monde sauvegardé (boutons « Précédent » / « Suivant »), puis « Créer un serveur » charge le monde (écran de chargement) et démarre le serveur à la fin du chargement, sur le port 7777. `Screen::Rejoindre` saisit l'adresse de l'hôte (champ texte, `Entrée` ou bouton « Rejoindre ») ; un message affiche l'état ou l'erreur. Échap ferme la session en cours et revient au menu multijoueur.
 - Le rendu de l'interface (menus, HUD, sac, carnet, troc…) produit des sommets `UV` 2D ajoutés à la `Frame` ; ils sont dessinés par le shader `ui.wgsl` avec l'atlas `ui.rs` (police + icônes + vignettes).
 - Le menu garde volontairement peu de boutons : chaque écran a une fonction claire, et les options avancées (touches, caméra, volume) sont regroupées dans **Réglages**. Cela évite un menu titre surchargé et rend les raccourcis de test stables.
 
@@ -99,16 +101,18 @@ Pourquoi un écran dédié ? Parce que le joueur doit comprendre que le jeu trav
 - **`Joueur`** (`src/joueur.rs`) : tout l'état propre à un joueur — avatar `pl`, sac `inv` (36 cases), case tenue `sel`, équipement `equipped`, santé, faim, souffle, encre, main, panneau ouvert, barque ou nef, mort, minage en cours `breaking`, truelle, optique, chant, plan du hameau et gestes annulables `gestes`.
 - **Liste des joueurs** : `Game` tient `joueurs: Vec<Joueur>` (le premier est l'hôte) et le numéro `local` du joueur contrôlé par cette machine. `ajouter_joueur()` crée un joueur à côté du premier, `joueur(i)` et `joueur_mut(i)` donnent un accès explicite.
 - **Compatibilité solo par `Deref`** : tant que le jeu reste solo, `Game` implémente `Deref` et `DerefMut` vers `joueurs[local]`. Ainsi `g.pl`, `g.inv`, `g.hp`, `g.chant`… désignent le joueur actif sans réécrire tout le code existant. C'est une étape de transition assumée : elle a permis de déplacer les champs un par un, avec le compilateur comme filet, sans casser le solo ni les sauvegardes. Le code multi-joueurs doit passer par `g.joueurs[i]` ou `g.joueur_mut(i)`.
-- **Sauvegarde de l'hôte** : `Game::save` écrit le joueur 0 dans `Meta` (format solo actuel). Les autres joueurs ne sont pas encore sauvegardés ; ce sera à définir avec le réseau et l'autorité de l'hôte.
+- **Sauvegarde de l'hôte** : `Game::save` écrit le joueur 0 dans `Meta` (format solo actuel). Un invité (`role == RoleJeu::Invite`) ne sauvegarde jamais : `Game::save` et les sorties de partie s'arrêtent avant l'écriture, et son `Game` n'a pas de dossier. L'hôte sauvegarde normalement ; les autres joueurs ne sont pas encore écrits dans `Meta`.
 - **Pourquoi cette séparation maintenant ?** Parce que déplacer l'état d'un joueur est plus simple avant d'ajouter la synchronisation réseau : une fois qu'un serveur envoie des entrées et reçoit des positions, mélanger les champs du joueur avec le monde rendrait chaque correction risquée. Le prix est faible aujourd'hui (un `Deref`, quelques corrections d'emprunt) et le bénéfice est de préparer un vrai modèle à plusieurs joueurs.
 - `Game::create` crée un monde neuf, `Game::open` ouvre un monde existant, `Game::save` remplit `Meta` avec l'état du joueur 0 (l'hôte, format solo actuel) puis écrit `monde.json` (fichier `.tmp`, `sync_all`, puis remplacement par `save::remplacer`), `Game::frame` construit la `Frame`.
 - **Le comportement est réparti par domaine** : plusieurs modules ajoutent des méthodes à `Game` (`impl Game` dans `survie.rs`, `mobs.rs`, `nef.rs`, `leviathan.rs`, `optique.rs`, `chant.rs`, `equerre.rs`, `gobe.rs`, `barque.rs`, `phares.rs`, `hameaux.rs`, `truelle.rs`, `retour.rs`, `carnet.rs`, `inv.rs`, `celeste.rs`, `ruins.rs`…). C'est le point à surveiller avant d'ajouter une fonctionnalité : tout le monde peut toucher tout l'état (voir [TODO.md](TODO.md)).
 
 ### Pas fixe et simulation
 
-La physique du joueur avance à pas fixe (`DT = 1/120 s` dans `src/player.rs`). `Game::update` accumule le temps écoulé dans `acc`, consomme des pas complets, puis calcule `alpha = acc / DT` pour interpoler l'affichage de la caméra et des entités. Pourquoi ? Parce qu'une physique à pas variable dépend de la fréquence d'image : un saut ou une collision pourraient donner un résultat différent entre un écran 60 Hz et un écran 165 Hz. Le pas fixe rend les déplacements reproductibles, ce qui est indispensable pour les scénarios du robot et pour un futur multijoueur.
+La physique du joueur avance à pas fixe (`DT = 1/120 s` dans `src/player.rs`). `Game::update` accumule le temps écoulé dans `acc`, consomme des pas complets, puis calcule `alpha = acc / DT` pour interpoler l'affichage de la caméra et des entités. Pourquoi ? Parce qu'une physique à pas variable dépend de la fréquence d'image : un saut ou une collision pourraient donner un résultat différent entre un écran 60 Hz et un écran 165 Hz. Le pas fixe rend les déplacements reproductibles, ce qui est indispensable pour les scénarios du robot et pour le multijoueur.
 
 Les entrées du joueur sont lues dans `Input`, transformées en `Wish` (avant/arrière, côté, saut, accroupi, course), puis passées à `Player::step` avec le monde et la lumière. Le rendu ne modifie jamais l'état : il lit la `Frame`.
+
+Côté réseau, `Game::update_hote` fait la même chose pour tous les joueurs : il accumule `dt` dans `acc_hote` et exécute des pas fixes `DT = 1/120 s`. Au premier sous-pas, `Game::update` reçoit les entrées complètes de l'hôte (impulsions comprises), puis `Input::tenue` pour les suivants ; chaque invité actif rejoue sa dernière entrée reçue via `Game::pas_distant`, qui bascule temporairement `local` pour réutiliser exactement le code de mouvement, d'action et de survie du joueur local. Les impulsions d'un invité sont consommées une seule fois, au premier sous-pas, puis effacées de l'entrée stockée. Côté invité, `Game::update_invite` ne simule aucune autorité : il fait défiler les colonnes autour du joueur, applique les blocs reçus quand leur colonne est prête et laisse le temps venir des instantanés de l'hôte (`appliquer_etat`). Le solo, lui, appelle toujours `Game::update` de la même façon qu'avant.
 
 ## Le monde voxel (`src/world.rs`, `src/gen.rs`, `src/mesh.rs`)
 
@@ -256,7 +260,7 @@ Pourquoi deux formats ? Le JSON de `Meta` reste lisible et tolérant (`#[serde(d
 - `src/main.rs` ne compile `mod tests;` et `mod tools;` qu'avec la fonctionnalité `robot` (`Cargo.toml`). Le jeu livré ne les contient pas ; la CI vérifie que le texte repère du robot est absent de l'exécutable publié.
 - `src/tools.rs` analyse la ligne de commande (`--test`, `--capture`, `--perf`, `--fenetre`, `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`, `--menu`, `--chargement`…). Toute option inconnue rend le code 2.
 - Tests unitaires sans GPU : `#[cfg(test)]` dans `src/save.rs` (format strict, quarantaine `.corrompu`, colonne retirée et disque réécrit, remplacement atomique répété), `src/game.rs` (`list_worlds_dans` : monde sain, monde restauré depuis `.bak`, monde illisible ignoré, journal), `src/chargement.rs` (barre monotone, durées minimales et tenue, textes et genre) et `src/credits.rs` (noms et outils cités). `cargo test --locked`.
-- `src/tests.rs` contient le robot (`Bot`) et 25 scénarios nommés plus le « singe » aléatoire. `FANAL_MONDES` est obligatoire : le robot refuse de tourner sans dossier jetable.
+- `src/tests.rs` contient le robot (`Bot`) et 26 scénarios nommés plus le « singe » aléatoire. `FANAL_MONDES` est obligatoire : le robot refuse de tourner sans dossier jetable. Le scénario `multi` crée un second `Bot` (second `Renderer` et second `App`) dans le même processus pour le réseau local.
 - Détails, liste des scénarios et options : [TESTS.md](TESTS.md).
 
 ## Construction et intégration continue
@@ -267,14 +271,33 @@ Pourquoi deux formats ? Le JSON de `Meta` reste lisible et tolérant (`#[serde(d
 - `.github/workflows/paquets.yml` : sur tag `v*` ou lancement manuel → build `--release --locked --features robot`, scénario `nef`, contrôle du repère du robot, build release sans `robot`, installateur Inno Setup (`outils/paquets/fanal.iss`), installation réelle et lancement 45 s, publication GitHub Releases.
 - Licence : MIT (`LICENSE`), champs `license`, `authors`, `repository` dans `Cargo.toml`.
 
-## Multijoueur : ce qui est prêt et ce qui reste
+## Multijoueur local (`src/reseau.rs`)
 
-L'écran `Multiplayer` et la séparation `Joueur` sont la première étape d'un chantier plus long :
+Le multijoueur est en place pour un **réseau local de 2 à 4 joueurs**. Deux étapes ont été livrées :
 
-1. **Fait** : `Joueur` contient tout l'état d'un joueur ; `Game` tient `joueurs` et `local` ; le solo reste compatible par `Deref` ; la sauvegarde écrit le joueur 0 ; le menu expose le bouton et l'écran d'attente ; le scénario `coop` vérifie deux joueurs sur la même machine.
-2. **À venir** : simulation à pas fixe pour tous les joueurs, autorité de l'hôte (le monde, le temps, les bêtes, les blocs et les sauvegardes restent chez l'hôte, les invités envoient leurs entrées), réseau local avec `std::net` (UDP pour les positions et les coups, TCP pour l'arrivée et les morceaux de monde), écrans « Héberger » et « Rejoindre », synchronisation des blocs, conteneurs, néfs, phares, créatures et lanternes, test réseau à deux robots.
+1. **Étape 1 (v1.0.7)** : `Joueur` contient tout l'état d'un joueur ; `Game` tient `joueurs` et `local` ; le solo reste compatible par `Deref` ; la sauvegarde écrit le joueur 0 ; le menu expose le bouton et l'écran Multijoueur ; le scénario `coop` vérifie deux joueurs sur la même machine.
+2. **Étape 2** : simulation à pas fixe pour tous les joueurs et autorité de l'hôte ; réseau local avec `std::net` et `serde_json`, sans nouvelle dépendance ; écrans « Héberger » et « Rejoindre » ; synchronisation des blocs et des états ; rendu des avatars distants ; scénario `multi` à deux robots. « Créer un serveur » n'est actif que parce que `multi` passe.
 
-Le choix de commencer par le réseau local et `std::net` évite une dépendance lourde et garde le projet compilable hors ligne ; l'autorité de l'hôte évite les conflits de simulation et reste simple à raisonner pour un petit groupe de joueurs.
+### Rôles et protocole
+
+- `RoleJeu` vaut `Solo`, `Hote` ou `Invite`. L'hôte (`Hote::demarrer(port)`) écoute en TCP et en UDP sur le même port (7777 depuis l'interface, 0 pour un port éphémère) et tourne dans le fil `fanal-hote`. L'invité (`Invite::connecter(adresse, nom)`) ouvre un TCP avec délai de 3 s, annonce son nom et son port UDP dans `Bonjour`, puis tourne dans le fil `fanal-invite`. Aucun fil ne bloque le fil principal : tout passe par des canaux d'événements (`EvtHote`, `EvtInvite`) lus par `App::reseau_evenements` à chaque image, y compris pendant les écrans de chargement et de connexion.
+- **TCP (fiable)** : trames `[u32 petit-boutiste longueur][JSON]`. Messages de l'hôte vers un invité (`MessageHote`) : `Bienvenue` (numéro, `Meta`, blocs modifiés, heure), `Bloc` / `Blocs` (changements de bloc), `Ferme` (raison). L'invité n'envoie que `Bonjour` en TCP.
+- **UDP (rapide)** : l'invité envoie `EntreeUdp { id, seq, entree }` à chaque image ; l'hôte envoie des instantanés `EtatReseau` (temps, phares, liste d'`EtatJoueur` : position, orientation, sac, équipement, santé, faim, souffle, fanal, geste) à tous les invités, environ toutes les 33 ms. L'hôte stocke la dernière entrée reçue de chaque invité dans `Game.entrees_distantes`.
+- **Adresse** : `normaliser_adresse` accepte `192.168.1.20:7777`, `192.168.1.20`, `localhost` ou `127.0.0.1:port` (le port 7777 est ajouté si absent). L'hôte affiche son adresse locale (`ip_locale`, 127.0.0.1 à défaut de route) dans un toast au démarrage.
+
+### Autorité, blocs et sauvegarde
+
+- L'hôte fait autorité : il tient le monde, le temps, les blocs et la sauvegarde. Sa boucle `update_hote` exécute des pas fixes pour l'hôte et pour chaque invité actif (`pas_distant`). L'invité ne simule pas le monde : il envoie ses entrées et applique les instantanés (`appliquer_etat`) et les blocs reçus (`recevoir_bloc`).
+- **Blocs** : `World` tient un `journal` optionnel (`journaliser` vrai chez l'hôte). Chaque modification de bloc y est empilée par `World::set` ; `App::tick` draine le journal après `update_hote` et l'envoie en TCP (`Bloc` ou `Blocs`). À l'arrivée d'un invité, l'hôte envoie `Bienvenue` avec `Game::blocs_modifies()` : toutes les colonnes modifiées et chargées de l'hôte, comparées à `gen.column`. Chez l'invité, un bloc dont la colonne n'est pas encore prête attend dans `blocs_attente` et s'applique dès qu'elle passe `Stage::Lit`.
+- **Sauvegarde** : seul l'hôte sauvegarde (joueur 0 dans `Meta`, format solo). `Game::save` sort immédiatement si `role == Invite` ; les sorties de pause et de fin de partie font de même. L'invité n'a pas de dossier de monde.
+- **Départs** : fermer un invité envoie `Deconnexion` à l'hôte, qui marque le joueur absent (`retirer_joueur_reseau`), libère le numéro et prévient les autres par toast. Fermer l'hôte envoie `Ferme` (ou ferme le TCP, ce qui produit le même effet côté client) ; l'invité revient au menu titre avec le message.
+- **Rendu** : `nef.rs::joueurs_geo` dessine les avatars des autres joueurs avec le même rig que le joueur local (`avatar_geo`), en sautant le joueur local et les absents ; l'invité utilise `alpha = 1.0` car sa position vient des instantanés.
+
+### Limites et suite
+
+Ce qui n'est pas encore synchronisé : créatures et bêtes, conteneurs (coffres, fourneaux), néfs, carillons, chantiers, particules et sons distants. Le réseau local n'a ni détection automatique, ni jeu en ligne, ni traversée de NAT. Pour la suite, voir [TODO.md](TODO.md).
+
+Pourquoi ce choix ? Le réseau local et `std::net` évitent une dépendance lourde et gardent le projet compilable hors ligne ; l'autorité de l'hôte évite les conflits de simulation et reste simple à raisonner pour un petit groupe de joueurs ; le pas fixe rend les déplacements reproductibles d'une machine à l'autre.
 
 ## Limites de conception
 
@@ -283,6 +306,6 @@ Le choix de commencer par le réseau local et `std::net` évite une dépendance 
 - Aucune reprise sur perte de périphérique graphique (`DeviceLost`, `OutOfMemory`) : le jeu s'arrête et écrit `plantage.log`.
 - `Game` reste un objet central avec une soixantaine de champs `pub`, même si l'état d'un joueur est désormais isolé dans `Joueur`. Les tests unitaires ne couvrent que les sauvegardes et l'état des écrans de chargement ; le reste passe par des scénarios de bout en bout.
 - Le texte du jeu est en français dans le code, sans internationalisation.
-- Le multijoueur n'a ni serveur ni transport réseau ; l'écran `Multiplayer` est volontairement un écran d'attente.
+- Le multijoueur fonctionne en réseau local seulement (2 à 4 joueurs) : pas de jeu en ligne ni de détection automatique d'hôte ; les créatures, conteneurs, néfs, carillons et chantiers ne sont pas encore synchronisés. Les avatars, les sacs, l'heure, les phares et les blocs le sont.
 
 Voir [TODO.md](TODO.md) pour la liste priorisée des chantiers et [CONTRIBUTING.md](CONTRIBUTING.md) pour les conventions.

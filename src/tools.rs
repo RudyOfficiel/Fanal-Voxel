@@ -296,6 +296,8 @@ pub fn run(args: &[String]) -> i32 {
             Some("commandes") => Screen::Keys,
             Some("credits") => Screen::Credits,
             Some("multijoueur") | Some("multi") => Screen::Multiplayer,
+            Some("heberger") => Screen::Heberger,
+            Some("rejoindre") => Screen::Rejoindre,
             Some("mondes") => Screen::Worlds,
             _ => Screen::Title,
         };

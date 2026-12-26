@@ -97,9 +97,9 @@ Ils sont déclarés dans les modules concernés et exécutés par `cargo test --
 
 La liste exacte se vérifie avec `cargo test --locked -- --list`.
 
-## Les 25 scénarios nommés
+## Les 26 scénarios nommés
 
-Pour lister les vérifications d'une famille, le nom du scénario se passe après `--test`. Le « singe » (`singe`, suivi d'un nombre) n'est pas compté dans les 25 : c'est un essai aléatoire.
+Pour lister les vérifications d'une famille, le nom du scénario se passe après `--test`. Le « singe » (`singe`, suivi d'un nombre) n'est pas compté dans les 26 : c'est un essai aléatoire.
 
 | Scénario | Ce qu'il vérifie | Dernier relevé connu |
 |---|---|---|
@@ -124,7 +124,8 @@ Pour lister les vérifications d'une famille, le nom du scénario se passe aprè
 | `celeste` | lanterne céleste : montée, plafond, durée, fabrication, refuges | — |
 | `anciens` | vestiges des Veilleurs (caveaux, autels, épaves) et leurs trésors | 2/2 |
 | `credits` | écran de crédits : ouverture depuis le menu et la pause, noms, outils, mention, retour | 7/7 |
-| `coop` | séparation de deux joueurs (`Joueur`), accès par `joueurs[i]`, sauvegarde de l'hôte, bouton et écran Multijoueur, retour, annulation | 16/16 |
+| `coop` | séparation de deux joueurs (`Joueur`), accès par `joueurs[i]`, sauvegarde de l'hôte, écrans Multijoueur, Héberger et Rejoindre, retours, annulation | 20/20 |
+| `multi` | réseau local à deux robots sur `127.0.0.1` : écrans Héberger et Rejoindre, saisie d'adresse, accueil TCP, autorité de l'hôte, pas fixe, entrées UDP, regard et pose de l'invité, blocs de l'hôte, sauvegarde de l'hôte seul, départ de l'invité, hébergement par l'interface | 33/33 |
 | `chargement` | écran de chargement : progression, création, ouverture, sortie vers le jeu | 10/10 |
 | `touches` | lecture des touches par position, réassignation, échange quand la touche est déjà prise | — |
 | `vitrail` | vitraux : garance brûle, mousse fait pousser, azur porte, couleurs au sol | — |
@@ -134,33 +135,46 @@ Pour lister les vérifications d'une famille, le nom du scénario se passe aprè
 Ce que ces scénarios prouvent, au-delà d'une liste de fonctions :
 
 - **Le monde réagit vraiment** : les rayons sont testés sur la solidité réelle des blocs, pas seulement sur un compteur ; la nef est testée en vol puis amarrée ; la pluie est testée sur l'encre.
-- **Les interfaces sont atteignables** : `credits` et `coop`, ajoutés en v1.0.6 et v1.0.7, cliquent le bouton depuis le menu titre, vérifient le contenu et le retour (Échap ou « Retour »). Un bouton dessiné mais non cliquable échouerait.
-- **La sauvegarde de l'hôte tient** : `coop` crée deux joueurs distincts, modifie l'inventaire du second et vérifie qu'elle ne déborde pas sur le premier, puis que le joueur 0 est bien celui écrit dans `Meta`.
+- **Les interfaces sont atteignables** : `credits`, `coop` et `multi` cliquent les boutons depuis le menu titre, vérifient les écrans, le contenu et les retours (Échap ou « Retour »). Un bouton dessiné mais non cliquable échouerait.
+- **La sauvegarde de l'hôte tient** : `coop` crée deux joueurs distincts, modifie l'inventaire du second et vérifie qu'elle ne déborde pas sur le premier, puis que le joueur 0 est bien celui écrit dans `Meta`. `multi` vérifie qu'un invité ne sauvegarde jamais et que l'hôte, lui, sauvegarde et liste son monde.
+- **Le réseau local fonctionne pour de vrai** : `multi` ouvre une vraie connexion TCP et des échanges UDP entre deux `App` dans le même processus (deux `Renderer`), avec un port éphémère et `127.0.0.1`.
 - **Les captures restent reproductibles** : les options `--menu` et `--chargement` réutilisent le même rendu, ce qui permet de régénérer les captures de la documentation sans lancer le jeu à la main.
 
 ### Le singe
 
 `--test singe42` (ou `singe`, `singe1`, `singe7`…) lance un singe au clavier : il appuie au hasard sur les touches de jeu, saute, marche, mine, pose, ouvre le sac, voyage, sauvegarde, quitte et reprend. Le nombre affiché après `singe` est la graine : il rend la partie reproductible. Le singe ne vérifie pas des règles précises : il cherche des **plantages** et des incohérences (un NaN dans la position, un état impossible) que les scénarios ciblés ne prévoient pas.
 
-## Scénario `coop` et écran Multijoueur
+## Scénarios `coop` et `multi`
 
 ![Écran Multijoueur](../captures/v1.0.7-multijoueur.png)
 
-*L'écran « Multijoueur » vérifié par `coop` : bouton désactivé, message « Bientôt disponible. », rappel « Le monde solo reste solo. » et retour.*
+*L'écran « Multijoueur » de la v1.0.7, avant l'ajout des écrans « Héberger » et « Rejoindre » aujourd'hui vérifiés par `coop` et `multi`.*
 
-Le scénario `coop` (16 vérifications) a été ajouté avec la séparation de l'état joueur en v1.0.7. Il vérifie notamment :
+Le scénario `coop` (20 vérifications) a été ajouté avec la séparation de l'état joueur en v1.0.7, puis étendu à l'étape 2. Il vérifie notamment :
 
 1. `Game` démarre avec un joueur local, `local == 0`, le joueur 0 est accessible par `joueur(0)` ;
 2. `ajouter_joueur()` crée un second `Joueur` distinct (positions, inventaires, santés séparés) ;
 3. modifier le sac du joueur 1 ne change pas celui du joueur 0 ;
 4. `Deref` / `DerefMut` (accès solo `g.pl`, `g.inv`, `g.hp`) désignent bien le joueur local ;
 5. la sauvegarde (`Game::save`) écrit le joueur 0 (l'hôte) dans `Meta`, et non le joueur 1 ;
-6. depuis le menu titre, le bouton « Multijoueur » ouvre `Screen::Multiplayer` ;
-7. sur cet écran, « Créer un serveur » est présent mais inactif, les textes « Bientôt disponible. » et « Le monde solo reste solo. » existent ;
-8. « Retour » et Échap ramènent au menu titre ;
-9. aucun monde n'est créé ni modifié par ce parcours ; le jeu solo reste intact.
+6. depuis le menu titre, « Multijoueur » ouvre le menu, puis « Créer un serveur » ouvre « Héberger » (avec « Retour ») et « Rejoindre » ouvre « Rejoindre » ;
+7. Échap et « Retour » ramènent au menu précédent ou au menu titre ;
+8. aucun monde n'est créé ni modifié par ce parcours ; le jeu solo reste intact.
 
-Ce scénario ne prétend pas tester le réseau : il teste la **préparation** du code et l'écran d'attente. Le jour où un serveur existera, il faudra un scénario réseau à deux robots (voir [TODO.md](TODO.md)).
+Le scénario `multi` (33 vérifications) teste le **réseau local réel** avec deux robots dans le même processus : l'hôte et l'invité ont chacun leur `Renderer` et leur `App`, et toutes les communications passent par TCP et UDP sur `127.0.0.1` avec un port éphémère. Il vérifie :
+
+1. les écrans « Héberger » et « Rejoindre » et la saisie de l'adresse au clavier ;
+2. l'accueil d'un invité : rôle `Invite`, joueur n° 1, même graine et même nom, présence du bloc posé avant la connexion, monde non sauvegardé côté invité ;
+3. les instantanés UDP : l'invité voit l'hôte et son propre avatar, avec le même temps que l'hôte ;
+4. l'autorité de l'hôte : quand l'invité tient **W**, son avatar avance chez l'hôte (3,45 blocs dans le relevé), l'hôte ne bouge pas, et l'invité voit son avatar avancer ;
+5. le sac de l'invité vient de l'hôte ; le regard envoyé par `Input.look` est appliqué par l'hôte et revient dans l'instantané ;
+6. un clic droit de l'invité fait poser une planche par l'hôte au bon endroit (la case visée est calculée par le rayon de l'hôte), le sac de l'invité baisse de 5 à 4, et le bloc arrive chez l'invité ;
+7. l'hôte pose puis casse une planche : l'invité voit les deux changements par TCP ;
+8. la pause de l'invité ne sauvegarde rien ; celle de l'hôte sauvegarde et liste le monde ;
+9. « Quitter la partie » chez l'invité le ramène au titre sans créer de monde ; l'hôte reçoit le départ (joueur 1 absent, liste des invités vide), puis quitte et arrête le serveur ; il ne reste qu'un seul monde, celui de l'hôte ;
+10. le parcours d'hébergement par l'interface : « Multijoueur » → « Créer un serveur » → « Suivant » (monde sauvegardé) → « Créer un serveur » lance le chargement, puis la partie avec un serveur qui écoute (port éphémère dans l'essai), et la sortie par la pause arrête le serveur sans ajouter de monde.
+
+C'est le scénario qui autorise l'activation du bouton **Créer un serveur** : il doit passer avant de livrer l'étape 2.
 
 ## Outils en ligne de commande (`src/tools.rs`)
 
@@ -170,7 +184,7 @@ Tous ces outils ne sont compilés qu'avec `--features robot`. Toute option incon
 |---|---|
 | `--test nom` | lance un scénario (`nef`, `coop`…) ou le singe (`singe42`) ; code 0 si tout passe |
 | `--capture fichier.png` | rend une image reproductible avec un état de jeu choisi |
-| `--menu fichier.png --ecran nom` | capture un écran de menu sans jouer : `titre`, `creer`, `reglages`, `commandes`, `credits`, `multijoueur`, `mondes` |
+| `--menu fichier.png --ecran nom` | capture un écran de menu sans jouer : `titre`, `creer`, `reglages`, `commandes`, `credits`, `multijoueur`, `heberger`, `rejoindre`, `mondes` |
 | `--chargement fichier.png` | dessine un écran de chargement : `--genre demarrage`, `creation` ou `ouverture`, `--nom`, `--avancement` (fraction de 0 à 1), `--temps`, `--size LxH` |
 | `--fenetre` | essai automatique en vraie fenêtre (création, rendu, fermeture) |
 | `--perf` | mesure les durées d'image et la mémoire |
@@ -192,7 +206,7 @@ Les captures de la version 1.0.7 dans `captures/` ont été produites avec ces c
 - **`.github/workflows/ci.yml`** (pull requests, push sur `main`, lancement manuel) : sous Ubuntu, `cargo fmt --all --check`, `cargo clippy --locked -- -D warnings` avec et sans la fonctionnalité `robot`, puis `cargo test --locked` ; sous Windows, `cargo test --locked --release` (qui refait les essais de sauvegarde répétés) et `cargo build --release --locked`.
 - **`.github/workflows/paquets.yml`** (tags `v*` ou lancement manuel) : construit avec `robot`, exécute le scénario `nef`, vérifie que le repère du robot n'est pas dans l'exécutable sans `robot`, construit l'installateur Inno Setup, installe réellement le paquet et lance le jeu 45 s, puis publie la release.
 
-Les scénarios autres que `nef` ne tournent pas automatiquement dans la CI de publication : ils sont lancés à la main avant une version (voir la section « Vérifications » de [CONTRIBUTING.md](CONTRIBUTING.md)). C'est un choix de coût : faire tourner 25 scénarios rendrait chaque publication beaucoup plus longue ; `nef` sert de test de fumée du moteur complet et de la sauvegarde.
+Les scénarios autres que `nef` ne tournent pas automatiquement dans la CI de publication : ils sont lancés à la main avant une version (voir la section « Vérifications » de [CONTRIBUTING.md](CONTRIBUTING.md)). C'est un choix de coût : faire tourner 26 scénarios rendrait chaque publication beaucoup plus longue ; `nef` sert de test de fumée du moteur complet et de la sauvegarde.
 
 ## Bonnes pratiques
 
@@ -209,7 +223,7 @@ Les scénarios autres que `nef` ne tournent pas automatiquement dans la CI de pu
 - **Le rendu image par image** : pas de comparaison automatique de pixels ; les captures sont relues par un humain (voir `captures/` et les écrans `--menu`).
 - **L'audio** : pas de vérification à l'oreille ; les sons sont mesurés, pas écoutés par le robot.
 - **Une vraie carte physique variée** : les essais tournent sur une seule configuration (Windows 11, RTX 4060) et sur llvmpipe en CI. Les pilotes anciens ou les cartes très limitées en mémoire ne sont pas couverts.
-- **Le réseau** : il n'existe pas encore ; `coop` ne teste que la séparation locale et l'écran d'attente.
+- **Le réseau** : `multi` teste le réseau local entre deux robots sur la même machine (`127.0.0.1`) ; deux machines distinctes, le Wi-Fi réel et le jeu en ligne ne sont pas couverts.
 - **Le jeu à la manette, la traduction, les très longues parties** (le singe borne son temps de jeu).
 
 Pour ajouter un scénario ou un test, suivez [CONTRIBUTING.md](CONTRIBUTING.md).

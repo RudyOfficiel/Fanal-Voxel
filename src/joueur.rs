@@ -156,7 +156,38 @@ impl Game {
             .map_or_else(|| DVec3::from(self.meta.spawn), |j| j.pl.pos);
         let pos = base + DVec3::new(1.4 * n as f64, 0.0, 0.0);
         self.joueurs.push(Joueur::nouveau(pos, self.meta.creative));
+        self.absents.push(false);
+        self.entrees_distantes.push(None);
         n
+    }
+    /// Garantit qu'un joueur existe pour ce numéro réseau et le marque présent.
+    pub fn assurer_joueur(&mut self, id: usize) {
+        while self.joueurs.len() <= id {
+            let n = self.joueurs.len();
+            let base = self
+                .joueurs
+                .first()
+                .map_or_else(|| DVec3::from(self.meta.spawn), |j| j.pl.pos);
+            let pos = base + DVec3::new(1.4 * n as f64, 0.0, 0.0);
+            self.joueurs.push(Joueur::nouveau(pos, self.meta.creative));
+            self.absents.push(false);
+            self.entrees_distantes.push(None);
+        }
+        if id < self.absents.len() {
+            self.absents[id] = false;
+        }
+    }
+    /// Marque un joueur distant comme déconnecté sans décaler les autres numéros.
+    pub fn retirer_joueur_reseau(&mut self, id: usize) {
+        if id > 0 && id < self.absents.len() {
+            self.absents[id] = true;
+            if id < self.entrees_distantes.len() {
+                self.entrees_distantes[id] = None;
+            }
+        }
+    }
+    pub fn actif(&self, id: usize) -> bool {
+        id < self.joueurs.len() && !self.absents.get(id).copied().unwrap_or(false)
     }
     pub fn joueur(&self, i: usize) -> &Joueur {
         &self.joueurs[i]

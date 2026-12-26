@@ -77,14 +77,24 @@ pub enum Screen {
     Keys,
     /// écran de crédits
     Credits,
-    /// écran d'attente du multijoueur (création de serveur à venir)
+    /// menu du multijoueur : créer un serveur ou rejoindre
     Multiplayer,
+    /// choix du monde à héberger sur le réseau local
+    Heberger,
+    /// saisie de l'adresse d'un hôte sur le réseau local
+    Rejoindre,
     Play,
     Pause,
     /// écran de chargement (lancement, création, ouverture d'un monde)
     Loading,
 }
 /// Mode photo : l'œil quitte le corps, le monde retient son souffle.
+/// Session réseau locale en cours : serveur (hôte) ou client (invité).
+pub enum Session {
+    Hote(crate::reseau::Hote),
+    Invite(crate::reseau::Invite),
+}
+
 pub struct Photo {
     pub pos: DVec3,
     vel: Vec3,
@@ -144,6 +154,24 @@ pub struct App {
     /// banque de sons synthétisée de côté au lancement
     banque: Option<std::sync::mpsc::Receiver<crate::audio::Bank>>,
     son: bool,
+    /// session réseau locale en cours (hôte ou invité)
+    pub reseau: Option<Session>,
+    /// entrées reçues des invités, à transmettre au tour suivant de l'hôte
+    entrees_reseau: Vec<(usize, crate::reseau::EntreeJoueur)>,
+    /// choix du monde dans l'écran Héberger (0 = nouveau monde)
+    choix_hote: usize,
+    /// adresse saisie dans l'écran Rejoindre
+    pub adresse_invite: String,
+    /// port d'écoute de l'hébergement (7777 par défaut, 0 = port libre pour les essais)
+    pub port_hote: u16,
+    /// message d'état ou d'erreur des écrans multijoueur
+    pub multi_msg: Option<String>,
+    /// numéro attribué à cet invité par l'hôte
+    id_invite: u8,
+    /// port à écouter après l'écran de chargement (hébergement depuis l'interface)
+    heberger_apres: Option<u16>,
+    /// temps écoulé depuis le dernier envoi d'un état de l'hôte
+    net_t: f32,
 }
 
 impl App {
@@ -185,6 +213,15 @@ impl App {
             chargement: None,
             banque: None,
             son: false,
+            reseau: None,
+            entrees_reseau: vec![],
+            choix_hote: 0,
+            adresse_invite: format!("127.0.0.1:{}", crate::reseau::PORT_DEFAUT),
+            port_hote: crate::reseau::PORT_DEFAUT,
+            multi_msg: None,
+            id_invite: 0,
+            heberger_apres: None,
+            net_t: 0.0,
         }
     }
     /// Application prête d'emblée (outils de test et scénarios du robot) : la scène du
@@ -295,19 +332,35 @@ impl App {
     }
     fn leave(&mut self) {
         if let Some(g) = &mut self.game {
-            g.save();
+            if g.role != crate::reseau::RoleJeu::Invite {
+                g.save();
+            }
         }
+        self.fermer_reseau();
         self.worlds = list_worlds();
         self.vues = Default::default();
         self.panorama();
         self.want_grab = false;
+    }
+    /// Ferme la session réseau locale (serveur ou client) sans toucher au monde.
+    fn fermer_reseau(&mut self) {
+        self.reseau = None;
+        self.entrees_reseau.clear();
+        self.heberger_apres = None;
+        self.id_invite = 0;
+        self.net_t = 0.0;
     }
     /// Une image complète : logique puis description du rendu.
     /// Transmet les bruitages en attente et le décor sonore.
     fn sounds(&mut self, dt: f32) {
         let menu = matches!(
             self.screen,
-            Screen::Title | Screen::Worlds | Screen::Create | Screen::Multiplayer
+            Screen::Title
+                | Screen::Worlds
+                | Screen::Create
+                | Screen::Multiplayer
+                | Screen::Heberger
+                | Screen::Rejoindre
         ) || (matches!(
             self.screen,
             Screen::Settings | Screen::Keys | Screen::Credits
@@ -364,13 +417,19 @@ impl App {
         self.sounds(dt);
         r.scale = self.set.scale;
         r.shadows = self.set.shadows;
+        self.reseau_evenements();
         if self.screen == Screen::Loading {
             return self.tick_chargement(r, dt, w, h);
         }
         let playing = self.screen == Screen::Play;
         let menu_bg = matches!(
             self.screen,
-            Screen::Title | Screen::Worlds | Screen::Create | Screen::Multiplayer
+            Screen::Title
+                | Screen::Worlds
+                | Screen::Create
+                | Screen::Multiplayer
+                | Screen::Heberger
+                | Screen::Rejoindre
         ) || (matches!(
             self.screen,
             Screen::Settings | Screen::Keys | Screen::Credits
@@ -418,7 +477,9 @@ impl App {
                         .as_ref()
                         .is_some_and(|g| g.ready && g.dir.is_some());
                     if let Some(g) = &mut self.game {
-                        g.save();
+                        if g.role != crate::reseau::RoleJeu::Invite {
+                            g.save();
+                        }
                     }
                 }
                 Screen::Pause => {
@@ -439,6 +500,11 @@ impl App {
                 Screen::Credits => self.screen = self.back.clone(),
                 Screen::Worlds | Screen::Create | Screen::Multiplayer => {
                     self.screen = Screen::Title
+                }
+                Screen::Heberger | Screen::Rejoindre => {
+                    self.fermer_reseau();
+                    self.multi_msg = None;
+                    self.screen = Screen::Multiplayer;
                 }
                 Screen::Title | Screen::Loading => {}
             }
@@ -474,15 +540,60 @@ impl App {
             self.bag.close(g);
         }
         g.balance = self.set.balance;
-        g.update(
-            if playing && g.open.is_none() && self.photo.is_none() && !photo {
-                Some(inp)
-            } else {
-                None
-            },
-            if paused || fige { 0.0 } else { dt },
-            0.0021 * self.set.sens,
-        );
+        let inp_jeu = if playing && g.open.is_none() && self.photo.is_none() && !photo {
+            Some(inp)
+        } else {
+            None
+        };
+        let dt_jeu = if paused || fige { 0.0 } else { dt };
+        let sens = 0.0021 * self.set.sens;
+        let role = g.role;
+        let mut sess = self.reseau.take();
+        let entrees = std::mem::take(&mut self.entrees_reseau);
+        match role {
+            crate::reseau::RoleJeu::Hote => {
+                // l'hôte fait autorité : pas fixe, entrées des invités, puis envoi des changements
+                g.update_hote(inp_jeu, dt_jeu, sens, &entrees);
+                if let Some(Session::Hote(h)) = sess.as_ref() {
+                    let blocs: Vec<crate::reseau::BlocReseau> = g
+                        .world
+                        .journal
+                        .drain(..)
+                        .map(|(x, y, z, s)| crate::reseau::BlocReseau { x, y, z, s })
+                        .collect();
+                    if !blocs.is_empty() {
+                        if blocs.len() == 1 {
+                            h.envoyer(None, &crate::reseau::MessageHote::Bloc(blocs[0]));
+                        } else {
+                            h.envoyer(None, &crate::reseau::MessageHote::Blocs(blocs));
+                        }
+                    }
+                    self.net_t += dt;
+                    if self.net_t >= 0.033 {
+                        self.net_t = 0.0;
+                        h.envoyer_etat(&g.etat_reseau());
+                    }
+                } else {
+                    g.world.journal.clear();
+                }
+            }
+            crate::reseau::RoleJeu::Invite => {
+                // l'invité n'a pas d'autorité : il lit l'hôte et envoie ses entrées
+                g.update_invite(dt_jeu);
+                if let Some(Session::Invite(inv)) = sess.as_mut() {
+                    let e = if inp_jeu.is_some() {
+                        crate::reseau::EntreeJoueur::depuis_input(inp)
+                    } else {
+                        crate::reseau::EntreeJoueur::default()
+                    };
+                    inv.envoyer_entree(self.id_invite, &e);
+                }
+            }
+            crate::reseau::RoleJeu::Solo => {
+                g.update(inp_jeu, dt_jeu, sens);
+            }
+        }
+        self.reseau = sess;
         let mut f = g.frame(
             r,
             if menu_bg {
@@ -673,6 +784,8 @@ impl App {
                     self.open_create();
                 }
                 if ui.button(x, y + 24.0, bw, 20.0, "Multijoueur", true) {
+                    self.worlds = list_worlds();
+                    self.multi_msg = None;
                     self.screen = Screen::Multiplayer;
                 }
                 if ui.button(x, y + 48.0, bw, 20.0, "Mondes", !self.worlds.is_empty()) {
@@ -1122,15 +1235,124 @@ impl App {
             }
             Screen::Multiplayer => {
                 ui.rect(0.0, 0.0, w, h, hex(0x0a0f1e, 0.45));
-                let (pw, ph) = (280.0_f32.min(w - 28.0), 126.0_f32.min(h - 18.0));
+                let (pw, ph) = (280.0_f32.min(w - 28.0), 150.0_f32.min(h - 18.0));
                 let (x, y) = ((cx - pw / 2.0).round(), ((h - ph) / 2.0).round());
                 ui.panel(x, y, pw, ph);
                 ui.center(cx, y + 9.0, "MULTIJOUEUR", BRASS);
-                ui.button(cx - 70.0, y + 28.0, 140.0, 20.0, "Créer un serveur", false);
-                ui.center(cx, y + 60.0, "Bientôt disponible.", DIM);
-                ui.center(cx, y + 72.0, "Le monde solo reste solo.", DIM);
+                if ui.button(cx - 80.0, y + 28.0, 160.0, 20.0, "Créer un serveur", true) {
+                    self.worlds = list_worlds();
+                    self.choix_hote = 0;
+                    self.multi_msg = None;
+                    self.screen = Screen::Heberger;
+                }
+                if ui.button(cx - 80.0, y + 52.0, 160.0, 20.0, "Rejoindre", true) {
+                    self.multi_msg = None;
+                    self.screen = Screen::Rejoindre;
+                }
+                ui.center(cx, y + 86.0, "Réseau local. 2 à 4 joueurs.", DIM);
+                ui.center(cx, y + 98.0, "Le monde solo reste solo.", DIM);
                 if ui.button(cx - 55.0, y + ph - 28.0, 110.0, 18.0, "Retour", true) {
                     self.screen = Screen::Title;
+                }
+            }
+            Screen::Heberger => {
+                ui.rect(0.0, 0.0, w, h, hex(0x0a0f1e, 0.45));
+                let (pw, ph) = (300.0_f32.min(w - 28.0), 190.0_f32.min(h - 18.0));
+                let (x, y) = ((cx - pw / 2.0).round(), ((h - ph) / 2.0).round());
+                ui.panel(x, y, pw, ph);
+                ui.center(cx, y + 9.0, "HÉBERGER", BRASS);
+                let n = self.worlds.len();
+                let choix = self.choix_hote.min(n);
+                let label = if choix == 0 {
+                    "Nouveau monde (Survie)".to_string()
+                } else {
+                    format!("Monde : {}", clipn(&self.worlds[choix - 1].1.name, 16))
+                };
+                ui.center(cx, y + 29.0, &label, CREAM);
+                if ui.button(cx - 125.0, y + 42.0, 120.0, 18.0, "Précédent", n > 0) {
+                    self.choix_hote = if choix == 0 { n } else { choix - 1 };
+                }
+                if ui.button(cx + 5.0, y + 42.0, 120.0, 18.0, "Suivant", n > 0) {
+                    self.choix_hote = if choix >= n { 0 } else { choix + 1 };
+                }
+                ui.center(
+                    cx,
+                    y + 74.0,
+                    &format!("Port {} · réseau local", self.port_hote),
+                    DIM,
+                );
+                ui.center(
+                    cx,
+                    y + 86.0,
+                    "2 à 4 joueurs · le monde reste chez l'hôte.",
+                    DIM,
+                );
+                if let Some(m) = &self.multi_msg {
+                    ui.center(cx, y + 100.0, m, hex(0xe08a6a, 1.0));
+                }
+                if ui.button(cx - 80.0, y + 112.0, 160.0, 20.0, "Créer un serveur", true) {
+                    self.lancer_hebergement();
+                }
+                if ui.button(cx - 55.0, y + ph - 28.0, 110.0, 18.0, "Retour", true) {
+                    self.multi_msg = None;
+                    self.screen = Screen::Multiplayer;
+                }
+            }
+            Screen::Rejoindre => {
+                ui.rect(0.0, 0.0, w, h, hex(0x0a0f1e, 0.45));
+                let (pw, ph) = (300.0_f32.min(w - 28.0), 160.0_f32.min(h - 18.0));
+                let (x, y) = ((cx - pw / 2.0).round(), ((h - ph) / 2.0).round());
+                ui.panel(x, y, pw, ph);
+                ui.center(cx, y + 9.0, "REJOINDRE", BRASS);
+                ui.text(x + 14.0, y + 28.0, "Adresse de l'hôte", DIM);
+                ui.rect(x + 14.0, y + 40.0, pw - 28.0, 17.0, hex(0x0c1120, 0.95));
+                ui.frame(x + 14.0, y + 40.0, pw - 28.0, 17.0, BRASS);
+                for c in inp.text.chars().filter(|c| {
+                    !c.is_control()
+                        && (c.is_ascii_alphanumeric() || ".:-_".contains(*c))
+                        && crate::font::glyph(*c).is_some()
+                }) {
+                    if self.adresse_invite.chars().count() < 40 {
+                        self.adresse_invite.push(c);
+                    }
+                }
+                if inp.hit(K::Backspace) {
+                    self.adresse_invite.pop();
+                }
+                let curseur = if (self.t * 2.0) as i32 % 2 == 0 {
+                    "_"
+                } else {
+                    ""
+                };
+                if self.adresse_invite.is_empty() {
+                    ui.text(
+                        x + 19.0,
+                        y + 45.0,
+                        &format!("127.0.0.1:{}{curseur}", crate::reseau::PORT_DEFAUT),
+                        [0.55, 0.60, 0.72, 0.65],
+                    );
+                } else {
+                    ui.text(
+                        x + 19.0,
+                        y + 45.0,
+                        &format!("{}{curseur}", self.adresse_invite),
+                        CREAM,
+                    );
+                }
+                ui.center(cx, y + 68.0, "Réseau local · port 7777 par défaut", DIM);
+                if let Some(m) = &self.multi_msg {
+                    ui.center(cx, y + 84.0, m, hex(0xe08a6a, 1.0));
+                }
+                let occupe = self.reseau.is_some();
+                if ui.button(cx - 80.0, y + 100.0, 160.0, 20.0, "Rejoindre", !occupe)
+                    || (inp.hit(K::Enter) && !occupe)
+                {
+                    self.tenter_rejoindre();
+                }
+                if ui.button(cx - 55.0, y + ph - 28.0, 110.0, 18.0, "Retour", true) {
+                    self.fermer_reseau();
+                    self.multi_msg = None;
+                    self.screen = Screen::Multiplayer;
                 }
             }
             Screen::Pause => {
@@ -1161,12 +1383,20 @@ impl App {
                     self.back = Screen::Pause;
                     self.screen = Screen::Credits;
                 }
+                let invite = self
+                    .game
+                    .as_ref()
+                    .is_some_and(|g| g.role == crate::reseau::RoleJeu::Invite);
                 if ui.button(
                     x + 12.0,
                     y + 124.0,
                     136.0,
                     20.0,
-                    "Sauvegarder et quitter",
+                    if invite {
+                        "Quitter la partie"
+                    } else {
+                        "Sauvegarder et quitter"
+                    },
                     true,
                 ) {
                     self.leave();
@@ -1260,7 +1490,12 @@ impl App {
             if but == But::Demarrage {
                 g.pl.yaw = 0.6 + self.t * 0.012;
             }
-            g.update(None, 1.0 / 60.0, 0.0);
+            if g.role == crate::reseau::RoleJeu::Invite {
+                // l'invité charge le monde autour de sa position et reçoit les instantanés
+                g.update_invite(1.0 / 60.0);
+            } else {
+                g.update(None, 1.0 / 60.0, 0.0);
+            }
             let charge = g.world.charge;
             let pret_monde = charge >= 0.999 && g.ready;
             let audio = self.chargement.as_ref().is_some_and(|c| c.audio_pret);
@@ -1339,16 +1574,240 @@ impl App {
                     .game
                     .as_ref()
                     .is_some_and(|g| g.open.is_none() && g.hp > 0.0);
+                // hébergement demandé depuis l'écran Héberger : le serveur démarre
+                // quand le monde est chargé et prêt à faire autorité.
+                if let Some(port) = self.heberger_apres.take() {
+                    if let Some(g) = self.game.take() {
+                        if let Err(e) = self.heberger(g, port) {
+                            self.multi_msg = Some(e);
+                            self.panorama();
+                            self.screen = Screen::Heberger;
+                            self.want_grab = false;
+                        }
+                    }
+                }
             }
         }
     }
     pub fn finish(&mut self) {
         if let Some(g) = &mut self.game {
-            if g.dir.is_some() {
+            if g.dir.is_some() && g.role != crate::reseau::RoleJeu::Invite {
                 g.save();
             }
         }
+        self.fermer_reseau();
         self.set.store();
+    }
+
+    // --- Multijoueur local : préparation des écrans et des sessions ------
+
+    /// Démarre un serveur local pour un monde déjà chargé. Rend le port d'écoute.
+    /// Le port 0 choisit un port libre (utile aux scénarios).
+    pub fn heberger(&mut self, mut g: Game, port: u16) -> Result<u16, String> {
+        let h = crate::reseau::Hote::demarrer(port)?;
+        let p = h.port;
+        let adresse = h.adresse.clone();
+        g.role = crate::reseau::RoleJeu::Hote;
+        g.world.journaliser = true;
+        g.world.journal.clear();
+        g.absents.resize(g.joueurs.len(), false);
+        g.entrees_distantes.clear();
+        g.entrees_distantes.resize(g.joueurs.len(), None);
+        g.say(format!("Serveur local : {adresse}"));
+        self.reseau = Some(Session::Hote(h));
+        self.entrees_reseau.clear();
+        self.game = Some(g);
+        self.chargement = None;
+        self.screen = Screen::Play;
+        self.hud = true;
+        self.want_grab = true;
+        self.multi_msg = None;
+        self.net_t = 0.0;
+        Ok(p)
+    }
+
+    /// Bouton « Créer un serveur » de l'écran Héberger : charge le monde choisi,
+    /// puis démarrera le serveur à la fin de l'écran de chargement.
+    fn lancer_hebergement(&mut self) {
+        let choix = self.choix_hote.min(self.worlds.len());
+        let (g, nom, but) = if choix == 0 {
+            (
+                Game::create("Monde hébergé", "", false, self.set.radius),
+                "Monde hébergé".to_string(),
+                But::Creation,
+            )
+        } else {
+            let (p, m) = self.worlds[choix - 1].clone();
+            let nom = m.name.clone();
+            (Game::open(Some(p), m, self.set.radius), nom, But::Ouverture)
+        };
+        self.photo = None;
+        self.vue = false;
+        self.heberger_apres = Some(self.port_hote);
+        self.game = Some(g);
+        self.chargement = Some(Chargement::monde(but, &nom));
+        self.screen = Screen::Loading;
+        self.want_grab = false;
+        self.back = Screen::Title;
+    }
+
+    /// Bouton « Rejoindre » de l'écran Rejoindre : ouvre la connexion TCP locale.
+    pub fn tenter_rejoindre(&mut self) {
+        if self.reseau.is_some() {
+            return;
+        }
+        match crate::reseau::Invite::connecter(&self.adresse_invite, "Joueur") {
+            Ok(inv) => {
+                self.multi_msg = Some(format!("Connexion à {}…", inv.adresse));
+                self.reseau = Some(Session::Invite(inv));
+            }
+            Err(e) => self.multi_msg = Some(e),
+        }
+    }
+
+    /// Prépare la partie côté invité à partir du message d'accueil de l'hôte.
+    fn demarrer_invite(
+        &mut self,
+        id: u8,
+        meta: crate::game::Meta,
+        modifs: Vec<crate::reseau::BlocReseau>,
+        temps: f64,
+    ) {
+        self.photo = None;
+        self.vue = false;
+        let nom = meta.name.clone();
+        let mut g = Game::open(None, meta, self.set.radius);
+        g.role = crate::reseau::RoleJeu::Invite;
+        g.local = id as usize;
+        g.assurer_joueur(id as usize);
+        for i in 0..=id as usize {
+            if i < g.absents.len() {
+                g.absents[i] = false;
+            }
+        }
+        g.time = temps;
+        for b in modifs {
+            g.recevoir_bloc(b);
+        }
+        self.id_invite = id;
+        self.game = Some(g);
+        self.multi_msg = None;
+        self.chargement = Some(Chargement::monde(But::Ouverture, &nom));
+        self.screen = Screen::Loading;
+        self.want_grab = false;
+    }
+
+    /// Lit les événements réseau sans bloquer et les applique au monde.
+    fn reseau_evenements(&mut self) {
+        let Some(mut sess) = self.reseau.take() else {
+            return;
+        };
+        let mut fermer = false;
+        match &mut sess {
+            Session::Hote(h) => {
+                while let Ok(evt) = h.evts.try_recv() {
+                    match evt {
+                        crate::reseau::EvtHote::Connexion { id, nom } => {
+                            if let Some(g) = self.game.as_mut() {
+                                if g.role != crate::reseau::RoleJeu::Hote {
+                                    continue;
+                                }
+                                g.assurer_joueur(id as usize);
+                                let mut meta = g.meta.clone();
+                                meta.fresh = false;
+                                let modifs = g.blocs_modifies();
+                                let msg = crate::reseau::MessageHote::Bienvenue {
+                                    id,
+                                    meta: Box::new(meta),
+                                    modifs,
+                                    temps: g.time,
+                                };
+                                h.envoyer(Some(id), &msg);
+                                if !h.joueurs.iter().any(|(j, _)| *j == id) {
+                                    h.joueurs.push((id, nom.clone()));
+                                }
+                                g.say(format!("{nom} rejoint la partie."));
+                            }
+                        }
+                        crate::reseau::EvtHote::Entree { id, entree } => {
+                            if let Some((_, last)) = self
+                                .entrees_reseau
+                                .iter_mut()
+                                .find(|(j, _)| *j == id as usize)
+                            {
+                                *last = entree;
+                            } else {
+                                self.entrees_reseau.push((id as usize, entree));
+                            }
+                        }
+                        crate::reseau::EvtHote::Deconnexion { id, nom } => {
+                            h.joueurs.retain(|(j, _)| *j != id);
+                            if let Some(g) = self.game.as_mut() {
+                                g.retirer_joueur_reseau(id as usize);
+                                if g.role == crate::reseau::RoleJeu::Hote {
+                                    g.say(format!("{nom} a quitté la partie."));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Session::Invite(inv) => {
+                while let Ok(evt) = inv.evts.try_recv() {
+                    match evt {
+                        crate::reseau::EvtInvite::Bienvenue {
+                            id,
+                            meta,
+                            modifs,
+                            temps,
+                        } => {
+                            self.demarrer_invite(id, *meta, modifs, temps);
+                        }
+                        crate::reseau::EvtInvite::Bloc(b) => {
+                            if let Some(g) = self.game.as_mut() {
+                                g.recevoir_bloc(b);
+                            }
+                        }
+                        crate::reseau::EvtInvite::Blocs(v) => {
+                            if let Some(g) = self.game.as_mut() {
+                                for b in v {
+                                    g.recevoir_bloc(b);
+                                }
+                            }
+                        }
+                        crate::reseau::EvtInvite::Etat(e) => {
+                            if let Some(g) = self.game.as_mut() {
+                                if g.role == crate::reseau::RoleJeu::Invite {
+                                    g.appliquer_etat(&e);
+                                }
+                            }
+                        }
+                        crate::reseau::EvtInvite::Ferme(raison) => {
+                            self.multi_msg = Some(raison);
+                            fermer = true;
+                        }
+                    }
+                }
+            }
+        }
+        if fermer {
+            self.fermer_reseau();
+            match self.screen {
+                Screen::Loading | Screen::Play | Screen::Pause => {
+                    let msg = self.multi_msg.take().unwrap_or_default();
+                    self.worlds = list_worlds();
+                    self.vues = Default::default();
+                    self.panorama();
+                    if let Some(g) = self.game.as_mut() {
+                        g.say(msg);
+                    }
+                    self.want_grab = false;
+                }
+                _ => {}
+            }
+        } else {
+            self.reseau = Some(sess);
+        }
     }
 }
 fn clipn(s: &str, n: usize) -> String {

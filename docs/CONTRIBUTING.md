@@ -72,12 +72,13 @@ target\release\fanal.exe --test coop
 | Vous touchez… | Lancez au minimum |
 |---|---|
 | `src/joueur.rs`, `Deref` de `Game`, sauvegarde du joueur | `coop`, `base`, `partie` |
+| `src/reseau.rs`, écrans « Héberger » / « Rejoindre », pas fixe de l'hôte | `multi`, `coop`, `base` |
 | `src/world.rs`, `src/gen.rs`, `src/mesh.rs` | `base`, `grotte`, `hameau`, `nef`, `singe7` |
 | lumière, lentilles, miroirs, vitraux, équerre | `rayon`, `vitrail`, `equerre`, `chant` |
 | bêtes, Léviathan, gobe-lueur, hameaux | `betes`, `levi`, `gobe`, `hameau` |
 | mer, barque, temples | `mer` |
 | nef, Cœur d'aéronef, épaves | `nef` |
-| écrans, crédits, multijoueur, menus | `credits`, `coop`, `chargement`, `touches` |
+| écrans, crédits, multijoueur, menus | `credits`, `coop`, `multi`, `chargement`, `touches` |
 | chargement, sauvegarde | `chargement`, `base`, `coop`, `cargo test --locked` |
 | rendu, shaders, arènes | `base`, `nef`, `photo`, et une capture `--capture` ou `--menu` |
 
@@ -98,7 +99,8 @@ Le formatage automatique évite les différences de style dans les diffs. Clippy
 | un champ sauvegardé | `Meta` dans `src/game.rs`, `Game::save` / `Game::open` | ajoutez `#[serde(default)]` : les anciens `monde.json` doivent continuer à se charger |
 | les réglages | `src/app.rs` (`Settings`), écran Réglages | ajoutez une valeur par défaut dans `Default`, et pensez à `reglages.json` existant |
 | les touches | `src/touches.rs`, `src/input.rs` | les touches sont lues par position physique ; ne codez pas une lettre en dur |
-| un écran ou un bouton | `src/app.rs` (`Screen`), `src/ui.rs` (primitives, thème) | ajoutez un scénario `robot` si l'écran est nouveau (voir `credits` et `coop`) |
+| un écran ou un bouton | `src/app.rs` (`Screen`), `src/ui.rs` (primitives, thème) | ajoutez un scénario `robot` si l'écran est nouveau (voir `credits`, `coop` et `multi`) |
+| le réseau local | `src/reseau.rs`, méthodes réseau de `Game` et `App` | gardez l'hôte comme seule autorité ; `multi` doit passer |
 | le menu, une capture | `--menu` dans `src/tools.rs` | une capture de doc se produit avec `robot`, pas avec une image retouchée |
 | l'écran de chargement | `src/chargement.rs` | la barre ne doit jamais reculer ; ajoutez ou adaptez un test unitaire |
 | l'audio | `src/audio.rs` | synthèse procédurale ; pas de fichier externe |
@@ -117,7 +119,7 @@ Avant d'ajouter une méthode à `Game`, demandez-vous si elle a sa place dans un
 - Noms en **français** pour les types, méthodes et variables du jeu (`Joueur`, `monde`, `hameau`, `penombre`…), en anglais pour ce qui épouse une API externe (`wgpu`, `winit`).
 - Les commentaires expliquent **pourquoi** (une contrainte, un incident passé, une raison de gameplay), pas ce que la ligne fait déjà. Un commentaire utile du dépôt : « pourquoi `save::remplacer` réessaie le renommage ».
 - Les messages affichés au joueur sont des phrases courtes, sans jargon technique quand c'est possible. Un incident technique va dans `plantage.log`, un message compréhensible va à l'écran.
-- Pas de `unwrap()` sur une entrée de fichier, une donnée de sauvegarde ou une valeur venue du réseau (à venir). En cas de donnée invalide, refusez proprement, signalez et continuez si possible.
+- Pas de `unwrap()` sur une entrée de fichier, une donnée de sauvegarde ou une valeur venue du réseau. En cas de donnée invalide, refusez proprement, signalez et continuez si possible.
 - Pas de dépendance nouvelle sans raison forte : le projet tient avec peu de bibliothèques et se compile hors ligne (`--offline`). Toute nouvelle dépendance doit être justifiée dans la demande et figée dans `Cargo.lock`.
 
 ### Sauvegarde et compatibilité
@@ -138,19 +140,21 @@ C'est le point le plus sensible du projet : un joueur peut avoir des dizaines d'
 - Les réserves des arènes ont déjà causé un incident : une allocation qui échoue doit **signaler** et ne jamais laisser une section à moitié insérée. Testez la croissance avec `FANAL_ARENE_ESSAI`.
 - Une boucle par image ne doit pas allouer de grandes structures ni parcourir tout le monde : bornez par la distance de chargement ou par un cache.
 
-### Multijoueur (préparation en cours)
+### Multijoueur (réseau local)
 
 - Le nouvel état propre à un joueur va dans `Joueur` (`src/joueur.rs`), jamais dans `Game`.
 - Le code solo peut encore utiliser les champs directs (`g.pl`, `g.inv`…) grâce au `Deref` de `Game` vers le joueur actif. Dans le code explicitement multi-joueurs, utilisez `g.joueurs[i]` ou `g.joueur_mut(i)`.
+- L'hôte fait autorité : le monde, le temps, les blocs et la sauvegarde restent chez lui (`update_hote`, `pas_distant`). Un invité (`RoleJeu::Invite`) envoie ses entrées (`EntreeJoueur`) et applique ce que l'hôte envoie (`update_invite`, `recevoir_bloc`, `appliquer_etat`) ; il ne simule jamais le monde et ne sauvegarde jamais (`Game::save` sort tôt).
+- Le réseau reste en `std::net` et `serde_json`, sans nouvelle dépendance. TCP porte l'arrivée (`Bonjour`), le monde initial (`Bienvenue`), les blocs et `Ferme` ; UDP porte les entrées et les instantanés d'état. Les fils réseau ne bloquent pas le fil principal : tout passe par des canaux lus par `App::reseau_evenements`.
 - Ne mélangez pas la sauvegarde des joueurs 1..3 avec celle de l'hôte tant que le format n'est pas décidé : aujourd'hui `Game::save` écrit le joueur 0 dans `Meta`.
-- Le réseau n'existe pas encore ; le menu `Multiplayer` est un écran d'attente, pas une promesse de serveur. N'ajoutez pas de bouton actif qui n'a pas d'implémentation derrière.
+- « Créer un serveur » n'est actif que parce que le scénario `multi` passe : toute modification du réseau ou des écrans multijoueur doit rejouer `multi` (et `coop`). N'ajoutez pas de bouton actif qui n'a pas d'implémentation et de test derrière.
 
 ## Ajouter un test
 
 Deux cas :
 
 1. **Règle sans GPU** (format, calcul, progression, texte) → un test unitaire `#[cfg(test)] mod tests` dans le module concerné. Il s'exécute avec `cargo test --locked` sur toutes les machines et dans la CI.
-2. **Parcours de jeu** (entrées, rendu, monde, interface) → un scénario dans `src/tests.rs`. Suivez les scénarios voisins (`credits`, `coop`, `chargement`, `nef`) : créez un `Bot`, partez d'un monde neuf, simulez les entrées, utilisez `check!` pour nommer chaque vérification, et rendez le bilan.
+2. **Parcours de jeu** (entrées, rendu, monde, interface) → un scénario dans `src/tests.rs`. Suivez les scénarios voisins (`credits`, `coop`, `multi`, `chargement`, `nef`) : créez un `Bot`, partez d'un monde neuf, simulez les entrées, utilisez `check!` pour nommer chaque vérification, et rendez le bilan.
 
 Règles pour un bon test :
 
@@ -190,7 +194,7 @@ Separe l'etat joueur dans Joueur (v1.0.7)
 
 Un bon rapport permet de reproduire le défaut :
 
-1. **Version** : elle est en bas à gauche du menu principal (`FANAL 1.0.7`) et dans les propriétés de l'exécutable.
+1. **Version** : elle est en bas à gauche du menu principal (`FANAL 1.0.8`) et dans les propriétés de l'exécutable.
 2. **Environnement** : Windows 10 ou 11, carte graphique et pilote, usage ou non de `FANAL_API=logiciel`. Sous Linux, précisez le pilote Vulkan.
 3. **Étapes** : ce que vous avez fait, dans l'ordre, en partant si possible d'un monde neuf (nom et graine si ce n'est pas un monde neuf).
 4. **Attendu / obtenu** : ce que vous pensiez voir et ce qui s'est produit.

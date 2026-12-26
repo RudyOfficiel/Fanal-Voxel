@@ -4,10 +4,12 @@ use crate::game::Game;
 use crate::gen::H;
 use crate::input::Input;
 use crate::items::Stack;
+use crate::joueur::Joueur;
 use crate::mesh;
 use crate::models;
 use crate::player::*;
 use crate::render::{EInst, Renderer, EV};
+use crate::reseau::RoleJeu;
 use crate::survie::{key, Furnace, Sfx};
 use glam::{DVec3, IVec3, Mat4, Vec3, Vec4};
 use rustc_hash::FxHashMap;
@@ -328,7 +330,7 @@ impl Game {
         n.vel = vel;
         self.nefs.push(n);
     }
-    /// Le joueur, visible quand la caméra recule.
+    /// Le joueur local, visible quand la caméra recule ou en mode photo.
     pub fn gardien_geo(
         &self,
         rigs: &[Vec<usize>],
@@ -338,14 +340,46 @@ impl Game {
         if !self.outside && self.oeil.is_none() {
             return None;
         }
-        let p =
-            self.pl.prev.lerp(self.pl.pos, self.alpha as f64) + DVec3::Y * self.pl.smooth_y as f64;
+        self.avatar_geo(&self.joueurs[self.local], rigs, cam, out)
+    }
+    /// Avatars des autres joueurs : l'hôte voit les invités, l'invité voit l'hôte.
+    pub fn joueurs_geo(&self, rigs: &[Vec<usize>], cam: DVec3, out: &mut Vec<(usize, EInst)>) {
+        for (i, j) in self.joueurs.iter().enumerate() {
+            if i == self.local || !self.actif(i) {
+                continue;
+            }
+            let a = if self.role == RoleJeu::Invite {
+                1.0
+            } else {
+                self.alpha as f64
+            };
+            let p = j.pl.prev.lerp(j.pl.pos, a) + DVec3::Y * j.pl.smooth_y as f64;
+            if (p - cam).length() > 110.0 {
+                continue;
+            }
+            let _ = self.avatar_geo(j, rigs, cam, out);
+        }
+    }
+    fn avatar_geo(
+        &self,
+        j: &Joueur,
+        rigs: &[Vec<usize>],
+        cam: DVec3,
+        out: &mut Vec<(usize, EInst)>,
+    ) -> Option<Mat4> {
+        let a = if self.role == RoleJeu::Invite {
+            1.0
+        } else {
+            self.alpha as f64
+        };
+        let p = j.pl.prev.lerp(j.pl.pos, a) + DVec3::Y * j.pl.smooth_y as f64;
         let t = |x: f32, y: f32, z: f32| Mat4::from_translation(Vec3::new(x, y, z) / 16.0);
         let rx = Mat4::from_rotation_x;
-        let root = Mat4::from_translation((p - cam).as_vec3()) * Mat4::from_rotation_y(self.pl.yaw);
-        let (w, a) = (self.pl.bob * 1.0, self.pl.bob_amt.min(1.0));
+        let root = Mat4::from_translation((p - cam).as_vec3()) * Mat4::from_rotation_y(j.pl.yaw);
+        let (w, a) = (j.pl.bob * 1.0, j.pl.bob_amt.min(1.0));
         let c = self.clock;
-        let sn = self.pl.sneak;
+        let sn = j.pl.sneak;
+        let main = j.inv[j.sel.min(8)];
         let hip = 10.0 - 2.0 * sn;
         let b = root
             * t(0.0, hip - 10.0 + (w * 2.0).cos().abs() * 0.5 * a, 0.0)
@@ -355,11 +389,11 @@ impl Game {
         let r = &rigs[crate::sculpt::GARDIEN];
         let mut put = |k: usize, m: Mat4| out.push((r[k], self.inst(m, p + DVec3::Y, Vec4::ZERO)));
         put(0, b);
-        put(1, b * t(0.0, 23.0, 0.0) * rx(self.pl.pitch * 0.6));
+        put(1, b * t(0.0, 23.0, 0.0) * rx(j.pl.pitch * 0.6));
         let sw = w.sin() * 0.7 * a;
-        let helm = self.helm.is_some();
-        let hit = if self.swing > 0.0 {
-            ((1.0 - self.swing) * std::f32::consts::PI).sin() * 1.6
+        let helm = j.helm.is_some();
+        let hit = if j.swing > 0.0 {
+            ((1.0 - j.swing) * std::f32::consts::PI).sin() * 1.6
         } else {
             0.0
         };
@@ -368,26 +402,26 @@ impl Game {
             * rx(if helm {
                 1.1
             } else {
-                sw + hit + if self.held().empty() { 0.0 } else { 0.35 }
+                sw + hit + if main.empty() { 0.0 } else { 0.35 }
             });
         put(2, bras);
         let l = b
             * t(-5.4, 22.5, 0.0)
             * rx(if helm {
                 1.1
-            } else if self.lit && !self.equipped[1].empty() {
+            } else if j.lit && !j.equipped[1].empty() {
                 0.95 + 0.04 * (c * 2.0).sin()
             } else {
                 -sw
             });
         put(2, l);
-        if self.lit && !self.equipped[1].empty() {
+        if j.lit && !j.equipped[1].empty() {
             put(
                 4,
                 l * t(0.0, -9.5, -0.5) * rx(-0.95 + 0.08 * (c * 3.1).sin() + 0.2 * sw),
             );
         }
-        if self.bord.is_some() {
+        if j.bord.is_some() {
             // assis, les mains aux rames
             put(3, b * t(2.1, 10.0, 0.0) * rx(1.45));
             put(3, b * t(-2.1, 10.0, 0.0) * rx(1.45));
@@ -396,7 +430,7 @@ impl Game {
         let ls = w.sin() * 0.75 * a;
         put(3, root * t(2.1, hip, 0.0) * rx(ls));
         put(3, root * t(-2.1, hip, 0.0) * rx(-ls));
-        (!self.held().empty()).then(|| bras * t(0.0, -10.0, 0.0))
+        (!main.empty()).then(|| bras * t(0.0, -10.0, 0.0))
     }
     /// Soulève la construction attachée au cœur `p`.
     pub fn activate_heart(&mut self, p: IVec3) -> bool {

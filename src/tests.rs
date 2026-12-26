@@ -5,6 +5,7 @@ use crate::chargement::{But, Phase};
 use crate::game::{list_worlds, Game};
 use crate::input::Input;
 use crate::items::Stack;
+use crate::reseau::RoleJeu;
 use crate::tools::Bot;
 use glam::{DVec3, IVec3};
 use winit::keyboard::KeyCode as K;
@@ -39,6 +40,7 @@ pub fn run(b: &mut Bot, name: &str) {
         "anciens" => anciens(b),
         "credits" => credits(b),
         "coop" => coop(b),
+        "multi" => multi(b),
         "chargement" => chargement(b),
         "touches" => touches(b),
         "vitrail" => vitrail(b),
@@ -1555,8 +1557,37 @@ fn coop(b: &mut Bot) {
     let multi =
         b.a.screen == Screen::Multiplayer && b.a.game.as_ref().is_some_and(|g| g.dir.is_none());
     b.check(
-        &format!("« Multijoueur » ouvre l'écran d'attente ({sommets} sommets), sans monde solo"),
+        &format!("« Multijoueur » ouvre le menu ({sommets} sommets), sans monde solo"),
         multi && sommets > 100,
+    );
+    let h = b.h as f32;
+    let y_multi = ((h - 150.0_f32.min(h - 18.0)) / 2.0).round();
+    b.click_ui(320.0, y_multi + 38.0);
+    let f = b.a.tick(&mut b.r, &Input::default(), 1.0 / 60.0, b.w, b.h);
+    let sommets = f.ui.len();
+    b.r.draw(&f, b.w, b.h, None);
+    b.check(
+        &format!("« Créer un serveur » ouvre l'écran « Héberger » ({sommets} sommets)"),
+        b.a.screen == Screen::Heberger && sommets > 100,
+    );
+    let y_heb = ((h - 190.0_f32.min(h - 18.0)) / 2.0).round();
+    b.click_ui(320.0, y_heb + 190.0_f32.min(h - 18.0) - 28.0 + 9.0);
+    b.check(
+        "« Retour » depuis « Héberger » ramène au menu multijoueur",
+        b.a.screen == Screen::Multiplayer,
+    );
+    b.click_ui(320.0, y_multi + 62.0);
+    let f = b.a.tick(&mut b.r, &Input::default(), 1.0 / 60.0, b.w, b.h);
+    let sommets = f.ui.len();
+    b.r.draw(&f, b.w, b.h, None);
+    b.check(
+        &format!("« Rejoindre » ouvre l'écran d'adresse ({sommets} sommets)"),
+        b.a.screen == Screen::Rejoindre && sommets > 100,
+    );
+    b.press(K::Escape);
+    b.check(
+        "Échap depuis « Rejoindre » ramène au menu multijoueur",
+        b.a.screen == Screen::Multiplayer,
     );
     b.press(K::Escape);
     b.check(
@@ -1564,9 +1595,7 @@ fn coop(b: &mut Bot) {
         b.a.screen == Screen::Title,
     );
     b.click_ui(320.0, y_menu + 24.0 + 10.0);
-    let h = b.h as f32;
-    let ph = 126.0_f32.min(h - 18.0);
-    let y_retour = ((h - ph) / 2.0).round() + ph - 28.0 + 9.0;
+    let y_retour = y_multi + 150.0_f32.min(h - 18.0) - 28.0 + 9.0;
     b.click_ui(320.0, y_retour);
     b.check(
         "« Retour » depuis « Multijoueur » ramène au menu titre",
@@ -1774,6 +1803,518 @@ fn coop(b: &mut Bot) {
             && hp == 20.0,
     );
 }
+
+/// Un second robot dans le même processus (l'invité), avec son propre moteur de rendu.
+fn bot_reseau() -> Bot {
+    let inst = crate::render::Renderer::instance();
+    let mut r = crate::render::Renderer::new(&inst, None).expect("second moteur de rendu");
+    let a = App::new(&mut r, false);
+    Bot {
+        r: std::mem::ManuallyDrop::new(r),
+        a,
+        w: 640,
+        h: 360,
+        n: 0,
+        fail: 0,
+        k: 0,
+        skim: true,
+    }
+}
+/// Fait avancer l'hôte et l'invité en alternance, avec une courte pause réelle
+/// pour laisser les fils TCP et UDP du réseau local faire leur travail.
+fn duo(a: &mut Bot, b: &mut Bot, n: usize, cles_a: &[K], cles_b: &[K]) {
+    for _ in 0..n {
+        let mut i = Input::default();
+        i.held.extend(cles_a.iter().copied());
+        i.pressed.extend(cles_a.iter().copied());
+        a.tick(&mut i);
+        let mut j = Input::default();
+        j.held.extend(cles_b.iter().copied());
+        j.pressed.extend(cles_b.iter().copied());
+        b.tick(&mut j);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+fn duo_vide(a: &mut Bot, b: &mut Bot, n: usize) {
+    duo(a, b, n, &[], &[]);
+}
+
+/// Réseau local : deux robots, un hôte et un invité, sur 127.0.0.1.
+fn multi(b: &mut Bot) {
+    b.a.set.radius = 5;
+    b.hold(&[], 0.1);
+    let h = b.h as f32;
+    let y_menu = 128.0 + if list_worlds().is_empty() { 0.0 } else { 24.0 };
+    b.click_ui(320.0, y_menu + 24.0 + 10.0);
+    let f = b.a.tick(&mut b.r, &Input::default(), 1.0 / 60.0, b.w, b.h);
+    let sommets = f.ui.len();
+    b.r.draw(&f, b.w, b.h, None);
+    let multi =
+        b.a.screen == Screen::Multiplayer && b.a.game.as_ref().is_some_and(|g| g.dir.is_none());
+    b.check(
+        &format!("« Multijoueur » ouvre le menu ({sommets} sommets), sans monde solo"),
+        multi && sommets > 100,
+    );
+    let ph = 150.0_f32.min(h - 18.0);
+    let ym = ((h - ph) / 2.0).round();
+    b.click_ui(320.0, ym + 38.0);
+    let f = b.a.tick(&mut b.r, &Input::default(), 1.0 / 60.0, b.w, b.h);
+    let sommets = f.ui.len();
+    b.r.draw(&f, b.w, b.h, None);
+    b.check(
+        &format!("« Créer un serveur » ouvre l'écran « Héberger » ({sommets} sommets)"),
+        b.a.screen == Screen::Heberger && sommets > 100,
+    );
+    let ph = 190.0_f32.min(h - 18.0);
+    let yh = ((h - ph) / 2.0).round();
+    b.click_ui(320.0, yh + ph - 28.0 + 9.0);
+    b.check(
+        "« Retour » depuis « Héberger » revient au menu multijoueur",
+        b.a.screen == Screen::Multiplayer,
+    );
+    b.click_ui(320.0, ym + 62.0);
+    let f = b.a.tick(&mut b.r, &Input::default(), 1.0 / 60.0, b.w, b.h);
+    let sommets = f.ui.len();
+    b.r.draw(&f, b.w, b.h, None);
+    b.check(
+        &format!("« Rejoindre » ouvre l'écran d'adresse ({sommets} sommets)"),
+        b.a.screen == Screen::Rejoindre && sommets > 100,
+    );
+    b.press(K::Escape);
+    b.check(
+        "Échap depuis « Rejoindre » revient au menu multijoueur",
+        b.a.screen == Screen::Multiplayer,
+    );
+    b.press(K::Escape);
+    b.check(
+        "Échap depuis « Multijoueur » revient au menu titre",
+        b.a.screen == Screen::Title,
+    );
+
+    // --- monde de l'hôte : arène plate, un bloc modifié avant l'arrivée de l'invité
+    let mut g = Game::create("Essai multi", "fanal", false, 5);
+    g.meta.tips = 6;
+    g.no_spawn = true;
+    g.mobs.clear();
+    g.freeze_time = true;
+    g.time = env_time(1, 12.0);
+    b.a.play(g);
+    b.load();
+    b.a.set.sens = 1.0;
+    b.g().inv[0] = Stack::new(PL_AUBIER as u16, 7);
+    b.g().inv[1] = Stack::new(TORCHE as u16, 4);
+    let p = arena(b, 10);
+    b.g().pl.yaw = 0.0;
+    b.g().pl.pitch = 0.0;
+    let marque = p + IVec3::new(2, 0, 3);
+    b.g().world.set(marque.x, marque.y, marque.z, ROCHE as u16);
+    b.hold(&[], 0.1);
+    let g = b.a.game.take().expect("monde hôte");
+    let port = match b.a.heberger(g, 0) {
+        Ok(p) => p,
+        Err(e) => {
+            b.check(&format!("le serveur local démarre ({e})"), false);
+            return;
+        }
+    };
+    b.check(
+        &format!("l'hôte écoute sur le port {port}"),
+        port > 0 && b.a.screen == Screen::Play && b.a.reseau.is_some(),
+    );
+
+    // --- second robot : menu, saisie de l'adresse, clic sur « Rejoindre »
+    let mut s = bot_reseau();
+    s.a.set.radius = 5;
+    s.a.set.sens = 1.0;
+    s.hold(&[], 0.1);
+    let y_menu_s = 128.0 + if list_worlds().is_empty() { 0.0 } else { 24.0 };
+    s.click_ui(320.0, y_menu_s + 24.0 + 10.0);
+    let ms = 150.0_f32.min(s.h as f32 - 18.0);
+    let yms = ((s.h as f32 - ms) / 2.0).round();
+    s.click_ui(320.0, yms + 62.0);
+    b.check(
+        "l'invité ouvre l'écran « Rejoindre »",
+        s.a.screen == Screen::Rejoindre,
+    );
+    s.a.adresse_invite.clear();
+    let mut ti = Input {
+        text: format!("127.0.0.1:{port}"),
+        ..Default::default()
+    };
+    s.tick(&mut ti);
+    let adr = s.a.adresse_invite.clone();
+    b.check(
+        &format!("l'adresse se saisit au clavier (« {adr} »)"),
+        adr == format!("127.0.0.1:{port}"),
+    );
+    let pr = 160.0_f32.min(s.h as f32 - 18.0);
+    let yr = ((s.h as f32 - pr) / 2.0).round();
+    s.click_ui(320.0, yr + 110.0);
+    b.check(
+        "« Rejoindre » lance la connexion TCP locale",
+        s.a.reseau.is_some() && s.a.screen == Screen::Rejoindre,
+    );
+    let mut ok = false;
+    for _ in 0..2500 {
+        duo_vide(b, &mut s, 1);
+        if s.a.screen == Screen::Play {
+            ok = true;
+            break;
+        }
+        if s.a.reseau.is_none() {
+            break;
+        }
+    }
+    let (role_s, local_s, dir_s, seed_s, nom_s, marq_s) =
+        s.a.game
+            .as_ref()
+            .map(|g| {
+                (
+                    g.role,
+                    g.local,
+                    g.dir.is_none(),
+                    g.meta.seed,
+                    g.meta.name.clone(),
+                    g.world.get(marque.x, marque.y, marque.z),
+                )
+            })
+            .unwrap_or((RoleJeu::Solo, 99, false, 0, String::new(), 0));
+    let (seed_h, nom_h) = {
+        let g = b.g();
+        (g.meta.seed, g.meta.name.clone())
+    };
+    b.check(
+        &format!("l'invité entre en partie (rôle invité, n° {local_s}, monde « {nom_s} »)"),
+        ok && role_s == RoleJeu::Invite && local_s == 1 && dir_s,
+    );
+    b.check(
+        "l'invité reçoit le même monde (graine, nom) et le bloc modifié avant connexion",
+        ok && seed_s == seed_h && nom_s == nom_h && id(marq_s) == ROCHE,
+    );
+    let (h_n, h_abs) = {
+        let g = b.g();
+        (g.joueurs.len(), g.absents.get(1).copied().unwrap_or(true))
+    };
+    b.check(
+        &format!("l'hôte accueille le joueur 1 ({h_n} joueurs, absent : {h_abs})"),
+        h_n == 2 && !h_abs,
+    );
+
+    // --- l'invité voit l'hôte et son propre avatar par les instantanés UDP
+    duo_vide(b, &mut s, 30);
+    let (d0, d1, dt, local_s, n_s) = {
+        let hg = b.g();
+        let sg = s.g();
+        (
+            (hg.joueurs[0].pl.pos - sg.joueurs[0].pl.pos).length(),
+            (hg.joueurs[1].pl.pos - sg.joueurs[1].pl.pos).length(),
+            (sg.time - hg.time).abs(),
+            sg.local,
+            sg.joueurs.len(),
+        )
+    };
+    b.check(
+        &format!(
+            "l'invité voit l'hôte et son avatar (écarts {d0:.3} et {d1:.3} blocs, temps {dt:.3} s, {n_s} joueurs, local {local_s})"
+        ),
+        d0 < 0.5 && d1 < 0.5 && dt < 0.01 && n_s == 2 && local_s == 1,
+    );
+
+    // --- autorité de l'hôte : l'invité tient W, son avatar avance chez l'hôte
+    let (p0, p1, p1s) = {
+        let hg = b.g();
+        let sg = s.g();
+        (
+            hg.joueurs[0].pl.pos,
+            hg.joueurs[1].pl.pos,
+            sg.joueurs[1].pl.pos,
+        )
+    };
+    duo(b, &mut s, 45, &[], &[K::KeyW]);
+    duo_vide(b, &mut s, 20);
+    let (q0, q1, q1s) = {
+        let hg = b.g();
+        let sg = s.g();
+        (
+            hg.joueurs[0].pl.pos,
+            hg.joueurs[1].pl.pos,
+            sg.joueurs[1].pl.pos,
+        )
+    };
+    let av_h = (q1 - p1).length();
+    b.check(
+        &format!("l'invité tient W : son avatar avance chez l'hôte de {av_h:.2} blocs"),
+        av_h > 1.0,
+    );
+    b.check(
+        &format!("l'hôte ne bouge pas (écart {:.4} bloc)", (q0 - p0).length()),
+        (q0 - p0).length() < 0.002,
+    );
+    b.check(
+        &format!(
+            "l'invité voit son avatar avancer de {:.2} blocs (écart avec l'hôte {:.3})",
+            (q1s - p1s).length(),
+            (q1s - q1).length()
+        ),
+        (q1 - q1s).length() < 0.4 && (q1s - p1s).length() > 0.5,
+    );
+
+    // --- sac de l'invité : il vient des instantanés de l'hôte
+    b.g().joueur_mut(1).inv[0] = Stack::new(PL_AUBIER as u16, 5);
+    duo_vide(b, &mut s, 15);
+    let inv_s = s.g().inv[0];
+    b.check(
+        &format!(
+            "l'invité reçoit le sac du joueur 1 ({} planche(s))",
+            inv_s.n
+        ),
+        inv_s.id == PL_AUBIER as u16 && inv_s.n == 5,
+    );
+
+    // --- regard de l'invité : Input.look vers le bas, appliqué par l'hôte
+    let sens = 0.0021_f32;
+    let tau = std::f32::consts::TAU;
+    let (yaw0, pitch0) = {
+        let pl = &b.g().joueurs[1].pl;
+        (pl.yaw, pl.pitch)
+    };
+    let mut delta = -yaw0;
+    while delta > std::f32::consts::PI {
+        delta -= tau;
+    }
+    while delta < -std::f32::consts::PI {
+        delta += tau;
+    }
+    let mut il = Input {
+        look: (-delta / sens, (pitch0 + 0.75) / sens),
+        ..Default::default()
+    };
+    b.tick(&mut Input::default());
+    s.tick(&mut il);
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    duo_vide(b, &mut s, 10);
+    let (yaw_h, pitch_h) = {
+        let pl = &b.g().joueurs[1].pl;
+        (pl.yaw.rem_euclid(tau), pl.pitch)
+    };
+    let ecart_yaw = yaw_h.min(tau - yaw_h);
+    b.check(
+        &format!(
+            "le regard de l'invité arrive chez l'hôte (lacet {yaw_h:.2}, tangage {pitch_h:.2})"
+        ),
+        ecart_yaw < 0.05 && (pitch_h + 0.75).abs() < 0.05,
+    );
+    let (yaw_s, pitch_s) = {
+        let pl = &s.g().pl;
+        (pl.yaw.rem_euclid(tau), pl.pitch)
+    };
+    b.check(
+        &format!("l'invité voit sa propre visée (lacet {yaw_s:.2}, tangage {pitch_s:.2})"),
+        yaw_s.min(tau - yaw_s) < 0.05 && (pitch_s + 0.75).abs() < 0.05,
+    );
+
+    // --- clic droit de l'invité : l'hôte pose le bloc, l'invité le voit et son sac baisse
+    duo_vide(b, &mut s, 5);
+    let hit = {
+        let g = b.g();
+        g.joueurs[1].aim.as_ref().map(|h| (h.pos, h.n))
+    };
+    let cible = hit.map(|(p0, n)| p0 + n);
+    let vise_ok = cible.is_some_and(|q| {
+        let g = b.g();
+        g.world.get(q.x, q.y, q.z) == 0 && g.world.get(q.x, q.y - 1, q.z) != 0
+    });
+    b.check(
+        &format!("l'invité regarde le sol : case visée {cible:?}"),
+        vise_ok,
+    );
+    let q = cible.unwrap_or(marque);
+    let mut clic = Input {
+        rmb: true,
+        rmb_p: true,
+        ..Default::default()
+    };
+    b.tick(&mut Input::default());
+    s.tick(&mut clic);
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    duo_vide(b, &mut s, 80);
+    let pose_h = {
+        let g = b.g();
+        (id(g.world.get(q.x, q.y, q.z)), g.joueurs[1].inv[0].n)
+    };
+    let pose_s = {
+        let g = s.g();
+        (id(g.world.get(q.x, q.y, q.z)), g.inv[0].n)
+    };
+    b.check(
+        &format!(
+            "clic droit de l'invité : planche posée par l'hôte en {q:?} (sac : {} puis {})",
+            pose_h.1, pose_s.1
+        ),
+        vise_ok && pose_h.0 == PL_AUBIER && pose_h.1 == 4 && pose_s.0 == PL_AUBIER && pose_s.1 == 4,
+    );
+
+    // --- l'hôte pose puis casse une planche : l'invité voit les deux changements
+    b.g().inv[1] = Stack::new(PL_AUBIER as u16, 2);
+    let f = p + IVec3::new(-2, -1, 0);
+    let dessus = f + IVec3::Y;
+    b.look_at(c(f) + DVec3::new(0.0, 0.5, 0.2));
+    b.hold(&[], 0.05);
+    b.press(K::Digit2);
+    b.mouse(false, 0.03);
+    let d_h = b.g().world.get(dessus.x, dessus.y, dessus.z);
+    duo_vide(b, &mut s, 80);
+    let d_s = s.g().world.get(dessus.x, dessus.y, dessus.z);
+    b.check(
+        &format!(
+            "l'hôte pose une planche : l'invité la voit ({} puis {})",
+            id(d_h),
+            id(d_s)
+        ),
+        id(d_h) == PL_AUBIER && id(d_s) == PL_AUBIER,
+    );
+    b.g().meta.creative = true;
+    b.look_at(c(dessus));
+    b.hold(&[], 0.25);
+    let mut clic_g = Input {
+        lmb: true,
+        lmb_p: true,
+        ..Default::default()
+    };
+    b.tick(&mut clic_g);
+    b.tick(&mut Input::default());
+    let b_h = b.g().world.get(dessus.x, dessus.y, dessus.z);
+    duo_vide(b, &mut s, 120);
+    let b_s = s.g().world.get(dessus.x, dessus.y, dessus.z);
+    b.check(
+        &format!("l'hôte casse la planche : l'invité voit le bloc disparaître ({b_h} puis {b_s})"),
+        b_h == 0 && b_s == 0,
+    );
+
+    // --- sauvegarde : l'invité ne sauvegarde jamais, l'hôte sauvegarde toujours
+    duo_vide(b, &mut s, 15);
+    let avant = list_worlds().len();
+    s.press(K::Escape);
+    let pause_s = s.a.screen == Screen::Pause;
+    let dir_s1 = s.g().dir.is_none();
+    s.press(K::Escape);
+    let reprend_s = s.a.screen == Screen::Play && s.g().dir.is_none();
+    let liste_apres = list_worlds().len();
+    b.check(
+        &format!(
+            "pause de l'invité : il ne sauvegarde pas (dossier absent, {liste_apres} monde(s) listé(s))"
+        ),
+        pause_s && dir_s1 && reprend_s && liste_apres == avant,
+    );
+    b.press(K::Escape);
+    let h_pause = b.a.screen == Screen::Pause;
+    let dir_h = b.g().dir.is_some();
+    let liste = list_worlds();
+    let h_liste = liste.iter().any(|w| w.1.name == "Essai multi");
+    b.check(
+        &format!(
+            "pause de l'hôte : monde sauvegardé et listé (dossier : {dir_h}, {} listé(s))",
+            liste.len()
+        ),
+        h_pause && dir_h && h_liste && liste.len() == avant,
+    );
+
+    // --- départ de l'invité par la pause
+    s.press(K::Escape);
+    let pause_s2 = s.a.screen == Screen::Pause;
+    s.click_ui(320.0, 180.0 - 80.0 + 134.0);
+    s.hold(&[], 0.2);
+    b.check(
+        "« Quitter la partie » chez l'invité : retour au titre, sans monde créé",
+        pause_s2
+            && s.a.screen == Screen::Title
+            && s.a.reseau.is_none()
+            && list_worlds().len() == avant,
+    );
+    let mut vu = false;
+    for _ in 0..200 {
+        b.tick(&mut Input::default());
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        if b.g().absents.get(1).copied().unwrap_or(false) {
+            vu = true;
+            break;
+        }
+    }
+    let invites = match b.a.reseau.as_ref() {
+        Some(crate::app::Session::Hote(h)) => h.joueurs.is_empty(),
+        _ => false,
+    };
+    let (abs, n) = {
+        let g = b.g();
+        (g.absents.get(1).copied().unwrap_or(false), g.joueurs.len())
+    };
+    b.check(
+        &format!(
+            "l'hôte voit le départ de l'invité (absent : {abs}, liste des invités vide : {invites}, {n} joueurs)"
+        ),
+        vu && abs && invites && n == 2,
+    );
+    b.click_ui(320.0, 180.0 - 80.0 + 134.0);
+    b.check(
+        "l'hôte quitte la partie et arrête le serveur",
+        b.a.screen == Screen::Title && b.a.reseau.is_none(),
+    );
+    let fin = list_worlds();
+    b.check(
+        &format!(
+            "un seul monde à la fin : celui de l'hôte ({} listé(s))",
+            fin.len()
+        ),
+        fin.len() == avant && fin.iter().any(|w| w.1.name == "Essai multi"),
+    );
+
+    // --- hébergement par l'interface : « Héberger » → monde sauvegardé → serveur
+    b.a.port_hote = 0;
+    let y_menu2 = 128.0 + if list_worlds().is_empty() { 0.0 } else { 24.0 };
+    b.click_ui(320.0, y_menu2 + 24.0 + 10.0);
+    b.click_ui(320.0, ym + 38.0);
+    b.click_ui(385.0, yh + 42.0 + 9.0);
+    let n_w = list_worlds().len();
+    b.click_ui(320.0, yh + 112.0 + 10.0);
+    let charge = b.a.screen == Screen::Loading;
+    let mut ok_h = false;
+    for _ in 0..800 {
+        b.tick(&mut Input::default());
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        if b.a.screen == Screen::Play {
+            ok_h = true;
+            break;
+        }
+    }
+    let port_ui = match b.a.reseau.as_ref() {
+        Some(crate::app::Session::Hote(h)) => Some(h.port),
+        _ => None,
+    };
+    let nom_h = b.a.game.as_ref().map(|g| g.meta.name.clone());
+    let role_h = b.a.game.as_ref().map(|g| g.role);
+    b.check(
+        &format!(
+            "« Créer un serveur » depuis « Héberger » charge le monde et écoute (port {port_ui:?})"
+        ),
+        charge
+            && ok_h
+            && role_h == Some(RoleJeu::Hote)
+            && port_ui.is_some_and(|p| p > 0)
+            && nom_h.as_deref() == Some("Essai multi"),
+    );
+    b.press(K::Escape);
+    b.click_ui(320.0, 180.0 - 80.0 + 134.0);
+    b.check(
+        "l'hôte hébergé par l'interface quitte et arrête le serveur",
+        b.a.screen == Screen::Title && b.a.reseau.is_none(),
+    );
+    b.a.port_hote = crate::reseau::PORT_DEFAUT;
+    b.check(
+        "l'hébergement par l'interface n'ajoute aucun monde",
+        list_worlds().len() == n_w,
+    );
+}
+
 /// Écran de crédits : accès depuis le titre et la pause, retours, textes.
 fn credits(b: &mut Bot) {
     let lignes: Vec<&str> = crate::credits::SECTIONS

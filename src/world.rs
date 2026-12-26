@@ -128,6 +128,10 @@ pub struct World {
     pub ready_radius: f32,
     /// Fraction des colonnes du rayon entièrement prêtes (0..1), pour l'écran de chargement.
     pub charge: f32,
+    /// Blocs modifiés depuis le dernier envoi réseau (hôte seulement).
+    pub journal: Vec<(i32, i32, i32, u16)>,
+    /// Vrai sur l'hôte : chaque modification de bloc part vers les invités.
+    pub journaliser: bool,
 }
 impl Drop for World {
     fn drop(&mut self) {
@@ -173,6 +177,8 @@ impl World {
             new_tints: vec![],
             ready_radius: 0.0,
             charge: 0.0,
+            journal: vec![],
+            journaliser: false,
         };
         w.set_radius(radius);
         w
@@ -241,6 +247,9 @@ impl World {
         c.rev += 1;
         self.touch(x, y, z);
         self.edits.push((x, y, z));
+        if self.journaliser {
+            self.journal.push((x, y, z, s));
+        }
     }
     /// Marque la section et ses voisines immédiates à remailler en priorité.
     fn touch(&mut self, x: i32, y: i32, z: i32) {

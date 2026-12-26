@@ -9,9 +9,10 @@ use crate::models;
 use crate::noise::Rng;
 use crate::player::*;
 use crate::render::{Camera, EInst, Frame, Renderer, EV};
+use crate::reseau::{BlocReseau, EntreeJoueur, EtatJoueur, EtatReseau, RoleJeu};
 use crate::save::{root, Store};
 use crate::survie::*;
-use crate::world::World;
+use crate::world::{li, Stage, World};
 use glam::{DVec3, IVec3, Mat4, Vec3, Vec4};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
@@ -151,6 +152,18 @@ pub struct Game {
     pub joueurs: Vec<Joueur>,
     /// joueur contrôlé sur cette machine
     pub local: usize,
+    /// rôle réseau de cette machine (solo, hôte ou invité)
+    pub role: RoleJeu,
+    /// joueurs déconnectés, même index que `joueurs`
+    pub absents: Vec<bool>,
+    /// dernières entrées reçues des joueurs distants (hôte)
+    pub entrees_distantes: Vec<Option<EntreeJoueur>>,
+    /// accumulateur du pas fixe de l'hôte
+    acc_hote: f32,
+    /// blocs reçus de l'hôte en attente du chargement de leur colonne (invité)
+    blocs_attente: Vec<BlocReseau>,
+    /// compteur d'instantanés envoyés par l'hôte
+    pub tick_reseau: u32,
     pub time: f64,
     pub clock: f32,
     pub rng: Rng,
@@ -371,6 +384,12 @@ impl Game {
             world,
             joueurs: vec![joueur],
             local: 0,
+            role: RoleJeu::Solo,
+            absents: vec![false],
+            entrees_distantes: vec![None],
+            acc_hote: 0.0,
+            blocs_attente: vec![],
+            tick_reseau: 0,
             clock: 0.0,
             acc: 0.0,
             alpha: 0.0,
@@ -438,9 +457,15 @@ impl Game {
         }
     }
     pub fn save(&mut self) {
+        // un invité ne sauvegarde jamais le monde : seul l'hôte fait autorité
+        if self.role == RoleJeu::Invite {
+            return;
+        }
         self.meta.time = self.time;
         // l'hôte (joueur 0) est enregistré dans le format solo actuel
-        let j = &self.joueurs[0];
+        let Some(j) = self.joueurs.first() else {
+            return;
+        };
         self.meta.pos = j.pl.pos.into();
         self.meta.yaw = j.pl.yaw;
         self.meta.pitch = j.pl.pitch;
@@ -1477,6 +1502,7 @@ impl Game {
         self.meteo_geo(cp, &mut parts);
         let mut ents = vec![];
         self.drop_geo(r, cp, &mut ents);
+        self.joueurs_geo(&r.rigs, cp, &mut ents);
         self.mob_geo(&r.rigs, cp, &mut ents);
         self.phare_geo(&r.rigs, cp, &mut ents);
         self.levi_geo(&r.rigs, cp, &mut ents);
@@ -1758,7 +1784,376 @@ impl Game {
             tint: t.into(),
         }
     }
+
+    // --- Multijoueur : autorité de l'hôte et pas fixe -----------------------
+
+    /// Avance l'hôte par pas fixe `DT`. Le joueur local garde son écran ; chaque
+    /// joueur distant rejoue la dernière entrée reçue. Le monde, le temps, les
+    /// bêtes, l'encre et les blocs sont simulés ici, et nulle part ailleurs.
+    pub fn update_hote(
+        &mut self,
+        inp: Option<&Input>,
+        dt: f32,
+        sens: f32,
+        entrees: &[(usize, EntreeJoueur)],
+    ) {
+        while self.entrees_distantes.len() < self.joueurs.len() {
+            self.entrees_distantes.push(None);
+        }
+        for (i, e) in entrees {
+            if *i > 0 && *i < self.entrees_distantes.len() && self.actif(*i) {
+                self.entrees_distantes[*i] = Some(e.clone());
+            }
+        }
+        self.acc_hote += dt.clamp(0.0, 0.1);
+        let tenue_local = inp.map(|i| i.tenue());
+        let mut premier = true;
+        let mut n = 0;
+        while self.acc_hote >= DT && n < 12 {
+            self.acc_hote -= DT;
+            n += 1;
+            // joueur hôte et systèmes du monde : un pas fixe complet
+            if premier {
+                self.update(inp, DT, sens);
+            } else {
+                self.update(tenue_local.as_ref(), DT, sens);
+            }
+            // invités : mêmes pas fixes, avec leurs entrées
+            for i in 1..self.joueurs.len() {
+                if !self.actif(i) {
+                    continue;
+                }
+                let e = self
+                    .entrees_distantes
+                    .get_mut(i)
+                    .and_then(|x| x.as_mut())
+                    .map(|stored| {
+                        if premier {
+                            let c = stored.clone();
+                            stored.effacer_impulsions();
+                            c
+                        } else {
+                            stored.tenue()
+                        }
+                    })
+                    .unwrap_or_default();
+                let inp_i = e.vers_input();
+                self.pas_distant(i, &inp_i, DT, sens);
+            }
+            premier = false;
+        }
+        if n >= 12 {
+            self.acc_hote = 0.0;
+        }
+        self.alpha = (self.acc_hote / DT).clamp(0.0, 1.0);
+    }
+
+    /// Un pas fixe pour un joueur distant, avec le même code que le joueur local.
+    /// `self.local` est basculé le temps du pas, puis remis.
+    pub fn pas_distant(&mut self, i: usize, inp: &Input, dt: f32, sens: f32) {
+        if i == self.local || i >= self.joueurs.len() || !self.actif(i) {
+            return;
+        }
+        let sauve = self.local;
+        self.local = i;
+        self.pl.yaw = (self.pl.yaw - inp.look.0 * sens).rem_euclid(std::f32::consts::TAU);
+        self.pl.pitch = (self.pl.pitch - inp.look.1 * sens).clamp(-1.553, 1.553);
+        for (k, key) in [
+            K::Digit1,
+            K::Digit2,
+            K::Digit3,
+            K::Digit4,
+            K::Digit5,
+            K::Digit6,
+            K::Digit7,
+            K::Digit8,
+            K::Digit9,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if inp.hit(key) {
+                self.sel = k;
+            }
+        }
+        if inp.wheel != 0.0 {
+            self.sel = (self.sel as i32 - inp.wheel.signum() as i32).rem_euclid(9) as usize;
+        }
+        if self.bord.is_some() && (inp.hit(K::ShiftLeft) || self.hp <= 0.0) {
+            self.descendre();
+        }
+        self.helm_keys(inp);
+        if inp.hit(K::KeyU) {
+            self.annuler();
+        }
+        let tube = self
+            .aim
+            .as_ref()
+            .filter(|h| id(h.s) == CARILLON)
+            .map(|h| h.pos);
+        if let (Some(p), true) = (tube, inp.hit(K::KeyR)) {
+            self.accorder(p, -1);
+        } else if inp.hit(K::KeyR)
+            && self.helm.is_none()
+            && self.held().id < 256
+            && blocks::def(self.held().id).sculpt
+        {
+            self.shape = (self.shape + 1) % 8;
+            self.shape_t = 1.6;
+        }
+        if inp.hit(K::KeyL) {
+            if self.equipped[1].empty() {
+                self.say("Aucun fanal équipé.");
+            } else {
+                self.lit = !self.lit;
+                self.sound(Sfx::Lamp, None, 0.7);
+            }
+        }
+        if inp.hit(K::KeyG) {
+            let sel = self.sel;
+            let s = self.inv[sel].take(if inp.down(K::ControlLeft) { 64 } else { 1 });
+            self.throw(s);
+        }
+        self.shape_t -= dt;
+        if inp.hit(K::KeyF) && self.pl.can_fly {
+            self.pl.fly = !self.pl.fly;
+        }
+        let ax = |a: K, b: K| inp.down(a) as i32 as f32 - inp.down(b) as i32 as f32;
+        let w = Wish {
+            fwd: ax(K::KeyW, K::KeyS),
+            side: ax(K::KeyD, K::KeyA),
+            jump: inp.down(K::Space),
+            jump_edge: inp.hit(K::Space),
+            sneak: inp.down(K::ShiftLeft),
+            sprint: inp.down(K::ControlLeft) && (self.food > 4.0 || self.meta.creative),
+        };
+        let g = self.glow();
+        let p0 = self.pl.pos;
+        let near = if self.nefs.is_empty() {
+            vec![]
+        } else {
+            let b = self.pl.aabb();
+            self.nef_boxes(&Aabb {
+                a: b.a - DVec3::splat(1.0),
+                b: b.b + DVec3::splat(1.0),
+            })
+        };
+        let porte = self.portance();
+        {
+            let (js, world) = (&mut self.joueurs, &self.world);
+            js[i].pl.porte = porte;
+            if js[i].bord.is_none() {
+                js[i].pl.step(world, &w, &g, &near, DVec3::ZERO);
+            }
+            js[i].pl.prev = p0;
+        }
+        if porte.is_some() {
+            self.flag(crate::carnet::PORTE_AZUR);
+        }
+        self.survive(dt);
+        let reach = if self.meta.creative { 6.5 } else { 4.8 };
+        let g = self.glow();
+        self.aim = raycast(
+            self.pl.eye(1.0),
+            self.pl.dir(),
+            reach,
+            false,
+            &|x, y, z| self.world.get(x, y, z),
+            &|s, x, y, z| {
+                blocks::def(s).kind != Kind::Phase || phase_solid(&self.world, s, x, y, z, &g)
+            },
+        );
+        self.cool -= dt;
+        self.swing = (self.swing - dt * 3.6).max(0.0);
+        let it = self.held().id;
+        if it != self.last_item {
+            self.last_item = it;
+            self.equip = 0.0;
+        }
+        self.equip = (self.equip + dt * 5.0).min(1.0);
+        if self.hp > 0.0 && self.sleeping.is_none() {
+            self.act(inp, dt);
+        }
+        self.truelle_step(dt);
+        self.optique_step(dt);
+        self.chant_step(dt);
+        self.fov_kick += ((self.pl.sprint as u8 as f32) - self.fov_kick) * (dt * 8.0).min(1.0);
+        self.local = sauve;
+    }
+
+    /// Côté invité : pas d'autorité. Le monde se charge autour du joueur, les
+    /// blocs reçus s'appliquent dès que leur colonne est prête, et le temps
+    /// vient uniquement des instantanés de l'hôte.
+    pub fn update_invite(&mut self, dt: f32) {
+        self.clock += dt;
+        self.alpha = 1.0;
+        self.appliquer_blocs_attente();
+        let errs = self.world.store.prendre_erreurs();
+        for e in &errs {
+            journaliser(&format!("sauvegarde : {e}"));
+        }
+        self.world
+            .stream(self.pl.pos.x as f32, self.pl.pos.z as f32);
+        self.world.flush_edits();
+        let here = self
+            .world
+            .loaded(self.pl.pos.x.floor() as i32, self.pl.pos.z.floor() as i32);
+        if !self.ready {
+            self.ready = here && self.world.ready_radius >= 2.5;
+        }
+        self.meteo_step(dt);
+    }
+
+    /// Accumule les blocs reçus tant que leur colonne n'est pas chargée.
+    pub fn recevoir_bloc(&mut self, b: BlocReseau) {
+        let pret = self
+            .world
+            .cols
+            .get(&(b.x >> 5, b.z >> 5))
+            .is_some_and(|c| c.stage == Stage::Lit);
+        if pret {
+            self.world.set(b.x, b.y, b.z, b.s);
+        } else {
+            self.blocs_attente.push(b);
+            if self.blocs_attente.len() > 200_000 {
+                self.blocs_attente.remove(0);
+            }
+        }
+    }
+    fn appliquer_blocs_attente(&mut self) {
+        if self.blocs_attente.is_empty() {
+            return;
+        }
+        let attente = std::mem::take(&mut self.blocs_attente);
+        for b in attente {
+            self.recevoir_bloc(b);
+        }
+    }
+    /// Blocs différents de la génération de base, pour l'accueil d'un invité.
+    pub fn blocs_modifies(&self) -> Vec<BlocReseau> {
+        let mut out = vec![];
+        for (&(cx, cz), c) in &self.world.cols {
+            if !c.modified || c.stage != Stage::Lit {
+                continue;
+            }
+            let (base, _) = self.world.gen.column(cx, cz);
+            let (ox, oz) = (cx * CS, cz * CS);
+            for y in 0..H {
+                let sec = &c.blocks[(y >> 5) as usize];
+                let row = (y * CS * CS) as usize;
+                for z in 0..CS {
+                    for x in 0..CS {
+                        let b = sec.get(li(x, y, z));
+                        let bi = row + (z * CS + x) as usize;
+                        if b != base[bi] {
+                            out.push(BlocReseau {
+                                x: ox + x,
+                                y,
+                                z: oz + z,
+                                s: b,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Instantané complet de l'état autoritaire, envoyé aux invités.
+    pub fn etat_reseau(&mut self) -> EtatReseau {
+        self.tick_reseau = self.tick_reseau.wrapping_add(1);
+        let joueurs = (0..self.joueurs.len())
+            .filter(|i| self.actif(*i))
+            .map(|i| {
+                let j = &self.joueurs[i];
+                EtatJoueur {
+                    id: i as u8,
+                    pos: j.pl.pos.into(),
+                    prev: j.pl.prev.into(),
+                    yaw: j.pl.yaw,
+                    pitch: j.pl.pitch,
+                    sel: j.sel as u8,
+                    hp: j.hp,
+                    food: j.food,
+                    air: j.air,
+                    lit: j.lit,
+                    inv: j.inv.clone(),
+                    equipped: j.equipped,
+                    swing: j.swing,
+                    sneak: j.pl.sneak,
+                    tenue: j.inv[j.sel.min(8)].id,
+                }
+            })
+            .collect();
+        EtatReseau {
+            tick: self.tick_reseau,
+            temps: self.time,
+            joueurs,
+            phares: self.meta.phares.clone(),
+        }
+    }
+
+    /// Applique un instantané de l'hôte (côté invité).
+    pub fn appliquer_etat(&mut self, e: &EtatReseau) {
+        self.time = e.temps;
+        self.meta.phares = e.phares.clone();
+        let besoin = e
+            .joueurs
+            .iter()
+            .map(|j| j.id as usize + 1)
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        if besoin > 16 {
+            return;
+        }
+        while self.joueurs.len() < besoin {
+            let k = self.joueurs.len();
+            let base = self
+                .joueurs
+                .first()
+                .map_or_else(|| DVec3::from(self.meta.spawn), |j| j.pl.pos);
+            self.joueurs.push(Joueur::nouveau(
+                base + DVec3::new(1.4 * k as f64, 0.0, 0.0),
+                self.meta.creative,
+            ));
+            self.absents.push(true);
+            self.entrees_distantes.push(None);
+        }
+        if self.absents.len() < self.joueurs.len() {
+            self.absents.resize(self.joueurs.len(), true);
+        }
+        let mut presents = vec![false; self.joueurs.len()];
+        for ej in &e.joueurs {
+            let i = ej.id as usize;
+            if i >= self.joueurs.len() {
+                continue;
+            }
+            presents[i] = true;
+            let j = &mut self.joueurs[i];
+            j.pl.pos = DVec3::from(ej.pos);
+            j.pl.prev = DVec3::from(ej.prev);
+            j.pl.yaw = ej.yaw;
+            j.pl.pitch = ej.pitch;
+            j.pl.sneak = ej.sneak;
+            j.sel = (ej.sel as usize).min(8);
+            j.hp = ej.hp;
+            j.food = ej.food;
+            j.air = ej.air;
+            j.lit = ej.lit;
+            j.inv = ej.inv.clone();
+            j.inv.resize(36, Stack::default());
+            j.equipped = ej.equipped;
+            j.swing = ej.swing;
+            j.last_item = ej.tenue;
+        }
+        for (i, p) in presents.into_iter().enumerate() {
+            self.absents[i] = !p;
+        }
+    }
 }
+
 pub const DIRS: [IVec3; 6] = [
     IVec3::X,
     IVec3::NEG_X,

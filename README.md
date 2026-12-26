@@ -51,7 +51,7 @@ L'interface est volontairement sobre : des panneaux bleu nuit bordés d'un filet
 *Le menu principal : « Nouveau monde », l'entrée « Multijoueur » en dessous, puis « Mondes », « Réglages / Quitter » et « Crédits ». La version du jeu est rappelée en bas à gauche.*
 
 - **Nouveau monde** ouvre la création d'un monde solo : c'est le parcours normal pour jouer.
-- **Multijoueur** ouvre un écran d'attente dédié. La création de serveur et le réseau viendront plus tard ; l'écran précise que **le monde solo reste solo** (voir [Multijoueur : l'état actuel](#multijoueur--létat-actuel)).
+- **Multijoueur** ouvre le menu du réseau local : **Créer un serveur** (« Héberger ») ou **Rejoindre** l'hôte d'une partie sur le même réseau. **Le monde solo reste solo** (voir [Multijoueur : l'état actuel](#multijoueur--létat-actuel)).
 - **Mondes** liste les mondes déjà enregistrés avec une vignette, le jour courant et le temps de jeu. Il permet de reprendre, de supprimer (avec confirmation) ou de créer un monde.
 - **Réglages** règle l'image, le son, la souris, le champ de vision et les touches.
 - **Crédits** affiche la conception, les remerciements, les outils libres et la mention du jeu original.
@@ -206,19 +206,21 @@ La mer n'est pas qu'une frontière : c'est un autre terrain de jeu. La barque pe
 
 ## Multijoueur : l'état actuel
 
+FANAL propose un **multijoueur coopératif en réseau local**, de 2 à 4 joueurs. Il s'utilise depuis le bouton **Multijoueur** du menu titre :
+
+- **Créer un serveur** ouvre l'écran **Héberger** : on choisit un nouveau monde ou un monde sauvegardé, puis le serveur écoute sur le port 7777 en TCP et en UDP. L'hôte obtient la liste de son adresse locale à donner aux invités ;
+- **Rejoindre** ouvre l'écran **Rejoindre** : on saisit l'adresse de l'hôte (par exemple `192.168.1.20:7777`, `127.0.0.1:7777` pour deux parties sur la même machine), puis on clique sur **Rejoindre**. L'écran de chargement laisse place à la partie dès que le monde reçu est prêt ;
+- **Échap** ou **Retour** revient au menu précédent. Le monde solo n'est jamais touché par ces écrans : il reste strictement solo (mêmes sauvegardes, mêmes scénarios).
+
+**L'hôte fait autorité.** Il garde le monde, l'heure, les blocs et la sauvegarde ; il avance la simulation à pas fixe (`1/120 s`) pour tous les joueurs. L'invité n'a pas d'autorité : il envoie ses entrées (déplacements, regard, clics, choix d'objet) et reçoit l'état des joueurs et les blocs modifiés. Les messages fiables (arrivée, monde initial, blocs) passent par TCP ; les entrées et les instantanés d'état passent par UDP. Tout est écrit avec `std::net` et `serde_json`, sans nouvelle dépendance.
+
+Ce qui est synchronisé aujourd'hui : les avatars et leurs déplacements, les sacs et objets tenus, la santé, la faim, le souffle, l'heure, les phares et les blocs cassés ou posés. L'invité charge le monde autour de sa position ; un bloc modifié avant son arrivée dans le rayon chargé de l'hôte lui est envoyé à l'accueil. Seul l'hôte sauvegarde : un invité ne crée ni ne modifie jamais de monde.
+
+Ce qui **n'existe pas encore** : le jeu en ligne (hors réseau local), la détection automatique des hôtes, et la synchronisation des créatures, des conteneurs, des néfs, des carillons et des chantiers. Le scénario robot `multi` (33 vérifications) relie deux robots dans le même processus sur `127.0.0.1` et vérifie aussi « Créer un serveur » depuis l'écran Héberger ; le scénario `coop` garde la séparation locale des joueurs et le nouveau menu. Les détails du protocole et des limites sont dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ![Écran Multijoueur](captures/v1.0.7-multijoueur.png)
 
-*L'écran « Multijoueur » en v1.0.7 : « Créer un serveur » est encore désactivé, avec le rappel « Le monde solo reste solo ».*
-
-FANAL prépare un multijoueur coopératif à 2 à 4 joueurs, mais **le réseau n'est pas encore là**. Ce qui existe aujourd'hui :
-
-- un bouton **Multijoueur** dans le menu titre, juste sous « Nouveau monde » ;
-- un écran d'attente clair : « Créer un serveur » est grisé, avec la mention « Bientôt disponible. » et un bouton « Retour » (Échap fonctionne aussi) ;
-- en interne, tout l'état propre à un joueur vit dans `Joueur` (`src/joueur.rs`) : avatar, sac, main, équipement, santé, faim, souffle, encre, minage, truelle, optique, chant, plan du hameau et gestes. `Game` tient `joueurs: Vec<Joueur>` et le numéro `local`.
-
-Cette séparation a été faite avant le réseau, volontairement : il est plus simple de déplacer les champs d'un joueur tant que le jeu est encore solo que de les démêler plus tard, au milieu d'une connexion en cours. Pour ne rien casser, le code solo continue d'écrire `g.pl`, `g.inv`, `g.hp`… : `Game` redirige ces accès vers le joueur actif. La sauvegarde solo écrit le joueur 0 (l'hôte) dans le format `monde.json` existant, ce qui garde les anciens mondes compatibles.
-
-Ce qui **n'existe pas encore** : créer un serveur, s'y connecter, synchroniser plusieurs machines, les écrans « Héberger » et « Rejoindre » et la simulation simultanée de plusieurs joueurs en réseau. Le scénario robot `coop` vérifie déjà la séparation de deux joueurs sur la même machine (et l'ouverture de l'écran Multijoueur), mais un test réseau reste à écrire. Le menu et l'état courant sont détaillés dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+*La capture montre l'écran Multijoueur de la v1.0.7, avant l'ajout des écrans Héberger et Rejoindre.*
 
 ## Développer et tester
 
@@ -265,11 +267,11 @@ Sous `cmd.exe`, remplacez la première ligne par `set FANAL_MONDES=%TEMP%\mondes
 
 Chaque scénario affiche ses vérifications (`[ok]` ou `[ÉCHEC]`), puis `N vérifications, M échec(s)`, et rend le code de sortie 0 si tout passe.
 
-Scénarios disponibles pour `--test` : `base`, `survie`, `betes`, `phare`, `nef`, `temps`, `carnet`, `levi`, `partie`, `grotte`, `batir`, `rayon`, `hameau`, `mer`, `photo`, `equerre`, `chant`, `gobe`, `celeste`, `anciens`, `credits`, `coop`, `chargement`, `touches`, `vitrail`, et `singe` suivi d'un nombre (`singe1`, `singe42`…) pour un singe au clavier qui joue au hasard, voyage, sauvegarde et reprend.
+Scénarios disponibles pour `--test` : `base`, `survie`, `betes`, `phare`, `nef`, `temps`, `carnet`, `levi`, `partie`, `grotte`, `batir`, `rayon`, `hameau`, `mer`, `photo`, `equerre`, `chant`, `gobe`, `celeste`, `anciens`, `credits`, `coop`, `multi`, `chargement`, `touches`, `vitrail`, et `singe` suivi d'un nombre (`singe1`, `singe42`…) pour un singe au clavier qui joue au hasard, voyage, sauvegarde et reprend.
 
-Autres outils de la compilation `robot` : `--fenetre` (essai automatique en vraie fenêtre), `--perf` (durées d'image et mémoire), `--capture fichier.png` (image reproductible), `--menu fichier.png --ecran titre|creer|reglages|commandes|credits|multijoueur|mondes` (capture d'un menu), `--chargement fichier.png` (aperçu d'un écran de chargement : `--genre demarrage|creation|ouverture`, `--nom`, `--avancement`, `--temps`), `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`. La CI de PR (`.github/workflows/ci.yml`) vérifie le formatage, Clippy et les tests sans GPU sous Linux et Windows ; la CI de publication (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
+Autres outils de la compilation `robot` : `--fenetre` (essai automatique en vraie fenêtre), `--perf` (durées d'image et mémoire), `--capture fichier.png` (image reproductible), `--menu fichier.png --ecran titre|creer|reglages|commandes|credits|multijoueur|heberger|rejoindre|mondes` (capture d'un menu), `--chargement fichier.png` (aperçu d'un écran de chargement : `--genre demarrage|creation|ouverture`, `--nom`, `--avancement`, `--temps`), `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`. La CI de PR (`.github/workflows/ci.yml`) vérifie le formatage, Clippy et les tests sans GPU sous Linux et Windows ; la CI de publication (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
 
-Pour en savoir plus : [docs/TESTS.md](docs/TESTS.md) décrit le harnais, les 25 scénarios, les options et les bonnes pratiques ; [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) donne les conventions de code et la liste des vérifications avant envoi.
+Pour en savoir plus : [docs/TESTS.md](docs/TESTS.md) décrit le harnais, les 26 scénarios, les options et les bonnes pratiques ; [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) donne les conventions de code et la liste des vérifications avant envoi.
 
 ### Comprendre le code
 
@@ -297,7 +299,7 @@ Pour repartir de zéro : fermez le jeu et supprimez ce dossier (ou videz le doss
 ## Documentation et limites connues
 
 - [Architecture](docs/ARCHITECTURE.md) — modules, monde voxel, rendu, sauvegarde, boucle de jeu et état du multijoueur.
-- [Tests et robot](docs/TESTS.md) — harnais `robot`, les 25 scénarios, outils en ligne de commande.
+- [Tests et robot](docs/TESTS.md) — harnais `robot`, les 26 scénarios, outils en ligne de commande.
 - [Contribuer](docs/CONTRIBUTING.md) — conventions de code, vérifications avant envoi, commits.
 - [TODO](docs/TODO.md) — feuille de route et défauts connus, par priorité.
 - [Glossaire](docs/GLOSSAIRE.md) — termes du jeu et du code.
@@ -313,7 +315,7 @@ Pour repartir de zéro : fermez le jeu et supprimez ce dossier (ou videz le doss
 - Les rayons suivent les axes et ne traversent pas l'eau ; un miroir montre le ciel, pas la scène.
 - Les habitants rebâtissent depuis la façade et ne dorment pas ; une lanterne céleste ne compose pas la pierre de veille.
 - Les boutons de la souris ne se réassignent pas. L'annulation (**U**) oublie les gestes à la fermeture du monde.
-- Le multijoueur n'est pas encore jouable : le menu contient l'entrée « Multijoueur » et un écran d'attente, et l'état de deux joueurs est séparé en interne (scénario `coop`), mais il n'y a ni serveur ni réseau.
+- Le multijoueur est limité au réseau local (2 à 4 joueurs) : pas de jeu en ligne, pas de détection automatique des hôtes, et les créatures, conteneurs, néfs, carillons et chantiers ne sont pas encore synchronisés. Les avatars et les blocs le sont (scénario `multi`).
 - Testé sur une seule machine : Windows 11, GeForce RTX 4060. Les essais automatisés tournent aussi sous Linux avec llvmpipe (Vulkan logiciel).
 
 Ce que chaque version a apporté : [VERSIONS.md](VERSIONS.md).
