@@ -1,45 +1,48 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! FANAL — survie et construction en voxels, où la lumière est une matière.
+// Sans la fonctionnalité `robot`, les outils de test ne sont pas compilés : les fonctions et les
+// champs qui ne servent qu'à eux semblent alors morts. On les garde sans bruit dans ce cas seulement.
+#![cfg_attr(not(feature = "robot"), allow(dead_code))]
 mod app;
+mod audio;
+mod barque;
 mod blocks;
+mod carnet;
 mod celeste;
+mod chant;
 mod env;
+mod equerre;
 mod font;
 mod game;
 mod gen;
+mod gobe;
+mod hameaux;
 mod input;
+mod inv;
 mod items;
-mod mesh;
-mod audio;
-mod phares;
-mod nef;
-mod meteo;
-mod carnet;
 mod leviathan;
+mod mesh;
+mod meteo;
 mod mobs;
-mod sculpt;
 mod models;
+mod nef;
 mod noise;
+mod optique;
+mod phares;
 mod player;
 mod render;
+mod retour;
 mod ruins;
 mod save;
-mod inv;
+mod sculpt;
 mod survie;
 #[cfg(feature = "robot")]
 mod tests;
 mod textures;
 #[cfg(feature = "robot")]
 mod tools;
-mod truelle;
-mod hameaux;
-mod barque;
-mod chant;
-mod equerre;
-mod gobe;
-mod retour;
-mod optique;
 mod touches;
+mod truelle;
 mod ui;
 mod world;
 
@@ -78,11 +81,23 @@ struct Main {
 
 impl Win {
     fn configure(&mut self) {
-        self.surf.configure(&self.r.dev, &wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT, format: self.r.format, width: self.size.0.max(1), height: self.size.1.max(1),
-            present_mode: if self.app.set.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync },
-            desired_maximum_frame_latency: 2, alpha_mode: wgpu::CompositeAlphaMode::Auto, view_formats: vec![],
-        });
+        self.surf.configure(
+            &self.r.dev,
+            &wgpu::SurfaceConfiguration {
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                format: self.r.format,
+                width: self.size.0.max(1),
+                height: self.size.1.max(1),
+                present_mode: if self.app.set.vsync {
+                    wgpu::PresentMode::AutoVsync
+                } else {
+                    wgpu::PresentMode::AutoNoVsync
+                },
+                desired_maximum_frame_latency: 2,
+                alpha_mode: wgpu::CompositeAlphaMode::Auto,
+                view_formats: vec![],
+            },
+        );
         self.dirty = false;
     }
 }
@@ -93,13 +108,26 @@ impl ApplicationHandler for Main {
             return;
         }
         let mk = || -> Result<Win, String> {
-            let attr = Window::default_attributes().with_title("FANAL").with_inner_size(winit::dpi::LogicalSize::new(1600.0, 900.0)).with_window_icon(icon());
+            let attr = Window::default_attributes()
+                .with_title("FANAL")
+                .with_inner_size(winit::dpi::LogicalSize::new(1600.0, 900.0))
+                .with_window_icon(icon());
             let win = Arc::new(el.create_window(attr).map_err(|e| e.to_string())?);
-            let surf = self.inst.create_surface(win.clone()).map_err(|e| e.to_string())?;
+            let surf = self
+                .inst
+                .create_surface(win.clone())
+                .map_err(|e| e.to_string())?;
             let mut r = Renderer::new(&self.inst, Some(&surf))?;
             let app = App::new(&mut r, true);
             let s = win.inner_size();
-            Ok(Win { win, surf, r, app, size: (s.width, s.height), dirty: true })
+            Ok(Win {
+                win,
+                surf,
+                r,
+                app,
+                size: (s.width, s.height),
+                dirty: true,
+            })
         };
         match mk() {
             Ok(w) => self.w = Some(w),
@@ -137,9 +165,15 @@ impl ApplicationHandler for Main {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(brut) = event.physical_key {
-                    if event.state.is_pressed() && !event.repeat { self.inp.brute = Some((brut, touches::libelle(&event.logical_key, brut))); }
+                    if event.state.is_pressed() && !event.repeat {
+                        self.inp.brute = Some((brut, touches::libelle(&event.logical_key, brut)));
+                    }
                     // hors du jeu, le clavier garde ses touches ordinaires
-                    let k = if w.app.screen == app::Screen::Play { touches::traduire(&w.app.set.touches, brut).unwrap_or(KeyCode::F24) } else { brut };
+                    let k = if w.app.screen == app::Screen::Play {
+                        touches::traduire(&w.app.set.touches, brut).unwrap_or(KeyCode::F24)
+                    } else {
+                        brut
+                    };
                     if event.state.is_pressed() {
                         if !event.repeat || k == KeyCode::Backspace {
                             self.inp.pressed.push(k);
@@ -153,7 +187,9 @@ impl ApplicationHandler for Main {
                         self.inp.held.remove(&k);
                         self.inp.held.remove(&brut);
                         // l'écran a pu changer pendant l'appui
-                        if let Some(t) = touches::traduire(&w.app.set.touches, brut) { self.inp.held.remove(&t); }
+                        if let Some(t) = touches::traduire(&w.app.set.touches, brut) {
+                            self.inp.held.remove(&t);
+                        }
                     }
                 }
                 if event.state.is_pressed() {
@@ -162,7 +198,9 @@ impl ApplicationHandler for Main {
                     }
                 }
             }
-            WindowEvent::CursorMoved { position, .. } => self.inp.mouse = (position.x as f32, position.y as f32),
+            WindowEvent::CursorMoved { position, .. } => {
+                self.inp.mouse = (position.x as f32, position.y as f32)
+            }
             WindowEvent::MouseInput { state, button, .. } => {
                 let d = state.is_pressed();
                 match button {
@@ -199,7 +237,8 @@ impl ApplicationHandler for Main {
                 }
                 if w.app.apply {
                     w.app.apply = false;
-                    w.win.set_fullscreen(w.app.set.full.then_some(Fullscreen::Borderless(None)));
+                    w.win
+                        .set_fullscreen(w.app.set.full.then_some(Fullscreen::Borderless(None)));
                     w.dirty = true;
                 }
                 if w.dirty {
@@ -211,7 +250,8 @@ impl ApplicationHandler for Main {
                     *t += dt;
                     let at = |x: f32| t0 < x && t0 + dt >= x;
                     if at(2.0) {
-                        let g = game::Game::create("Essai fenetre", "fanal", false, w.app.set.radius);
+                        let g =
+                            game::Game::create("Essai fenetre", "fanal", false, w.app.set.radius);
                         w.app.play(g);
                     }
                     if t0 > 5.0 {
@@ -219,7 +259,10 @@ impl ApplicationHandler for Main {
                         self.inp.look.0 = 2.0;
                     }
                     if at(6.0) || at(8.0) || at(10.0) {
-                        println!("{:.0} i/s en {}x{} · {}", w.app.fps, w.size.0, w.size.1, w.r.adapter_name);
+                        println!(
+                            "{:.0} i/s en {}x{} · {}",
+                            w.app.fps, w.size.0, w.size.1, w.r.adapter_name
+                        );
                     }
                     if at(11.0) {
                         w.app.shot = true;
@@ -244,17 +287,26 @@ impl ApplicationHandler for Main {
                 if w.app.shot {
                     w.app.shot = false;
                     let (a, b, d) = w.r.capture();
-                    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+                    let n = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_millis());
                     let p = save::root().join(format!("photos/fanal_{n}.png"));
                     let ok = save_png(&p, a, b, &d).is_ok();
                     if let Some(g) = &mut w.app.game {
-                        g.say(if ok { "Photo enregistrée dans mondes/photos" } else { "Impossible d'enregistrer la photo" });
+                        g.say(if ok {
+                            "Photo enregistrée dans mondes/photos"
+                        } else {
+                            "Impossible d'enregistrer la photo"
+                        });
                     }
                 }
                 if w.app.want_grab != self.grabbed && (self.focus || !w.app.want_grab) {
                     self.grabbed = w.app.want_grab;
                     if self.grabbed {
-                        let _ = w.win.set_cursor_grab(CursorGrabMode::Confined).or_else(|_| w.win.set_cursor_grab(CursorGrabMode::Locked));
+                        let _ = w
+                            .win
+                            .set_cursor_grab(CursorGrabMode::Confined)
+                            .or_else(|_| w.win.set_cursor_grab(CursorGrabMode::Locked));
                     } else {
                         let _ = w.win.set_cursor_grab(CursorGrabMode::None);
                     }
@@ -262,14 +314,18 @@ impl ApplicationHandler for Main {
                     let c = winit::dpi::PhysicalPosition::new(w.size.0 / 2, w.size.1 / 2);
                     let _ = w.win.set_cursor_position(c);
                 }
-                if w.app.quit { el.exit(); }
+                if w.app.quit {
+                    el.exit();
+                }
             }
             _ => {}
         }
     }
     /// Seul passage commun à toutes les sorties, Cmd+Q sous macOS compris.
     fn exiting(&mut self, _: &ActiveEventLoop) {
-        if let Some(w) = &mut self.w { w.app.finish(); }
+        if let Some(w) = &mut self.w {
+            w.app.finish();
+        }
     }
     fn about_to_wait(&mut self, _: &ActiveEventLoop) {
         if let Some(w) = &self.w {
@@ -284,8 +340,10 @@ impl ApplicationHandler for Main {
 fn icon_px(n: usize) -> Option<Vec<u8>> {
     let px = items::pixel(items::FANAL)?;
     let mut d = vec![0u8; n * n * 4];
-    for (i, o) in d.chunks_exact_mut(4).enumerate() {
-        if let Some(c) = px((i % n * 16 / n) as i32, (i / n * 16 / n) as i32) { o.copy_from_slice(&[c[0], c[1], c[2], 255]); }
+    for (i, o) in d.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        if let Some(c) = px((i % n * 16 / n) as i32, (i / n * 16 / n) as i32) {
+            o.copy_from_slice(&[c[0], c[1], c[2], 255]);
+        }
     }
     Some(d)
 }
@@ -306,16 +364,32 @@ fn main() {
     // icône des paquets d'installation
     #[cfg(feature = "robot")]
     if let [a, p] = &args[..] {
-        if a == "--icone" { std::process::exit(!icon_px(1024).is_some_and(|d| save_png(std::path::Path::new(p), 1024, 1024, &d).is_ok()) as i32); }
+        if a == "--icone" {
+            std::process::exit(
+                !icon_px(1024)
+                    .is_some_and(|d| save_png(std::path::Path::new(p), 1024, 1024, &d).is_ok())
+                    as i32,
+            );
+        }
     }
     #[cfg(feature = "robot")]
-    if args.first().map_or(false, |a| a.starts_with("--") && a != "--fenetre") {
+    if args
+        .first()
+        .is_some_and(|a| a.starts_with("--") && a != "--fenetre")
+    {
         std::process::exit(tools::run(&args));
     }
     let el = EventLoop::new().expect("boucle d'événements");
     el.set_control_flow(ControlFlow::Poll);
     let mut m = Main {
-        inst: Renderer::instance(), w: None, inp: Input::default(), last: Instant::now(), grabbed: false, focus: true, frames: (0, Instant::now()), err: None,
+        inst: Renderer::instance(),
+        w: None,
+        inp: Input::default(),
+        last: Instant::now(),
+        grabbed: false,
+        focus: true,
+        frames: (0, Instant::now()),
+        err: None,
         #[cfg(feature = "robot")]
         auto: args.first().filter(|a| *a == "--fenetre").map(|_| 0.0),
     };

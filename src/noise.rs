@@ -51,7 +51,13 @@ pub fn n2(seed: u32, x: f32, y: f32) -> f32 {
     let (xi, yi) = (xf as i32, yf as i32);
     let (dx, dy) = (x - xf, y - yf);
     let (u, v) = (fade(dx), fade(dy));
-    let g = |ox: i32, oy: i32| grad2(hash2(seed, xi + ox, yi + oy) >> 7, dx - ox as f32, dy - oy as f32);
+    let g = |ox: i32, oy: i32| {
+        grad2(
+            hash2(seed, xi + ox, yi + oy) >> 7,
+            dx - ox as f32,
+            dy - oy as f32,
+        )
+    };
     lerp(lerp(g(0, 0), g(1, 0), u), lerp(g(0, 1), g(1, 1), u), v) * 1.55
 }
 #[inline(always)]
@@ -78,10 +84,23 @@ pub fn n3(seed: u32, x: f32, y: f32, z: f32) -> f32 {
     let (dx, dy, dz) = (x - xf, y - yf, z - zf);
     let (u, v, w) = (fade(dx), fade(dy), fade(dz));
     let g = |a: i32, b: i32, c: i32| {
-        grad3(hash3(seed, xi + a, yi + b, zi + c) >> 5, dx - a as f32, dy - b as f32, dz - c as f32)
+        grad3(
+            hash3(seed, xi + a, yi + b, zi + c) >> 5,
+            dx - a as f32,
+            dy - b as f32,
+            dz - c as f32,
+        )
     };
-    let l0 = lerp(lerp(g(0, 0, 0), g(1, 0, 0), u), lerp(g(0, 1, 0), g(1, 1, 0), u), v);
-    let l1 = lerp(lerp(g(0, 0, 1), g(1, 0, 1), u), lerp(g(0, 1, 1), g(1, 1, 1), u), v);
+    let l0 = lerp(
+        lerp(g(0, 0, 0), g(1, 0, 0), u),
+        lerp(g(0, 1, 0), g(1, 1, 0), u),
+        v,
+    );
+    let l1 = lerp(
+        lerp(g(0, 0, 1), g(1, 0, 1), u),
+        lerp(g(0, 1, 1), g(1, 1, 1), u),
+        v,
+    );
     lerp(l0, l1, w) * 1.05
 }
 pub fn fbm2(seed: u32, mut x: f32, mut y: f32, oct: u32) -> f32 {

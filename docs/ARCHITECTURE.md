@@ -67,7 +67,7 @@ Le harnais de test (`--features robot`) appelle exactement `App::tick` et `Rende
 
 - **`Meta`** (`src/game.rs:22`) : tout ce qui est sauvegardé dans `monde.json` — nom, graine, mode créatif, heure, position, orientation, inventaire, mains, point de réapparition, vie, faim, objets au sol, coffres, fourneaux, phares et lieux découverts, néfs, bêtes, Léviathan, hameaux rallumés, lanternes célestes, chantiers, trocs, étapes du carnet, carte… Les champs récents portent `#[serde(default)]` pour relire les anciens mondes.
 - **`Game`** (`src/game.rs:107-215`) : l'état vivant d'une partie (monde, joueur, inventaire, entités, particules, effets, sons, ciel, interface ouverte…). Environ 90 champs, presque tous `pub`.
-- `Game::create` crée un monde neuf, `Game::open` ouvre un monde existant, `Game::save` remplit `Meta` puis écrit `monde.json` (fichier temporaire puis renommage), `Game::frame` construit la `Frame`.
+- `Game::create` crée un monde neuf, `Game::open` ouvre un monde existant, `Game::save` remplit `Meta` puis écrit `monde.json` (fichier `.tmp`, `sync_all`, puis remplacement par `save::remplacer`), `Game::frame` construit la `Frame`.
 - **Le comportement est réparti par domaine** : plusieurs modules ajoutent des méthodes à `Game` (`impl Game` dans `survie.rs`, `mobs.rs`, `nef.rs`, `leviathan.rs`, `optique.rs`, `chant.rs`, `equerre.rs`, `gobe.rs`, `barque.rs`, `phares.rs`, `hameaux.rs`, `truelle.rs`, `retour.rs`, `carnet.rs`, `inv.rs`, `celeste.rs`, `ruins.rs`…). C'est le point à surveiller avant d'ajouter une fonctionnalité : tout le monde peut toucher tout l'état (voir [TODO.md](TODO.md)).
 
 ## Le monde voxel (`src/world.rs`, `src/gen.rs`, `src/mesh.rs`)
@@ -113,13 +113,13 @@ Le harnais de test (`--features robot`) appelle exactement `App::tick` et `Rende
 ### Initialisation
 
 - `Renderer::instance()` choisit le moteur : `FANAL_API=dx12` ou `FANAL_API=logiciel` force DirectX 12 (avec l'adaptateur logiciel pour `logiciel`, ce que fait la CI Windows) ; sinon les moteurs principaux (Vulkan / DirectX 12 / Metal).
-- `Renderer::new` demande un adaptateur haute performance compatible avec la surface, puis un périphérique avec les limites : `max_storage_buffer_binding_size` ≤ 192 Mio, `max_buffer_size` 256 Mio, `max_texture_dimension_2d` 8192.
+- `Renderer::new` demande un adaptateur haute performance compatible avec la surface, puis un périphérique avec des limites jamais supérieures à celles de la carte : `max_storage_buffer_binding_size` ≤ 192 Mio, `max_buffer_size` ≤ 256 Mio, `max_texture_dimension_2d` ≤ 8192. Une carte dont le tampon maximal fait moins de 4 Mio est refusée avec un message clair.
 - Ressources créées au démarrage :
   - textures de blocs procédurales (`textures::build`) en deux tableaux de textures (albédo + émission), texture de teintes 256×256 ;
   - carte d'ombre 2048×2048 sur 3 cascades, texture des vitraux (1024×1024, 2 couches) ;
   - cibles de rendu : scène MSAA 4×, HDR, profondeurs, cible de volumes, chaîne de flou lumineux (bloom), image LDR, atlas d'interface ;
-  - **arènes** (`Arena`, `src/render.rs:127`) : allocateur « premier ajusté » avec fusion des trous, libérées à l'unité (`Range`). Trois arènes : `quads` (stockage, 16 o, jusqu'à `min(storage/16, 12 M)`), `detail` (sommets, 16 o, 15 M réservés), `models` (sommets `EV`, 2^19, qui **grandit** via `grow_models`) ; `MAX_SEC = 16384` emplacements de sections.
-- **Point de vigilance connu** : seuls les modèles savent grandir ; une allocation de `quads` ou `detail` qui échoue renvoie une plage vide sans message (voir [TODO.md](TODO.md)).
+  - **arènes** (`Arena`, `src/render.rs`) : allocateur « premier ajusté » avec fusion des trous, libérées à l'unité (`Range`). Trois arènes : `quads` (stockage, 16 o, réserve initiale 1 M d'entrées = 16 Mio, plafond `storage/16`), `detail` (sommets, 16 o, réserve initiale 2 M = 32 Mio, plafond `max_buffer_size/16`), `models` (sommets `EV`, réserve initiale 2^19, plafond `max_buffer_size/taille(EV)`) ; `MAX_SEC = 16384` emplacements de sections. Les trois **grandissent** : `quads` et `detail` par copie du tampon côté carte (`copy_buffer_to_buffer`), ce qui garde tous les décalages valides, puis `bg1` est recréé pour `quads` ; `models` est réallouée depuis les copies processeur (`grow_models`).
+- **Contrôles mémoire** : `Renderer::upload` vérifie chaque allocation ; si une arène est pleine, elle grandit et la section est réessayée (trois essais). En cas d'échec définitif (limite de la carte atteinte, plus d'emplacement de section), la section n'est **pas** insérée à moitié : l'incident est signalé (`prendre_incidents`, toast + `plantage.log`). La variable `FANAL_ARENE_ESSAI` réduit les réserves initiales à 64 entrées pour éprouver la croissance sur un petit adaptateur (llvmpipe).
 
 ### La `Frame`
 
@@ -178,12 +178,12 @@ Deux images au plus peuvent être en vol (`en_vol` ≤ 2) : au-delà, le fil pri
 
 ### Contenu
 
-- `monde.json` par monde : `Meta` en JSON lisible (`serde_json`), écrit dans `monde.tmp` puis renommé. Avant chaque remplacement, le dernier `monde.json` lisible est recopié dans `monde.json.bak` ; au lancement, un `monde.json` abîmé est restauré depuis cette copie (sinon le monde est ignoré et signalé dans `plantage.log`).
+- `monde.json` par monde : `Meta` en JSON lisible (`serde_json`), écrit dans `monde.json.tmp` (avec `sync_all`) puis remplacé par `save::remplacer`. Avant chaque remplacement, le dernier `monde.json` lisible est recopié de la même façon dans `monde.json.bak` ; au lancement, un `monde.json` abîmé est restauré depuis cette copie (sinon le monde est ignoré et signalé dans `plantage.log`).
 - `regions/r.X.Z.fnl` : régions de 16×16 colonnes (`X = x >> 4`, `Z = z >> 4`). Format binaire :
   - en-tête magique `FANALRG1` (8 octets) ;
   - puis, pour chaque colonne modifiée : `x` (i32), `z` (i32), `len` (i32), `data` (`len` octets) ;
-  - `data` est un flux zlib qui contient les 8 sections (pour chacune : étiquette u16 `0` = `Uni` suivie de la valeur u16, ou `1` = `Dense` suivie de 4 096 u16) puis 128 u16 de teintes. Tout est en petit-boutiste.
-- `Store` (`src/save.rs`) garde les régions chargées en mémoire (`Mutex<HashMap<…>>`) et ne réécrit que les régions modifiées (`flush`, fichier `.tmp` puis renommage). Un fichier de région illisible ou tronqué, ou une colonne qui ne se décompresse pas, est mis de côté (`r.X.Z.corrompu`) ou signalé via `Store::prendre_erreurs` ; `Game::update` et `Game::save` les affichent (toast) et les écrivent dans `plantage.log` au lieu de perdre les constructions en silence.
+  - `data` est un flux zlib qui contient les 8 sections (pour chacune : étiquette u16 `0` = `Uni` suivie de la valeur u16, ou `1` = `Dense` suivie d'un u16 nul puis de 32 768 u16) puis 128 u16 de teintes. Tout est en petit-boutiste.
+- `Store` (`src/save.rs`) garde les régions chargées en mémoire (`Mutex<HashMap<…>>`) et ne réécrit que les régions modifiées (`flush`, `.tmp` puis `save::remplacer`). `save::remplacer` réessaie le renommage (`std::fs::rename` remplace bien un fichier existant sous Windows, mais peut échouer si un antivirus le tient ouvert), puis se replie sur une copie qui écrase la destination. Le décodage des colonnes est strict : étiquettes 0 ou 1 seulement, remplissage nul pour `Dense`, taille exactement attendue, aucun octet en trop, colonne rattachée à sa région. Un fichier de région illisible est mis de côté (`r.X.Z.corrompu`) ; une colonne refusée est retirée de la région et le fichier est réécrit immédiatement sans elle. Les incidents passent par `Store::prendre_erreurs` et sont affichés (toast) et journalisés (`plantage.log`) par `Game::update` et `Game::save`.
 - `reglages.json` : réglages et touches (`Settings`).
 - `photos/` : PNG enregistrés par **F2** ou le mode photo (`fanal_<horodatage>.png`).
 - `plantage.log` : dernière panique, erreur de démarrage ou incident de sauvegarde.
@@ -192,6 +192,7 @@ Deux images au plus peuvent être en vol (`en_vol` ≤ 2) : au-delà, le fil pri
 
 - `src/main.rs` ne compile `mod tests;` et `mod tools;` qu'avec la fonctionnalité `robot` (`Cargo.toml`). Le jeu livré ne les contient pas ; la CI vérifie que le texte repère du robot est absent de l'exécutable publié.
 - `src/tools.rs` analyse la ligne de commande (`--test`, `--capture`, `--perf`, `--fenetre`, `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`, `--menu`…). Toute option inconnue rend le code 2.
+- Tests unitaires sans GPU : `#[cfg(test)]` dans `src/save.rs` (format strict, quarantaine `.corrompu`, colonne retirée et disque réécrit, remplacement atomique répété) et `src/game.rs` (`list_worlds_dans` : monde sain, monde restauré depuis `.bak`, monde illisible ignoré, journal). `cargo test --locked`.
 - `src/tests.rs` contient le robot (`Bot`) et 22 scénarios nommés plus le « singe » aléatoire. `FANAL_MONDES` est obligatoire : le robot refuse de tourner sans dossier jetable.
 - Détails, liste des scénarios et options : [TESTS.md](TESTS.md).
 
@@ -199,15 +200,16 @@ Deux images au plus peuvent être en vol (`en_vol` ≤ 2) : au-delà, le fil pri
 
 - `Cargo.lock` fixe les versions ; la CI compile avec `--locked`.
 - `.cargo/config.toml` : sous MSVC, bibliothèque C statique (`+crt-static`) pour que l'exécutable démarre sur un Windows neuf.
-- `.github/workflows/paquets.yml` : sur tag `v*` ou lancement manuel → build `--release --locked --features robot`, scénario `nef`, contrôle du repère du robot, build release sans `robot`, installateur Inno Setup (`outils/paquets/fanal.iss`), installation réelle et lancement 45 s, publication GitHub Releases. Rien n'est vérifié sur push ni sur pull request (voir [TODO.md](TODO.md)).
+- `.github/workflows/ci.yml` (pull requests, push sur `main`, lancement manuel) : sous Ubuntu, `cargo fmt --all --check`, `cargo clippy --locked -- -D warnings` avec et sans `robot`, puis `cargo test --locked` ; sous Windows, `cargo test --locked --release` (dont les sauvegardes répétées) et `cargo build --release --locked`.
+- `.github/workflows/paquets.yml` : sur tag `v*` ou lancement manuel → build `--release --locked --features robot`, scénario `nef`, contrôle du repère du robot, build release sans `robot`, installateur Inno Setup (`outils/paquets/fanal.iss`), installation réelle et lancement 45 s, publication GitHub Releases.
 - Licence : MIT (`LICENSE`), champs `license`, `authors`, `repository` dans `Cargo.toml`.
 
 ## Limites de conception
 
 - Un seul fil pour la logique et le rendu : `Game` et `App` ne sont pas conçus pour être partagés entre fils.
 - Le robot exige un adaptateur graphique (sauf `FANAL_API=logiciel`, DirectX 12 uniquement).
-- Les arènes GPU `quads` et `detail` ne grandissent pas ; l'échec d'allocation est silencieux.
-- `Game` est un objet central sans frontières de possession ; les tests ne sont pas des tests unitaires mais des scénarios de bout en bout.
+- Aucune reprise sur perte de périphérique graphique (`DeviceLost`, `OutOfMemory`) : le jeu s'arrête et écrit `plantage.log`.
+- `Game` est un objet central sans frontières de possession ; les tests unitaires ne couvrent que les sauvegardes, le reste passe par des scénarios de bout en bout.
 - Le texte du jeu est en français dans le code, sans internationalisation.
 
 Voir [TODO.md](TODO.md) pour la liste priorisée des chantiers et [CONTRIBUTING.md](CONTRIBUTING.md) pour les conventions.

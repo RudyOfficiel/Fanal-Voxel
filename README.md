@@ -112,7 +112,9 @@ Les outils de test n'existent que dans une compilation avec la fonctionnalité `
 
 ### Lancer les tests
 
-Les tests sont des scénarios joués par un robot, à travers les mêmes entrées que le joueur (clavier et souris simulés). Il faut une carte graphique, ou sous Windows `FANAL_API=logiciel` pour forcer DirectX 12 avec l'adaptateur logiciel, et un dossier de mondes jetable.
+Les tests sans carte graphique se lancent avec `cargo test --locked` (sauvegardes : format des régions, refus des colonnes abîmées, remplacement atomique répété, restauration de `monde.json.bak`).
+
+Les autres tests sont des scénarios joués par un robot, à travers les mêmes entrées que le joueur (clavier et souris simulés). Il faut une carte graphique, ou sous Windows `FANAL_API=logiciel` pour forcer DirectX 12 avec l'adaptateur logiciel, et un dossier de mondes jetable.
 
 ```sh
 cargo build --release --locked --features robot
@@ -131,7 +133,7 @@ Chaque scénario affiche ses vérifications (`[ok]` ou `[ÉCHEC]`), puis `N vér
 
 Scénarios disponibles pour `--test` : `base`, `survie`, `betes`, `phare`, `nef`, `temps`, `carnet`, `levi`, `partie`, `grotte`, `batir`, `rayon`, `hameau`, `mer`, `photo`, `equerre`, `chant`, `gobe`, `celeste`, `anciens`, `touches`, `vitrail`, et `singe` suivi d'un nombre (`singe1`, `singe42`…) pour un singe au clavier qui joue au hasard, voyage, sauvegarde et reprend.
 
-Autres outils de la compilation `robot` : `--fenetre` (essai automatique en vraie fenêtre), `--perf` (durées d'image et mémoire), `--capture fichier.png` (image reproductible), `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`. La CI (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
+Autres outils de la compilation `robot` : `--fenetre` (essai automatique en vraie fenêtre), `--perf` (durées d'image et mémoire), `--capture fichier.png` (image reproductible), `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`. La CI de PR (`.github/workflows/ci.yml`) vérifie le formatage, Clippy et les tests sans GPU sous Linux et Windows ; la CI de publication (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
 
 ### Où sont les sauvegardes
 

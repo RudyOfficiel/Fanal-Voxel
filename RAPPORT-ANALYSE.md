@@ -1,119 +1,99 @@
-# Rapport d'analyse — FANAL v1.0.3
+# Rapport d'analyse — FANAL (révision du 26 décembre 2026)
 
-Dépôt : `RudyOfficiel/Minecraft-Voxels` (branche `main`, commit `7232db5`, import de `nait-mp4/fanal`).
-Périmètre : tout le dépôt (code source, shaders, tests, CI, paquets, documentation, captures).
+- **Dépôt** : `RudyOfficiel/Fanal-Voxel`, branche `main` (l'ancien nom `Minecraft-Voxels` redirige vers ce dépôt).
+- **Version de référence** : v1.0.4 (publiée le 26 décembre 2026, commit `49120e5`), suivie dans `main` des corrections décrites à la section « Ce qui a été corrigé depuis le rapport initial ».
+- **Périmètre** : 41 fichiers `src/*.rs` (environ 34 400 lignes), `src/shaders/`, tests, CI, paquets, documentation, captures.
+
+> Cette révision remplace le rapport établi sur la v1.0.3. Les constats de l'ancienne version qui ne sont plus exacts (licence, métadonnées Cargo, consignes de développement, formatage, Clippy, sauvegardes, allocation GPU) sont corrigés ci-dessous. Seuls les points de la section « Ce qui reste à traiter » sont encore ouverts.
 
 ## Méthode
 
-- Lecture et revue statique de l'ensemble du dépôt (41 fichiers `.rs`, 8 shaders `.wgsl`, ~20 650 lignes dont 2 363 de tests).
-- Audit indépendant complémentaire avec Rust 1.101 (Linux) : `cargo check --locked` (avec et sans la fonctionnalité `robot`) passe, `cargo clippy` échoue (23 erreurs, 102 avertissements), `cargo fmt --check` montre 1 440 écarts.
-- Ce qui n'a pas pu être vérifié ici : lancer le jeu ou le harnais de test (il faut une carte graphique ; il n'y en a pas dans cet environnement). Les comportements décrits ci-dessous viennent de la lecture du code, pas d'une exécution.
+- Revue statique du code, des shaders, des documents et des workflows.
+- Outils (Rust 1.101) : `cargo fmt --all --check` (aucun écart), `cargo clippy --locked -- -D warnings` et `cargo clippy --locked --features robot -- -D warnings` (aucun diagnostic), `cargo test --locked` (7 tests sans GPU, 7 réussis), `cargo build --release --locked` avec et sans `robot`.
+- Scénarios du robot sous Linux avec llvmpipe (Vulkan logiciel, adaptateur processeur) : `base` (14/14), `nef` (13/13), `hameau` (13/13), `anciens` (2/2), plus `base` avec `FANAL_ARENE_ESSAI=1` (arènes réduites à 64 entrées pour forcer leur croissance) ; aucun incident de rendu.
+- CI : `.github/workflows/ci.yml` exécuté sur la pull request de cette révision (Ubuntu : formatage, Clippy, tests sans GPU ; Windows : `cargo test --release` dont les sauvegardes répétées, puis `cargo build --release`).
+- **Non vérifié** : carte graphique physique (uniquement llvmpipe logiciel) ; écoute des sons (niveaux mesurés seulement) ; remplacement d'un fichier réellement verrouillé par un antivirus sous Windows (les essais répétés sous Windows et le repli par copie sont couverts par les tests et la CI).
 
 ## En bref
 
-C'est un projet solo remarquable pour sa taille et son délai (22 versions en ~4 h selon `VERSIONS.md`) : un jeu voxel complet, original, sans aucun contenu externe, avec un moteur sérieux et un harnais de test intégré rare pour un projet de cette ampleur. Les faiblesses ne sont pas dans l'idée ni dans les fonctionnalités, mais dans ce qui rend un dépôt facile à reprendre et à faire durer : licence absente, code non formaté, avertissements ignorés, architecture centralisée dans un seul gros objet, tests non exécutés automatiquement, et quelques risques de fiabilité GPU et de perte silencieuse de sauvegarde.
+FANAL est un jeu voxel de survie et d'exploration en Rust, sans moteur externe : rendu wgpu, fenêtre winit, son cpal, image procédurale, sauvegardes en régions compressées. Le dépôt est désormais propre (formatage, Clippy, licence, documentation, CI de PR, tests sans GPU) et les points de fiabilité relevés sur les sauvegardes et la mémoire vidéo ont été traités. Les principaux risques restants sont la **reprise après perte du périphérique graphique**, la **taille de l'objet `Game`** et ses fichiers géants, et le fait que les **scénarios du robot ne tournent pas sur chaque pull request**.
 
 ## Ce qui est bien
 
-### 1. Le jeu et son idée
-- Concept original et lisible : **la lumière est une matière** (pierre de veille / pierre d'ombre, lentilles, miroirs, vitraux, équerre, carillons, nefs, marée d'encre, Léviathan). Le README explique clairement les règles et donne une première journée guidée.
-- Contenu très large et cohérent : 9 biomes, grottes à 4 milieux, météo, mer, barque, hameaux qui se rebâtissent, habitants et troc, gobe-lueur, lanternes célestes, mode photo, carnet et carte, 22 versions documentées.
-- Honnêteté sur les limites : section « Limites connues » dans le README (`README.md:89-96`), défauts connus à chaque version dans `VERSIONS.md`.
+### 1. Un jeu complet, original et documenté
+- 26 versions documentées dans `VERSIONS.md` (v0.1.0 → v1.0.4) ; un monde généré (biomes, grottes, ruines, cinq milieux), la survie (récolte, fabrication, fourneau, faim), les bêtes, les phares, la nef volante, le Léviathan, les rayons (lentilles, miroirs, carillons, vitraux), le carnet et la carte, l'eau, la météo, le mode photo, le menu et les réglages.
+- Textes, noms et commentaires en français, cohérents.
+- Documentation à jour : `README.md` (installation, jouer, développer, sauvegardes), `docs/ARCHITECTURE.md`, `docs/TESTS.md`, `docs/CONTRIBUTING.md`, `docs/GLOSSAIRE.md`, `docs/TODO.md`, ce rapport, `LICENSE` (MIT) et `VERSIONS.md`.
 
-### 2. Zéro dépendance à des ressources externes
-- Textures procédurales (`src/textures.rs`), police pixel maison (`src/font.rs`), sons synthétisés (`src/audio.rs`), modèles voxel sculptés par code (`src/sculpt.rs`, `src/models.rs`), icône générée à la volée (`src/main.rs:284`).
-- Aucun risque de licence tierce sur des images, sons ou polices. C'est un vrai atout.
+### 2. Zéro dépendance externe lourde
+- Pas de moteur ni de bibliothèque de jeu : `wgpu`, `winit`, `cpal`, `serde`/`serde_json`, `flate2`. Tout le reste (bruit, maillage, modèles voxel, sons, polices, images, physique) est écrit dans le dépôt, avec `Cargo.lock` versionné et `--locked` dans les builds.
 
 ### 3. Un moteur voxel solide
-- Sections de blocs en deux formes (`Uni` / `Dense`) avec partage par comptage de références (`src/world.rs:16-46`) : la mémoire reste petite quand de grandes zones sont uniformes.
-- Génération, éclairage et maillage déportés dans des tâches de fond avec file priorisée (`src/world.rs:106-172`, `462-494`), donc le rendu n'attend pas le terrain.
-- Rendu complet et maîtrisé : wgpu 24, ombres en cascade, HDR, MSAA, bloom, eau avec réflexion/réfraction, volumes, terrain lointain, ciel et météo (`src/render.rs`, 8 shaders WGSL).
-- Précaution anti-emballement mémoire : deux images d'avance au plus (`src/render.rs:1084-1087`), corrigé en v1.0.2.
+- Génération par régions de 32³, maillage par sections avec six familles de géométrie, éclairage propagé, occlusion, lumière colorée, ombres en cascade, eau, volumes, bloom et tonemap.
+- Arènes GPU (`quads`, `detail`, `models`) avec allocateur à trous fusionnés ; les trois **grandissent** désormais (voir plus bas), et les réserves initiales ne sont plus surdimensionnées.
+- Shaders lisibles et commentés en français dans `src/shaders/`.
 
 ### 4. Séparation rendu / logique
-- `Game::frame()` produit une description de l'image, `Renderer::draw` la consomme. La logique est testable sans fenêtre.
-- `src/input.rs` abstraction clavier/souris : le même code sert au jeu et au robot de test. Bonne idée.
+- `Frame` est le contrat entre `Game::frame` et `Renderer::draw` ; le jeu peut être simulé sans fenêtre (`--test`, `--capture`), et `App::tick` reste le seul point d'entrée des entrées.
 
 ### 5. Disciplines saines
-- **1 seul `unsafe` dans tout le code**, confiné à la mesure de mémoire Windows des tests (`src/tests.rs:1812`).
-- Aucun `TODO`/`FIXME` oublié.
-- Hook de panique qui écrit `plantage.log` à côté des mondes (`src/main.rs:297-302`).
-- Sauvegarde par fichier temporaire puis renommage (`src/game.rs:300-310`, `src/save.rs:100-102`), colonnes compressées en zlib, `#[serde(default)]` pour la compatibilité des anciens mondes.
-- `Cargo.lock` présent, builds CI en `--locked`.
+- Très peu d'`unsafe` ; hook de panique qui écrit `plantage.log` ; pas de `unwrap` dans les chemins d'entrée réseau/fichier critiques ; sauvegardes atomiques avec copie de secours ; décodage strict ; erreurs de sauvegarde visibles à l'écran et journalisées.
+- CI de publication qui construit l'installateur, vérifie l'absence du robot dans le jeu livré et lance une installation réelle.
 
-### 6. Un harnais de test intégré impressionnant
-- `src/tests.rs` (2 363 lignes) : 24 scénarios pilotés au clavier/souris simulés (base, survie, bêtes, phare, nef, temps, carnet, léviathan, partie, grotte, bâtir, rayon, hameau, mer, photo, équerre, chant, gobe-lueur, céleste, anciens, touches, vitrail, singe au hasard 45 s…).
-- Outils de mesure : performances avec centiles, mémoire, captures (`src/tools.rs`).
-- Protégé par une fonctionnalité de compilation `robot` : le jeu distribué ne contient pas les outils (`Cargo.toml`, `src/main.rs:17-26`, `src/main.rs:312-313`).
+### 6. Un harnais de test rare pour un projet solo
+- 22 scénarios nommés et un « singe » aléatoire, pilotés par un robot à travers les entrées du joueur (`src/tests.rs`, `src/tools.rs`), avec vérifications chiffrées et code de sortie.
+- 7 tests unitaires sans GPU depuis cette révision (format, corruption, quarantaine, remplacement atomique, restauration).
 
-### 7. CI et paquets soignés
-- `.github/workflows/paquets.yml` : sur tag `v*` ou lancement manuel → construit avec `robot`, exécute le scénario `nef`, vérifie par recherche de texte que le marqueur du robot n'est pas resté dans l'exécutable livré, compile en release, fabrique l'installateur Inno Setup, installe réellement le jeu et vérifie qu'il reste ouvert 45 s, puis publie la version GitHub.
-- `outils/paquets/fanal.iss` : installation par utilisateur sans droits administrateur, les mondes survivent aux mises à jour et à la désinstallation.
-- `.cargo/config.toml` : bibliothèque C statique, l'exécutable démarre sur un Windows neuf.
+### 7. CI de PR et CI de publication
+- `.github/workflows/ci.yml` (pull requests, push sur `main`, manuel) : formatage, Clippy (jeu livré et `robot`), tests sans GPU sous Ubuntu ; tests sous Windows (`cargo test --release`) et compilation du jeu livré.
+- `.github/workflows/paquets.yml` : sur tag `v*`, build `robot`, scénario `nef`, contrôle du repère du robot, installateur Inno Setup, essai d'installation, publication GitHub Releases.
 
-## Ce qui n'est pas bien (à traiter en priorité)
+## Ce qui a été corrigé depuis le rapport initial
 
-### P0 — à régler avant de s'appuyer sur le dépôt
+1. **Licence, métadonnées, documentation** — `LICENSE` (MIT) présente ; `Cargo.toml` complété (`license`, `authors`, `repository`). Le champ `repository` pointait vers `RudyOfficiel/Minecraft-Voxels` : corrigé en `RudyOfficiel/Fanal-Voxel`. Section « Développer » et dossier `docs/` ajoutés, rapport remis à jour.
+2. **Formatage et Clippy** — `cargo fmt --all` appliqué à tout le dépôt (le code dense est désormais aéré par rustfmt). Diagnostics Clippy traités : constantes `PI`/`TAU`/`FRAC_PI_2`/`FRAC_PI_3`/`FRAC_1_SQRT_2` à la place de valeurs approchées, `map_or(false, …)` → `is_some_and`, `contains` sur les plages, boucles et tranches simplifiées, code mort supprimé (`bulle_t`, `Hit.b`, `clear_world`, `mix`, `NAMES`, `BOIS`). Lints conservés et justifiés : `too_many_arguments` (`Cargo.toml`), `dead_code` des identifiants de blocs et de l'atlas (numéros stables des sauvegardes), variantes d'ingrédients, et `cfg_attr(not(feature = "robot"), allow(dead_code))` dans `src/main.rs`. Les deux configurations compilent sans avertissement avec `-D warnings`.
+3. **Sauvegardes durcies** — `save::remplacer` remplace un fichier existant par renommage avec cinq essais espacés, puis repli par copie qui écrase la destination (Windows peut refuser `rename` si un antivirus tient le fichier ouvert) ; `save::ecrire_atomique` écrit `<fichier>.tmp`, force l'écriture disque (`sync_all`) puis remplace. `Store::read` refuse une colonne hors de sa région ou de longueur invalide ; `Store::decode` n'accepte que les étiquettes `0` (`Uni`) et `1` (`Dense` avec remplissage nul), exige la taille exacte et refuse tout octet en trop. Une colonne illisible est retirée de la carte en mémoire, la région est marquée sale et **réécrite tout de suite** sans elle (message « illisible … régénérée et retirée du disque »). Un fichier de région abîmé est mis de côté (`.corrompu`). Les tests de corruption couvrent ces cas.
+4. **Rendu GPU, mémoire limitée** — réserves initiales réduites de 192 Mio à 16 Mio (`quads`, 1 M d'entrées) et de 240 Mio à 32 Mio (`detail`, 2 M d'entrées) ; les arènes `quads` et `detail` grandissent par copie du tampon côté carte (`copy_buffer_to_buffer`, décalages conservés, `bg1` reconstruit pour `quads`) ; les limites demandées sont bornées à celles de la carte (`max_buffer_size` ≤ 256 Mio, stockage ≤ 192 Mio, texture ≤ 8192) et une carte sous 4 Mio de tampon est refusée avec un message clair. `Renderer::upload` fait jusqu'à trois essais, libère les allocations partielles, et en cas d'échec définitif n'insère jamais une section à moitié : l'incident est signalé par un toast et journalisé. Variable `FANAL_ARENE_ESSAI=1` pour éprouver la croissance.
+5. **Défaut `hameau` / `anciens`** — le joueur est reposé au sol avant la sauvegarde de fin ; `anciens` relit le monde sans écart de position.
 
-1. **Aucune licence.** Pas de fichier `LICENSE`, pas de champ `license`, `authors` ni `repository` dans `Cargo.toml`. Par défaut, tous droits réservés : personne ne peut légalement contribuer ni redistribuer. À trancher explicitement (MIT, Apache-2.0, GPL…).
+## Ce qui reste à traiter
 
-2. **Perte silencieuse de géométrie sur la carte graphique.** `Arena::alloc` renvoie une plage vide sans erreur quand la réserve est pleine (`src/render.rs:143`) et `upload` abandonne sans message si la liste d'emplacements est vide (`src/render.rs:647`). Seuls les **modèles** savent s'agrandir (`grow_models`, `src/render.rs:599-610`). Les sections de blocs (quads, détails, eau…) peuvent donc disparaître sans un mot : c'est exactement la classe de bug corrigée en v1.0.1 pour les modèles. Prévoir la même croissance ou, au minimum, un message clair et visible.
+### P0 — fiabilité
 
-3. **Mémoire vidéo fixe et très élevée.** L'arène des détails réserve 15 728 640 × 16 octets, soit **240 Mo d'un coup** (`src/render.rs:403`), l'arène des quads jusqu'à **192 Mo** (`src/render.rs:402`), plus les modèles, instances, particules et l'interface. L'application exige `max_buffer_size: 256 Mo` (`src/render.rs:330`). Sur une carte intégrée ou une carte à 2–4 Go, la création peut échouer au démarrage sans repli. Réduire les tailles initiales et les faire croître à la demande.
-
-4. **Aucune gestion de la perte du périphérique graphique.** Pas de reprise sur `DeviceLost` / `OutOfMemory`. Toute erreur de surface autre qu'un délai dépasse force `dirty = true` (`src/main.rs:240-241`), ce qui reconfigure indéfiniment sans message. Une erreur de validation wgpu fait planter le jeu (le journal `plantage.log` limite les dégâts).
+1. **Perte de périphérique ou mémoire GPU** — aucun traitement de `DeviceLost` / `OutOfMemory` : les erreurs de surface renvoient vers `dirty = true` (`src/main.rs`), ce qui peut reconfigurer en boucle, et une erreur de validation wgpu panique. Il faut au minimum un message clair et une sortie propre, puis une tentative de recréation du `Renderer` et de la surface.
+2. **Essai sur une vraie carte modeste** — les arènes ont été éprouvées sous llvmpipe (processeur) et en croissance forcée, pas encore sur une carte intégrée physique ou une carte à 2–4 Go. Un essai `base` + `nef` avec `FANAL_ARENE_ESSAI=1` sur une telle machine reste à faire.
 
 ### P1 — qualité et fiabilité
 
-5. **Objet-dieu `Game`.** Environ 90 champs, presque tous `pub`, dans `src/game.rs:107-215`, et `impl Game` éclaté sur 17 fichiers (`mobs.rs` 1 293 l., `game.rs` 1 069 l., `survie.rs` 723 l., `nef.rs` 544 l., `leviathan.rs` 502 l.…). Tout module peut modifier tout l'état ; chaque évolution touche plusieurs fichiers. À découper progressivement par domaine (inventaire, combat, néf, chantier, ciel…).
+3. **Objet-dieu `Game`** — environ 90 champs `pub` dans `src/game.rs`, comportement réparti sur 17 fichiers (`mobs.rs`, `game.rs`, `survie.rs`, `nef.rs`, `leviathan.rs`, `rayon.rs`, `ruines.rs`, `meteo.rs`…). Toute règle peut lire et écrire n'importe quel état. À découper par sous-objets possédés, en commençant par le plus indépendant.
+4. **Fichiers et fonctions géants** — `src/app.rs` (~1 760 lignes : menus, HUD, mode photo, réglages, mondes, icônes), `src/render.rs` (~2 400 lignes : création GPU, passes, captures), `src/game.rs` (~1 900 lignes), `src/tests.rs` (~4 000 lignes), `textures::paint`, `tools::run`. La compilation reste rapide, mais la lecture et la revue en souffrent.
+5. **Scénarios du robot absents de la CI de PR** — seuls les tests unitaires sans GPU tournent sur chaque pull request ; les 22 scénarios et le singe ne tournent qu'à la publication d'un tag, et seul `nef`. Un test de fumée (`base` ou `nef` sous `FANAL_API=logiciel`) sur `windows-latest` éviterait les régressions visuelles.
+6. **Tests unitaires à étendre** — 7 tests couvrent les sauvegardes ; recettes, inventaire, génération, `seed_from`, touches et transformations ne sont vérifiés que par des scénarios avec rendu.
+7. **État global non borné** — `ruins::CACHE` n'est jamais purgée (croît avec le nombre de graines vues) ; `touches::NOMS` est un statique mutable.
+8. **Verrous empoisonnables** — `.lock().unwrap()` répété (`src/world.rs`, `src/ruins.rs`, `src/save.rs`) : une panique dans une tâche de fond fait ensuite paniquer le jeu.
+9. **`view_calls` non plafonné** — l'écriture des instances (`view_ents`) est plafonnée à 8 192 dans `src/render.rs`, la liste `view_calls` ne l'est pas.
+10. **`FANAL_API=logiciel` limité à Windows** — le repli logiciel force DirectX 12 ; sous Linux, llvmpipe (Vulkan) sert d'adaptateur de test, mais le jeu n'offre pas de repli équivalent.
 
-6. **Fichiers et fonctions monolithiques.** `src/app.rs` mêle menus, HUD, mode photo, réglages, liste des mondes et génération d'icônes ; `src/render.rs` fait ~1 160 lignes (création GPU + rendu + captures) ; `textures::paint` (`src/textures.rs:248`) fait 698 lignes ; `tools::run` fait 482 lignes. Difficile à lire et à faire évoluer.
+### P2 — finitions
 
-7. **Style jamais formaté, avertissements ignorés.**
-   - `cargo fmt --check` : 1 440 écarts, 370 lignes de plus de 160 caractères (jusqu'à 505 dans `src/items.rs:326`).
-   - `cargo clippy` : 23 erreurs, dont des constantes π/τ approximées (`3.14`, `6.283`) dans `audio.rs`, `mesh.rs`, `meteo.rs`, `optique.rs`… et 102 avertissements.
-   - 16 à 23 avertissements rustc de code mort dans le build livré (constantes de blocs, `clear_world`, `mix`…).
-   Sans formatage ni clippy propre, chaque modification est plus risquée.
-
-8. **Tests non exécutés automatiquement.** Aucun test `#[test]` ; tout passe par le binaire et une carte graphique. La CI n'exécute qu'**1 scénario sur 24** (`nef`) et seulement sur tag ou lancement manuel : aucune vérification sur push ni pull request. Le mode `FANAL_API=logiciel` force DirectX 12 (`src/render.rs:312-317`), donc Windows uniquement. Objectif utile : CI sur push/PR avec compilation (avec et sans `robot`) + au moins quelques scénarios, et tests purs sans GPU pour la logique (recettes, inventaire, sauvegarde, génération).
-
-9. **Erreurs de sauvegarde avalées.** `create_dir_all` ignoré (`src/game.rs:246`), écriture de `monde.json` sans retour ni message au joueur (`src/game.rs:300-310`), `Store::flush` silencieux en cas d'échec disque (`src/save.rs:100-102`). Une sauvegarde perdue serait invisible.
-
-10. **État global non borné.** `ruins::CACHE` (`src/ruins.rs:14`) n'est jamais purgée et grossit avec l'exploration et les graines ; `touches::NOMS` est un statique mutable (`src/touches.rs:19`). Les `.lock().unwrap()` se répètent (`world.rs:132/166`, `ruins.rs:17/21`, `save.rs:45/80`) : une panique dans un thread empoisonne le verrou et fait planter le reste.
-
-11. **Limite d'instances non contrôlée.** Dans `src/render.rs` (~810-820), l'écriture du tampon d'instances est plafonnée à 8 192 mais la liste `view_calls` ne l'est pas : au-delà, indices incohérents. Peu probable aujourd'hui, latent.
-
-### P2 — finitions, documentation, accessibilité
-
-12. **Pas de mode d'emploi développeur.** Le README explique l'installation pour les joueurs, mais pas comment compiler (`cargo build --release`), lancer les tests (`--test nef` avec `FANAL_MONDES` vers un dossier jetable, fonctionnalité `robot`), ni les prérequis (Windows, carte Vulkan/DX12, sous Linux `libasound2-dev`). Pas de crédits ni de guide de contribution.
-
-13. **Résidus macOS contradictoires.** Le projet est Windows uniquement (README, CI, dernier commit « Windows uniquement »), mais il reste du code macOS : `src/save.rs:109-116` (Application Support), commentaires Metal/macOS (`src/render.rs:316-324`, `src/main.rs:270`). À nettoyer ou à assumer.
-
-14. **Dépôt lourd pour rien.** `captures/` pèse **165 Mo** sur 166 Mo de projet (une quarantaine de PNG). Convertir en WebP/JPEG ou garder quelques captures clés allégerait fortement les clones.
-
-15. **Démarrage.** La banque de sons est entièrement synthétisée même quand le son est coupé (`src/audio.rs:613`), et `panorama()` recrée un `World` complet et son pool de threads au démarrage puis à chaque retour au menu (`src/app.rs:131-143`). Le temps de lancement peut s'en ressentir.
-
-16. **Accessibilité et confort.** Texte du jeu en français codé en dur (aucune traduction possible sans toucher au code), police pixel unique de 7 px, trois tailles d'interface, souris non réassignable (déjà listé comme limite), pas de mode daltonien, pas de manette. La boucle redessine en continu (`ControlFlow::Poll` + `request_redraw`, `src/main.rs:317`, `src/main.rs:276-282`) : consommation CPU/GPU élevée si la synchro verticale est désactivée.
-
-17. **Outils mêlés.** `src/tools.rs` (~600 lignes) mêle mise en scène des captures, lanceur de tests et mesures. À séparer par rôle, même derrière la fonctionnalité `robot`.
-
-### Détails mineurs
-- Le README pointe vers `../../releases/latest/...` : valable sur GitHub, pas hors ligne.
-- `src/tests.rs` contient déjà quelques `.unwrap()`/`.expect()` (normal dans un harnais) ; hors tests et outils, les `unwrap` restants sont surtout des verrous et des hypothèses d'initialisation, à documenter ou sécuriser au fil de l'eau.
-- `VERSIONS.md` indique « Date : 24/25 décembre 2026 (hors défi) » : cohérent avec l'historique importé, rien à corriger.
+11. **Restes macOS** — `src/save.rs` (Application Support), commentaires Metal/macOS dans `src/render.rs` et `src/main.rs`, alors que le projet est Windows uniquement.
+12. **Captures lourdes** — `captures/` pèse environ 165 Mo.
+13. **Démarrage** — la banque de sons est entièrement synthétisée même son coupé ; `panorama()` recrée un `World` et son pool de tâches au démarrage et à chaque retour au menu.
+14. **`tools.rs` mêle les rôles** — mise en scène des captures (~600 lignes), lanceur de tests, mesures.
+15. **Accessibilité** — texte français codé en dur, police pixel unique de 7 px, trois tailles d'interface, souris non réassignable, pas de manette, pas de sous-titres de sons.
+16. **Boucle de rendu** — `ControlFlow::Poll` et redessin permanent : consommation élevée si la synchronisation verticale est désactivée.
+17. **Outils de projet** — pas de `rust-toolchain.toml` ni d'`.editorconfig`.
+18. **Lien de téléchargement hors ligne** — le README pointe vers `../../releases/latest/…`, valable seulement sur GitHub.
 
 ## Recommandations, dans l'ordre
 
-1. Choisir et ajouter une **licence** (`LICENSE` + champs `license`, `authors`, `repository` dans `Cargo.toml`).
-2. Ajouter au README une section **« Développer »** : compiler, lancer, tester, prérequis, où sont les sauvegardes.
-3. Rendre le dépôt **propre** : `cargo fmt` (avec un `rustfmt.toml` si le style dense est voulu), corriger les erreurs clippy (remplacer `3.14` par `PI`/`TAU`), supprimer le code mort, activer `-D warnings` en CI.
-4. Ajouter une **CI sur push/PR** : `cargo check`/`clippy`/`fmt --check`, build avec et sans `robot`, et si possible les scénarios sur un bureau Windows.
-5. Fiabiliser le **GPU** : faire croître les arènes quads/détails comme les modèles, réduire les réservations initiales, journaliser un échec d'allocation, prévoir un message/une reprise sur perte de périphérique.
-6. Rendre les **échecs de sauvegarde visibles** (message au joueur, journal).
-7. Découper progressivement `Game`, `app.rs`, `render.rs` et les fonctions géantes, et séparer `tools.rs` par rôle.
-8. Borner ou vider `ruins::CACHE` ; éviter les verrous non empoisonnables (`parking_lot` ou gestion de l'empoisonnement).
-9. Alléger `captures/` (WebP/JPEG) et nettoyer les restes macOS si le Windows uniquement est définitif.
+1. **Gérer `DeviceLost` / `OutOfMemory`** : sortie propre avec message, puis recréation du `Renderer` et de la surface. C'est le seul risque de plantage matériel encore silencieux.
+2. **Lancer un scénario du robot sur chaque pull request** (Windows, `FANAL_API=logiciel` ou llvmpipe sous Linux, `--test base` puis `--test nef`).
+3. **Essayer le jeu sur une vraie carte modeste** avec `FANAL_ARENE_ESSAI=1`, pour confirmer la croissance des arènes sur un pilote réel.
+4. **Découper progressivement** `Game`, `app.rs`, `render.rs`, `tools.rs`, avec les tests unitaires comme filet pour les morceaux isolables.
+5. **Borner les caches, remplacer les `.lock().unwrap()`**, plafonner `view_calls`.
+6. **Finitions** : alléger `captures/`, retirer les restes macOS, compléter les tests unitaires, documenter le repli logiciel.
 
 ## Conclusion
 
-Le jeu est bon et le moteur est sérieux. Le dépôt, lui, est celui d'un sprint de 4 heures : très productif, mais pas encore rangé pour durer. Les trois chantiers les plus utiles sont la licence, une CI qui vérifie chaque modification, et la fiabilité GPU/sauvegarde. Le reste est du nettoyage progressif.
+Par rapport au rapport initial, le dépôt a rattrapé ses manques de présentation et de fiabilité de base : licence et métadonnées justes, documentation, formatage et Clippy propres, CI de PR avec tests Windows, sauvegardes strictes et atomiques, arènes GPU qui grandissent et signalent leurs échecs. Les risques restants sont connus et listés dans [docs/TODO.md](docs/TODO.md) ; aucun ne remet en cause le fonctionnement actuel du jeu sur une machine disposant d'un adaptateur graphique conforme.

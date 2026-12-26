@@ -87,9 +87,47 @@ pub struct Beast {
 impl Default for Meta {
     fn default() -> Self {
         Meta {
-            name: "Monde".into(), seed: 1, creative: false, time: env::DAY * 0.285, pos: [0.0, 120.0, 0.0], yaw: 0.0, pitch: 0.0, inv: vec![], sel: 0,
-            spawn: [0.0; 3], fresh: true, version: env!("CARGO_PKG_VERSION").into(), played: 0.0, hp: 20.0, food: 20.0, equipped: Default::default(), drops: vec![],
-            chests: vec![], furnaces: vec![], dusk_day: 0, deaths: 0, lit: true, mobs: vec![], phares: vec![], seen: vec![], tips: 0, nefs: vec![], goals: 0, flags: 0, lieux: vec![], vu: Default::default(), levi: [0.0; 5], aubes: vec![], optiques: vec![], equerres: vec![], barques: vec![], habites: vec![], chantiers: vec![], celestes: vec![], troc: vec![], braises: vec![],
+            name: "Monde".into(),
+            seed: 1,
+            creative: false,
+            time: env::DAY * 0.285,
+            pos: [0.0, 120.0, 0.0],
+            yaw: 0.0,
+            pitch: 0.0,
+            inv: vec![],
+            sel: 0,
+            spawn: [0.0; 3],
+            fresh: true,
+            version: env!("CARGO_PKG_VERSION").into(),
+            played: 0.0,
+            hp: 20.0,
+            food: 20.0,
+            equipped: Default::default(),
+            drops: vec![],
+            chests: vec![],
+            furnaces: vec![],
+            dusk_day: 0,
+            deaths: 0,
+            lit: true,
+            mobs: vec![],
+            phares: vec![],
+            seen: vec![],
+            tips: 0,
+            nefs: vec![],
+            goals: 0,
+            flags: 0,
+            lieux: vec![],
+            vu: Default::default(),
+            levi: [0.0; 5],
+            aubes: vec![],
+            optiques: vec![],
+            equerres: vec![],
+            barques: vec![],
+            habites: vec![],
+            chantiers: vec![],
+            celestes: vec![],
+            troc: vec![],
+            braises: vec![],
         }
     }
 }
@@ -129,7 +167,6 @@ pub struct Game {
     pub oeil: Option<(DVec3, f32, f32)>,
     pub barques: Vec<crate::barque::Barque>,
     pub bord: Option<usize>,
-    pub bulle_t: f32,
     pub ham_t: f32,
     /// plan du chantier en cours
     pub plan: ([i32; 3], Vec<(IVec3, State, State)>),
@@ -214,24 +251,50 @@ pub struct Game {
 }
 
 pub fn slug(n: &str) -> String {
-    let s: String = n.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
-    if s.is_empty() { "monde".into() } else { s }
+    let s: String = n
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if s.is_empty() {
+        "monde".into()
+    } else {
+        s
+    }
 }
-/// Trace une erreur de sauvegarde ou de chargement : console et journal à côté des mondes.
-fn journaliser(msg: &str) {
+/// Trace une erreur de sauvegarde ou de chargement : console et journal dans `dossier`.
+fn journaliser_dans(dossier: &std::path::Path, msg: &str) {
     eprintln!("{msg}");
-    let _ = std::fs::create_dir_all(root());
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(root().join("plantage.log")) {
+    let _ = std::fs::create_dir_all(dossier);
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dossier.join("plantage.log"))
+    {
         use std::io::Write;
         let _ = writeln!(f, "{msg}");
     }
+}
+/// Trace une erreur de sauvegarde ou de chargement : console et journal à côté des mondes.
+fn journaliser(msg: &str) {
+    journaliser_dans(&root(), msg);
 }
 fn lire_meta(p: &std::path::Path) -> Option<Meta> {
     serde_json::from_slice(&std::fs::read(p).ok()?).ok()
 }
 pub fn list_worlds() -> Vec<(PathBuf, Meta)> {
+    list_worlds_dans(&root())
+}
+/// Liste les mondes d'un dossier. Un `monde.json` abîmé est restauré depuis `monde.json.bak` ;
+/// sans copie de secours, le monde est ignoré et signalé dans le journal du dossier.
+fn list_worlds_dans(dossier: &std::path::Path) -> Vec<(PathBuf, Meta)> {
     let mut v: Vec<(PathBuf, Meta, std::time::SystemTime)> = vec![];
-    for e in std::fs::read_dir(root()).into_iter().flatten().flatten() {
+    for e in std::fs::read_dir(dossier).into_iter().flatten().flatten() {
         let p = e.path();
         if !p.is_dir() {
             continue;
@@ -242,15 +305,29 @@ pub fn list_worlds() -> Vec<(PathBuf, Meta)> {
         } else if let Some(m) = lire_meta(&bak) {
             // monde.json illisible : on se rabat sur la copie de secours et on la remet en place
             let t = bak.metadata().and_then(|m| m.modified()).ok();
-            if std::fs::copy(&bak, &f).is_ok() {
-                journaliser(&format!("monde « {} » récupéré depuis monde.json.bak", m.name));
-            } else {
-                journaliser(&format!("monde « {} » : monde.json illisible, copie de secours utilisée sans restauration", m.name));
+            let restaure = std::fs::read(&bak)
+                .map_err(|e| e.to_string())
+                .and_then(|d| crate::save::ecrire_atomique(&f, &d).map_err(|e| e.to_string()));
+            match restaure {
+                Ok(()) => journaliser_dans(
+                    dossier,
+                    &format!("monde « {} » récupéré depuis monde.json.bak", m.name),
+                ),
+                Err(e) => journaliser_dans(
+                    dossier,
+                    &format!(
+                        "monde « {} » : monde.json illisible, copie de secours utilisée sans restauration ({e})",
+                        m.name
+                    ),
+                ),
             }
             (m, t)
         } else {
             if f.exists() || bak.exists() {
-                journaliser(&format!("monde illisible ignoré : {}", p.display()));
+                journaliser_dans(
+                    dossier,
+                    &format!("monde illisible ignoré : {}", p.display()),
+                );
             }
             continue;
         };
@@ -258,15 +335,22 @@ pub fn list_worlds() -> Vec<(PathBuf, Meta)> {
             v.push((p, m, t));
         }
     }
-    v.sort_by(|a, b| b.2.cmp(&a.2));
+    v.sort_by_key(|w| std::cmp::Reverse(w.2));
     v.into_iter().map(|(p, m, _)| (p, m)).collect()
 }
 
 impl Game {
     pub fn create(name: &str, seed: &str, creative: bool, radius: i32) -> Game {
         let seed = match seed.trim() {
-            "" => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u32) & 0x7FFF_FFFF,
-            s => s.parse::<u32>().map_or_else(|_| seed_from(s), |v| v & 0x7FFF_FFFF),
+            "" => {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(7, |d| d.as_nanos() as u32)
+                    & 0x7FFF_FFFF
+            }
+            s => s
+                .parse::<u32>()
+                .map_or_else(|_| seed_from(s), |v| v & 0x7FFF_FFFF),
         };
         let mut dir = root().join(slug(name));
         let mut n = 2;
@@ -275,9 +359,17 @@ impl Game {
             n += 1;
         }
         if let Err(e) = std::fs::create_dir_all(&dir) {
-            journaliser(&format!("création du dossier de monde impossible ({}) : {e}", dir.display()));
+            journaliser(&format!(
+                "création du dossier de monde impossible ({}) : {e}",
+                dir.display()
+            ));
         }
-        let meta = Meta { name: name.into(), seed, creative, ..Default::default() };
+        let meta = Meta {
+            name: name.into(),
+            seed,
+            creative,
+            ..Default::default()
+        };
         let mut g = Game::open(Some(dir), meta, radius);
         g.save();
         g
@@ -293,7 +385,20 @@ impl Game {
         }
         meta.inv.resize(36, Stack::default());
         if meta.creative && meta.inv.iter().all(|s| s.empty()) {
-            for (i, b) in [PL_AUBIER, BRIQUE_ROCHE, CHAUME, TUILE_CUIVRE, VERRE, LANTERNE, TORCHE, HERBE, FEUILLES_CUIVRE].into_iter().enumerate() {
+            for (i, b) in [
+                PL_AUBIER,
+                BRIQUE_ROCHE,
+                CHAUME,
+                TUILE_CUIVRE,
+                VERRE,
+                LANTERNE,
+                TORCHE,
+                HERBE,
+                FEUILLES_CUIVRE,
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 meta.inv[i] = Stack::new(b as u16, 64);
             }
         }
@@ -302,14 +407,115 @@ impl Game {
         pl.pitch = meta.pitch;
         pl.can_fly = meta.creative;
         Game {
-            time: meta.time, inv: meta.inv.clone(), sel: meta.sel.min(8), rng: Rng::new(meta.seed as u64 ^ 0x5EED), dir, world, pl, clock: 0.0, shape: 0, acc: 0.0, alpha: 0.0,
-            parts: vec![], breaking: None, truelle: Default::default(), optique: Default::default(), chant: Default::default(), note: 7, gestes: vec![], barques: meta.barques.iter().map(|b| crate::barque::Barque::new(DVec3::from(b.0), b.1)).collect(), oeil: None, bord: None, bulle_t: 0.0, ham_t: 0.0, plan: Default::default(), ham_n: ([0; 3], 9), mot: 0, cool: 0.0, swing: 0.0, equip: 0.0, last_item: 0, aim: None, lamps: Default::default(), near_lamps: vec![], lamp_t: 0.0,
-            expo: 1.0, open_s: 1.0, burn_t: 0.0, autosave: 0.0, toast: vec![], fov_kick: 0.0, balance: true, ready: false, freeze_time: false, shape_t: 0.0,
-            sfx: vec![], flow: Default::default(), drops: meta.drops.clone(), picked: vec![], chests: meta.chests.iter().cloned().collect(), furnaces: meta.furnaces.iter().cloned().collect(),
-            hp: if meta.hp <= 0.0 { 20.0 } else { meta.hp }, food: meta.food, food_use: 0.0, regen: 0.0, air: 12.0, ink_t: 0.0, inv_t: 0.0, flash: 0.0, kick: 0.0, equipped: meta.equipped, lit: meta.lit,
-            open: None, sleeping: None, eating: 0.0, decay: vec![], death: "", deaths: meta.deaths, dusk_day: meta.dusk_day, tick_t: 0.0, dig_t: 0.0, flow_t: 0.0,
-            mobs: meta.mobs.iter().map(|s| { let mut m = crate::mobs::Mob::new(s.k, DVec3::from(s.p), s.seed); m.var = s.var; m.hp = s.hp; m.tame = s.tame; m }).collect(),
-            shots: vec![], mob_acc: 0.0, spawn_t: 0.0, no_spawn: false, seeded: !meta.mobs.is_empty(), hit_t: 9.0, quake: 0.0, near_ph: vec![], ph_t: 0.0, hop: 0.0, nefs: meta.nefs.iter().map(crate::nef::Nef::load).collect(), helm: None, outside: false, fait: None, levi: None, levi_day: 0, levi_wait: 0.0, omen: 0, aube: false, darts: vec![], shoot_t: 0.0, mark: 0.0, sky: Default::default(), meta,
+            time: meta.time,
+            inv: meta.inv.clone(),
+            sel: meta.sel.min(8),
+            rng: Rng::new(meta.seed as u64 ^ 0x5EED),
+            dir,
+            world,
+            pl,
+            clock: 0.0,
+            shape: 0,
+            acc: 0.0,
+            alpha: 0.0,
+            parts: vec![],
+            breaking: None,
+            truelle: Default::default(),
+            optique: Default::default(),
+            chant: Default::default(),
+            note: 7,
+            gestes: vec![],
+            barques: meta
+                .barques
+                .iter()
+                .map(|b| crate::barque::Barque::new(DVec3::from(b.0), b.1))
+                .collect(),
+            oeil: None,
+            bord: None,
+            ham_t: 0.0,
+            plan: Default::default(),
+            ham_n: ([0; 3], 9),
+            mot: 0,
+            cool: 0.0,
+            swing: 0.0,
+            equip: 0.0,
+            last_item: 0,
+            aim: None,
+            lamps: Default::default(),
+            near_lamps: vec![],
+            lamp_t: 0.0,
+            expo: 1.0,
+            open_s: 1.0,
+            burn_t: 0.0,
+            autosave: 0.0,
+            toast: vec![],
+            fov_kick: 0.0,
+            balance: true,
+            ready: false,
+            freeze_time: false,
+            shape_t: 0.0,
+            sfx: vec![],
+            flow: Default::default(),
+            drops: meta.drops.clone(),
+            picked: vec![],
+            chests: meta.chests.iter().cloned().collect(),
+            furnaces: meta.furnaces.iter().cloned().collect(),
+            hp: if meta.hp <= 0.0 { 20.0 } else { meta.hp },
+            food: meta.food,
+            food_use: 0.0,
+            regen: 0.0,
+            air: 12.0,
+            ink_t: 0.0,
+            inv_t: 0.0,
+            flash: 0.0,
+            kick: 0.0,
+            equipped: meta.equipped,
+            lit: meta.lit,
+            open: None,
+            sleeping: None,
+            eating: 0.0,
+            decay: vec![],
+            death: "",
+            deaths: meta.deaths,
+            dusk_day: meta.dusk_day,
+            tick_t: 0.0,
+            dig_t: 0.0,
+            flow_t: 0.0,
+            mobs: meta
+                .mobs
+                .iter()
+                .map(|s| {
+                    let mut m = crate::mobs::Mob::new(s.k, DVec3::from(s.p), s.seed);
+                    m.var = s.var;
+                    m.hp = s.hp;
+                    m.tame = s.tame;
+                    m
+                })
+                .collect(),
+            shots: vec![],
+            mob_acc: 0.0,
+            spawn_t: 0.0,
+            no_spawn: false,
+            seeded: !meta.mobs.is_empty(),
+            hit_t: 9.0,
+            quake: 0.0,
+            near_ph: vec![],
+            ph_t: 0.0,
+            hop: 0.0,
+            nefs: meta.nefs.iter().map(crate::nef::Nef::load).collect(),
+            helm: None,
+            outside: false,
+            fait: None,
+            levi: None,
+            levi_day: 0,
+            levi_wait: 0.0,
+            omen: 0,
+            aube: false,
+            darts: vec![],
+            shoot_t: 0.0,
+            mark: 0.0,
+            sky: Default::default(),
+            meta,
         }
     }
     pub fn save(&mut self) {
@@ -330,7 +536,22 @@ impl Game {
         self.meta.deaths = self.deaths;
         self.meta.barques = self.barques.iter().map(|b| (b.p.into(), b.yaw)).collect();
         self.meta.nefs = self.nefs.iter().map(|n| n.store()).collect();
-        self.meta.mobs = self.mobs.iter().filter(|m| (m.k <= crate::mobs::ECHASSIER || m.k == crate::gobe::GOBE && m.tame) && m.dead == 0.0).map(|m| Beast { k: m.k, var: m.var, p: m.p.into(), hp: m.hp, tame: m.tame, seed: m.seed }).collect();
+        self.meta.mobs = self
+            .mobs
+            .iter()
+            .filter(|m| {
+                (m.k <= crate::mobs::ECHASSIER || m.k == crate::gobe::GOBE && m.tame)
+                    && m.dead == 0.0
+            })
+            .map(|m| Beast {
+                k: m.k,
+                var: m.var,
+                p: m.p.into(),
+                hp: m.hp,
+                tame: m.tame,
+                seed: m.seed,
+            })
+            .collect();
         if self.hp <= 0.0 {
             // mort au moment de quitter : on reprendra au point de retour
             self.meta.pos = self.meta.spawn;
@@ -344,15 +565,19 @@ impl Game {
             // copie de secours du dernier état lisible, avant de le remplacer
             if let Ok(old) = std::fs::read(&f) {
                 if serde_json::from_slice::<Meta>(&old).is_ok() {
-                    let _ = std::fs::write(d.join("monde.json.bak"), &old);
+                    if let Err(e) = crate::save::ecrire_atomique(&d.join("monde.json.bak"), &old) {
+                        erreurs.push(format!("écriture de monde.json.bak impossible : {e}"));
+                    }
                 }
             }
-            let tmp = d.join("monde.tmp");
-            let ok = serde_json::to_vec_pretty(&self.meta).map_err(|e| e.to_string())
-                .and_then(|j| std::fs::write(&tmp, j).map_err(|e| e.to_string()))
-                .and_then(|_| std::fs::rename(&tmp, &f).map_err(|e| e.to_string()));
+            let ok = serde_json::to_vec_pretty(&self.meta)
+                .map_err(|e| e.to_string())
+                .and_then(|j| crate::save::ecrire_atomique(&f, &j).map_err(|e| e.to_string()));
             if let Err(e) = ok {
-                erreurs.push(format!("écriture de monde.json impossible dans {} : {e}", d.display()));
+                erreurs.push(format!(
+                    "écriture de monde.json impossible dans {} : {e}",
+                    d.display()
+                ));
             }
         }
         for e in &erreurs {
@@ -367,12 +592,30 @@ impl Game {
         self.inv[self.sel]
     }
     pub fn glow(&self) -> Glow {
-        let r = if !self.lit { 0.0 } else { match self.equipped[1].id { items::FANAL => 10.0, items::GRAND_FANAL => 16.0, _ => 0.0 } };
+        let r = if !self.lit {
+            0.0
+        } else {
+            match self.equipped[1].id {
+                items::FANAL => 10.0,
+                items::GRAND_FANAL => 16.0,
+                _ => 0.0,
+            }
+        };
         // en barque, la lampe de proue remplace le fanal
-        if let (true, Some(b)) = (r <= 0.0, self.bord.and_then(|i| self.barques.get(i))) { return Glow { pos: b.proue(), r: 11.0 }; }
+        if let (true, Some(b)) = (r <= 0.0, self.bord.and_then(|i| self.barques.get(i))) {
+            return Glow {
+                pos: b.proue(),
+                r: 11.0,
+            };
+        }
         // à défaut, le gobe-lueur apprivoisé qui se tient tout près
-        if let (true, Some(g)) = (r <= 0.0, self.gobe_proche()) { return g; }
-        Glow { pos: self.pl.pos + DVec3::Y * 1.1, r }
+        if let (true, Some(g)) = (r <= 0.0, self.gobe_proche()) {
+            return g;
+        }
+        Glow {
+            pos: self.pl.pos + DVec3::Y * 1.1,
+            r,
+        }
     }
     pub fn say(&mut self, t: impl Into<String>) {
         self.toast.push((t.into(), 3.5));
@@ -392,9 +635,12 @@ impl Game {
         if !errs.is_empty() {
             self.say(format!("Problème de sauvegarde : {}", errs.join(" ; ")));
         }
-        self.world.stream(self.pl.pos.x as f32, self.pl.pos.z as f32);
+        self.world
+            .stream(self.pl.pos.x as f32, self.pl.pos.z as f32);
         self.world.flush_edits();
-        let here = self.world.loaded(self.pl.pos.x.floor() as i32, self.pl.pos.z.floor() as i32);
+        let here = self
+            .world
+            .loaded(self.pl.pos.x.floor() as i32, self.pl.pos.z.floor() as i32);
         if !self.ready {
             self.ready = here && self.world.ready_radius >= 2.5;
             if !self.ready {
@@ -414,7 +660,20 @@ impl Game {
         let inp = if playing { inp.unwrap() } else { &empty };
         self.pl.yaw = (self.pl.yaw - inp.look.0 * sens).rem_euclid(std::f32::consts::TAU);
         self.pl.pitch = (self.pl.pitch - inp.look.1 * sens).clamp(-1.553, 1.553);
-        for (i, k) in [K::Digit1, K::Digit2, K::Digit3, K::Digit4, K::Digit5, K::Digit6, K::Digit7, K::Digit8, K::Digit9].into_iter().enumerate() {
+        for (i, k) in [
+            K::Digit1,
+            K::Digit2,
+            K::Digit3,
+            K::Digit4,
+            K::Digit5,
+            K::Digit6,
+            K::Digit7,
+            K::Digit8,
+            K::Digit9,
+        ]
+        .into_iter()
+        .enumerate()
+        {
             if inp.hit(k) {
                 self.sel = i;
             }
@@ -422,13 +681,25 @@ impl Game {
         if inp.wheel != 0.0 {
             self.sel = (self.sel as i32 - inp.wheel.signum() as i32).rem_euclid(9) as usize;
         }
-        if self.bord.is_some() && (inp.hit(K::ShiftLeft) || self.hp <= 0.0) { self.descendre(); }
+        if self.bord.is_some() && (inp.hit(K::ShiftLeft) || self.hp <= 0.0) {
+            self.descendre();
+        }
         self.helm_keys(inp);
-        if inp.hit(K::KeyU) { self.annuler(); }
-        let tube = self.aim.as_ref().filter(|h| id(h.s) == CARILLON).map(|h| h.pos);
+        if inp.hit(K::KeyU) {
+            self.annuler();
+        }
+        let tube = self
+            .aim
+            .as_ref()
+            .filter(|h| id(h.s) == CARILLON)
+            .map(|h| h.pos);
         if let (Some(p), true) = (tube, inp.hit(K::KeyR)) {
             self.accorder(p, -1);
-        } else if inp.hit(K::KeyR) && self.helm.is_none() && self.held().id < 256 && blocks::def(self.held().id).sculpt {
+        } else if inp.hit(K::KeyR)
+            && self.helm.is_none()
+            && self.held().id < 256
+            && blocks::def(self.held().id).sculpt
+        {
             let d = if inp.down(K::ShiftLeft) { 7 } else { 1 };
             self.shape = (self.shape + d) % 8;
             self.shape_t = 1.6;
@@ -452,8 +723,12 @@ impl Game {
         // --- physique à pas fixe
         let ax = |a: K, b: K| inp.down(a) as i32 as f32 - inp.down(b) as i32 as f32;
         let mut w = Wish {
-            fwd: ax(K::KeyW, K::KeyS), side: ax(K::KeyD, K::KeyA), jump: inp.down(K::Space), jump_edge: inp.hit(K::Space),
-            sneak: inp.down(K::ShiftLeft), sprint: inp.down(K::ControlLeft) && (self.food > 4.0 || self.meta.creative),
+            fwd: ax(K::KeyW, K::KeyS),
+            side: ax(K::KeyD, K::KeyA),
+            jump: inp.down(K::Space),
+            jump_edge: inp.hit(K::Space),
+            sneak: inp.down(K::ShiftLeft),
+            sprint: inp.down(K::ControlLeft) && (self.food > 4.0 || self.meta.creative),
         };
         self.acc += dt.min(0.1);
         let g = self.glow();
@@ -462,12 +737,28 @@ impl Game {
             if here {
                 let p0 = self.pl.pos;
                 self.nefs_step(&w, DT);
-                let own = if self.helm.is_some() { Wish::default() } else { w };
-                let near = if self.nefs.is_empty() { vec![] } else { let b = self.pl.aabb(); self.nef_boxes(&Aabb { a: b.a - DVec3::splat(1.0), b: b.b + DVec3::splat(1.0) }) };
+                let own = if self.helm.is_some() {
+                    Wish::default()
+                } else {
+                    w
+                };
+                let near = if self.nefs.is_empty() {
+                    vec![]
+                } else {
+                    let b = self.pl.aabb();
+                    self.nef_boxes(&Aabb {
+                        a: b.a - DVec3::splat(1.0),
+                        b: b.b + DVec3::splat(1.0),
+                    })
+                };
                 self.barques_step(&w, DT);
                 self.pl.porte = self.portance();
-                if self.pl.porte.is_some() { self.flag(crate::carnet::PORTE_AZUR); }
-                if self.bord.is_none() { self.pl.step(&self.world, &own, &g, &near, DVec3::ZERO); }
+                if self.pl.porte.is_some() {
+                    self.flag(crate::carnet::PORTE_AZUR);
+                }
+                if self.bord.is_none() {
+                    self.pl.step(&self.world, &own, &g, &near, DVec3::ZERO);
+                }
                 self.pl.prev = p0;
             }
             w.jump_edge = false;
@@ -490,7 +781,9 @@ impl Game {
         }
         if let (Some(f), None) = (&mut self.fait, self.open) {
             f.1 -= dt;
-            if f.1 <= 0.0 { self.fait = None; }
+            if f.1 <= 0.0 {
+                self.fait = None;
+            }
         }
         self.hop = (self.hop - dt * 0.8).max(0.0);
         self.hit_t += dt;
@@ -511,9 +804,16 @@ impl Game {
         }
         // --- visée et actions
         let reach = if self.meta.creative { 6.5 } else { 4.8 };
-        self.aim = raycast(self.pl.eye(self.alpha as f64), self.pl.dir(), reach, false, &|x, y, z| self.world.get(x, y, z), &|s, x, y, z| {
-            blocks::def(s).kind != Kind::Phase || phase_solid(&self.world, s, x, y, z, &g)
-        });
+        self.aim = raycast(
+            self.pl.eye(self.alpha as f64),
+            self.pl.dir(),
+            reach,
+            false,
+            &|x, y, z| self.world.get(x, y, z),
+            &|s, x, y, z| {
+                blocks::def(s).kind != Kind::Phase || phase_solid(&self.world, s, x, y, z, &g)
+            },
+        );
         self.cool -= dt;
         self.swing = (self.swing - dt * 3.6).max(0.0);
         let it = self.held().id;
@@ -540,10 +840,29 @@ impl Game {
         if self.lamp_t < 0.0 {
             self.lamp_t = 0.2;
             let p = self.pl.pos;
-            let mut v: Vec<(f64, [i32; 3])> = self.lamps.iter().filter(|(k, _)| ((k.0 * CS + 16) as f64 - p.x).abs() < 100.0 && ((k.1 * CS + 16) as f64 - p.z).abs() < 100.0)
-                .flat_map(|(_, v)| v.iter().map(|l| ((DVec3::new(l[0] as f64, l[1] as f64, l[2] as f64) - p).length_squared(), *l))).collect();
+            let mut v: Vec<(f64, [i32; 3])> = self
+                .lamps
+                .iter()
+                .filter(|(k, _)| {
+                    ((k.0 * CS + 16) as f64 - p.x).abs() < 100.0
+                        && ((k.1 * CS + 16) as f64 - p.z).abs() < 100.0
+                })
+                .flat_map(|(_, v)| {
+                    v.iter().map(|l| {
+                        (
+                            (DVec3::new(l[0] as f64, l[1] as f64, l[2] as f64) - p)
+                                .length_squared(),
+                            *l,
+                        )
+                    })
+                })
+                .collect();
             v.sort_by(|a, b| a.0.total_cmp(&b.0));
-            self.near_lamps = v.iter().take(16).map(|(_, l)| Vec4::new(l[0] as f32, l[1] as f32, l[2] as f32, 11.0)).collect();
+            self.near_lamps = v
+                .iter()
+                .take(16)
+                .map(|(_, l)| Vec4::new(l[0] as f32, l[1] as f32, l[2] as f32, 11.0))
+                .collect();
         }
         // adaptation de l'œil
         let want = self.expo_but(self.pl.eye(1.0));
@@ -568,10 +887,15 @@ impl Game {
                 if !self.meta.creative {
                     // en survie, le clic du milieu va chercher le bloc visé dans le sac
                     if let Some(k) = self.inv.iter().position(|s| s.id == i && !s.empty()) {
-                        if k < 9 { self.sel = k; } else { self.inv.swap(self.sel, k); }
+                        if k < 9 {
+                            self.sel = k;
+                        } else {
+                            self.inv.swap(self.sel, k);
+                        }
                     }
-                } else
-                if let Some(k) = (0..9).find(|k| self.inv[*k].id == i && !self.inv[*k].empty()) {
+                } else if let Some(k) =
+                    (0..9).find(|k| self.inv[*k].id == i && !self.inv[*k].empty())
+                {
                     self.sel = k;
                 } else {
                     self.inv[self.sel] = Stack::new(i, 64);
@@ -581,13 +905,20 @@ impl Game {
         // nef : le cœur donne la barre, la coque arrête les coups
         if !self.nefs.is_empty() {
             if let Some((i, _, s, t)) = self.nef_aim(5.0) {
-                if self.aim.as_ref().map_or(true, |h| t < h.t) {
+                if self.aim.as_ref().is_none_or(|h| t < h.t) {
                     if inp.rmb_p && id(s) == COEUR {
                         self.helm = if self.helm.is_some() { None } else { Some(i) };
                         self.swing = 1.0;
-                        self.say(if self.helm.is_some() { "À la barre." } else { "Barre lâchée." });
+                        self.say(if self.helm.is_some() {
+                            "À la barre."
+                        } else {
+                            "Barre lâchée."
+                        });
                     } else if inp.rmb_p || inp.lmb_p {
-                        self.say(format!("Amarrez la nef ({}) pour la modifier ou ouvrir ses coffres.", crate::touches::nom(K::KeyC)));
+                        self.say(format!(
+                            "Amarrez la nef ({}) pour la modifier ou ouvrir ses coffres.",
+                            crate::touches::nom(K::KeyC)
+                        ));
                     }
                     self.breaking = None;
                     return;
@@ -602,7 +933,9 @@ impl Game {
                 self.swing = 1.0;
                 self.cool = 0.25;
                 self.wound(k, crate::items::attack(self.held().id) * (0.3 + 0.7 * f));
-                if crate::items::tool(self.held().id).is_some() { self.wear(1); }
+                if crate::items::tool(self.held().id).is_some() {
+                    self.wear(1);
+                }
                 self.breaking = None;
                 return;
             }
@@ -638,14 +971,24 @@ impl Game {
                     Some((q, v)) if q == p => v,
                     _ => 0.0,
                 };
-                let k = if self.meta.creative { 1.0 } else if hard < 0.0 { 0.0 } else { dt * self.mine_speed(s).0 / hard.max(0.04) };
+                let k = if self.meta.creative {
+                    1.0
+                } else if hard < 0.0 {
+                    0.0
+                } else {
+                    dt * self.mine_speed(s).0 / hard.max(0.04)
+                };
                 if self.rng.f() < dt * 14.0 {
                     self.chips(p, s, 1, Some((at, n)));
                 }
                 self.dig_t -= dt;
                 if self.dig_t < 0.0 && k < 1.0 {
                     self.dig_t = 0.23;
-                    self.sound(Sfx::Dig(blocks::def(s).snd), Some(p.as_dvec3() + DVec3::splat(0.5)), 0.45);
+                    self.sound(
+                        Sfx::Dig(blocks::def(s).snd),
+                        Some(p.as_dvec3() + DVec3::splat(0.5)),
+                        0.45,
+                    );
                 }
                 if prog + k >= 1.0 {
                     self.break_block(p, s);
@@ -694,17 +1037,33 @@ impl Game {
     pub fn break_block(&mut self, p: IVec3, s: State) {
         self.chips(p, s, 22, None);
         // une algue arrachée laisse l'eau, pas un trou
-        self.put(p, if id(s) == ALGUE || id(s) == CORAIL { EAU as u16 } else { 0 });
-        self.sound(Sfx::Break(blocks::def(s).snd), Some(p.as_dvec3() + DVec3::splat(0.5)), 0.8);
+        self.put(
+            p,
+            if id(s) == ALGUE || id(s) == CORAIL {
+                EAU as u16
+            } else {
+                0
+            },
+        );
+        self.sound(
+            Sfx::Break(blocks::def(s).snd),
+            Some(p.as_dvec3() + DVec3::splat(0.5)),
+            0.8,
+        );
         if id(s) == FOYER {
-            self.meta.phares.retain(|q| crate::ruins::foyer(*q) != [p.x, p.y, p.z]);
+            self.meta
+                .phares
+                .retain(|q| crate::ruins::foyer(*q) != [p.x, p.y, p.z]);
         }
         if id(s) == PORTE {
             let o = if meta(s) & 1 == 1 { -1 } else { 1 };
             if id(self.world.get(p.x, p.y + o, p.z)) == PORTE {
                 self.put(p + IVec3::Y * o, 0);
                 if o < 0 && !self.meta.creative {
-                    self.spill(p.as_dvec3() + DVec3::splat(0.5), Stack::new(PORTE as u16, 1));
+                    self.spill(
+                        p.as_dvec3() + DVec3::splat(0.5),
+                        Stack::new(PORTE as u16, 1),
+                    );
                 }
             }
         }
@@ -712,8 +1071,13 @@ impl Game {
         let up = p + IVec3::Y;
         let u = self.world.get(up.x, up.y, up.z);
         let q = self.world.get(p.x, p.y - 1, p.z);
-        if matches!(id(q), LIANE | STALACTITE) { self.break_block(p - IVec3::Y, q); }
-        if (matches!(blocks::def(u).kind, Kind::Cross | Kind::Crop) && !matches!(id(u), LIANE | STALACTITE)) || (id(u) == TORCHE && meta(u) & 7 == 0) {
+        if matches!(id(q), LIANE | STALACTITE) {
+            self.break_block(p - IVec3::Y, q);
+        }
+        if (matches!(blocks::def(u).kind, Kind::Cross | Kind::Crop)
+            && !matches!(id(u), LIANE | STALACTITE))
+            || (id(u) == TORCHE && meta(u) & 7 == 0)
+        {
             self.break_block(up, u);
         }
         if !self.meta.creative {
@@ -744,12 +1108,36 @@ impl Game {
         let floor = blocks::def(low).solid;
         let m = match d.kind {
             Kind::Torch => {
-                let wall = match (n.x, n.z) { (0, 1) => 0, (-1, 0) => 1, (0, -1) => 2, (1, 0) => 3, _ => 9 };
-                if n.y == 0 && wall < 9 && !replaceable(s) { 1 + wall } else if floor { 0 } else { return None }
+                let wall = match (n.x, n.z) {
+                    (0, 1) => 0,
+                    (-1, 0) => 1,
+                    (0, -1) => 2,
+                    (1, 0) => 3,
+                    _ => 9,
+                };
+                if n.y == 0 && wall < 9 && !replaceable(s) {
+                    1 + wall
+                } else if floor {
+                    0
+                } else {
+                    return None;
+                }
             }
-            Kind::Lamp => if n.y < 0 { 2 } else { 0 },
+            Kind::Lamp => {
+                if n.y < 0 {
+                    2
+                } else {
+                    0
+                }
+            }
             Kind::Ladder => {
-                let wall = match (n.x, n.z) { (0, 1) => 0, (-1, 0) => 1, (0, -1) => 2, (1, 0) => 3, _ => return None };
+                let wall = match (n.x, n.z) {
+                    (0, 1) => 0,
+                    (-1, 0) => 1,
+                    (0, -1) => 2,
+                    (1, 0) => 3,
+                    _ => return None,
+                };
                 wall << 4
             }
             Kind::Door => {
@@ -767,16 +1155,29 @@ impl Game {
             Kind::Bed | Kind::Chest => r << 4,
             _ if b == FOURNEAU => r << 4,
             // la lentille vise où l'on regarde ; accroupi, elle vise le joueur
-            _ if b == LENTILLE => (crate::optique::vers(self.pl.dir()) ^ (self.pl.sneak > 0.5) as u8) << 4,
+            _ if b == LENTILLE => {
+                (crate::optique::vers(self.pl.dir()) ^ (self.pl.sneak > 0.5) as u8) << 4
+            }
             // la ligne de l'équerre part devant soi
-            _ if b == EQUERRE => { let d = self.pl.dir(); (d.x.abs() > d.z.abs()) as u8 * 16 }
+            _ if b == EQUERRE => {
+                let d = self.pl.dir();
+                (d.x.abs() > d.z.abs()) as u8 * 16
+            }
             _ if b == CARILLON => self.note,
             _ if b == MIROIR => crate::optique::pose(self.pl.dir(), self.pl.sneak > 0.5) << 4,
             _ if b == VEILLEUSE => !(0.27..0.73).contains(&env::tod(self.time)) as u8,
             _ if d.sculpt && self.shape > 0 => {
                 let upper = n.y < 0 || (n.y == 0 && at.y > 0.5);
                 let flip = upper && matches!(self.shape, 1 | 2 | 3 | 6 | 7);
-                shape_meta(self.shape, if self.shape == 1 || self.shape == 4 { 0 } else { r }, flip)
+                shape_meta(
+                    self.shape,
+                    if self.shape == 1 || self.shape == 4 {
+                        0
+                    } else {
+                        r
+                    },
+                    flip,
+                )
             }
             _ => 0,
         };
@@ -788,8 +1189,14 @@ impl Game {
             let o = q.as_dvec3();
             let me = self.pl.aabb();
             for b in bx {
-                let e = Aabb { a: o + DVec3::new(b[0] as f64, b[1] as f64, b[2] as f64), b: o + DVec3::new(b[3] as f64, b[4] as f64, b[5] as f64) };
-                if e.hits(&Aabb { a: me.a + DVec3::splat(1e-4), b: me.b - DVec3::splat(1e-4) }) {
+                let e = Aabb {
+                    a: o + DVec3::new(b[0] as f64, b[1] as f64, b[2] as f64),
+                    b: o + DVec3::new(b[3] as f64, b[4] as f64, b[5] as f64),
+                };
+                if e.hits(&Aabb {
+                    a: me.a + DVec3::splat(1e-4),
+                    b: me.b - DVec3::splat(1e-4),
+                }) {
                     return None;
                 }
             }
@@ -798,12 +1205,28 @@ impl Game {
     }
     fn place(&mut self, p: IVec3, s: State, at: Vec3, n: IVec3, edge: bool) -> bool {
         // blocs actionnables : une action par clic, pas de répétition
-        if self.pl.sneak <= 0.5 {
-            if !edge && matches!(id(s), LANTERNE | PORTE | ETABLI | FOURNEAU | COFFRE | COUCHE | COEUR | FOYER | MIROIR | EQUERRE | CARILLON) {
-                return false;
-            }
+        if self.pl.sneak <= 0.5
+            && !edge
+            && matches!(
+                id(s),
+                LANTERNE
+                    | PORTE
+                    | ETABLI
+                    | FOURNEAU
+                    | COFFRE
+                    | COUCHE
+                    | COEUR
+                    | FOYER
+                    | MIROIR
+                    | EQUERRE
+                    | CARILLON
+            )
+        {
+            return false;
         }
-        let Some((q, st)) = self.placement(p, s, at, n) else { return false };
+        let Some((q, st)) = self.placement(p, s, at, n) else {
+            return false;
+        };
         let avant = self.world.get(q.x, q.y, q.z);
         self.geste_neuf();
         self.geste_note(q, avant, st);
@@ -811,7 +1234,11 @@ impl Game {
         if id(st) == PORTE {
             self.put(q + IVec3::Y, st | 0x100);
         }
-        self.sound(Sfx::Place(blocks::def(st).snd), Some(q.as_dvec3() + DVec3::splat(0.5)), 0.7);
+        self.sound(
+            Sfx::Place(blocks::def(st).snd),
+            Some(q.as_dvec3() + DVec3::splat(0.5)),
+            0.7,
+        );
         self.spend();
         self.refleter_pose(q, st);
         true
@@ -830,11 +1257,27 @@ impl Game {
             }
             let pos = p.as_dvec3() + l.as_dvec3();
             let c = self.shade_at(pos);
-            let tint = if d.tint { let s = self.world.gen.surf(p.x, p.z); let t = self.world.gen.tint(&s); Vec3::from(t).powf(2.2) } else { Vec3::ONE };
+            let tint = if d.tint {
+                let s = self.world.gen.surf(p.x, p.z);
+                let t = self.world.gen.tint(&s);
+                Vec3::from(t).powf(2.2)
+            } else {
+                Vec3::ONE
+            };
             let life = 0.4 + 0.5 * self.rng.f();
             self.parts.push(Particle {
-                pos, vel: v, life, max: life, size: 0.045 + 0.05 * self.rng.f(), tex: d.tex[4] as u32,
-                uv: [(self.rng.f() * 7.0).floor() / 8.0, (self.rng.f() * 7.0).floor() / 8.0], col: (c * tint).into(), grav: 13.0,
+                pos,
+                vel: v,
+                life,
+                max: life,
+                size: 0.045 + 0.05 * self.rng.f(),
+                tex: d.tex[4] as u32,
+                uv: [
+                    (self.rng.f() * 7.0).floor() / 8.0,
+                    (self.rng.f() * 7.0).floor() / 8.0,
+                ],
+                col: (c * tint).into(),
+                grav: 13.0,
             });
         }
         if self.parts.len() > 3000 {
@@ -848,23 +1291,48 @@ impl Game {
         let l = self.world.light(b.x, b.y, b.z);
         let f = |k: u16| ((l >> k & 15) as f32 / 15.0).powi(2);
         let sk = env::sky(self.time);
-        (sk.amb * 0.9 + sk.light_col * 0.45) * f(12) + Vec3::new(f(8), f(4), f(0)) * 1.4 + Vec3::splat(0.012)
+        (sk.amb * 0.9 + sk.light_col * 0.45) * f(12)
+            + Vec3::new(f(8), f(4), f(0)) * 1.4
+            + Vec3::splat(0.012)
     }
     /// Quelques feuilles se détachent des houppiers voisins.
     fn feuilles(&mut self, dt: f32) {
         let k = dt * (55.0 + 90.0 * self.sky.rain);
         for _ in 0..k as i32 + (self.rng.f() < k.fract()) as i32 {
-            let (a, r) = (self.rng.f() * std::f32::consts::TAU, 3.0 + 17.0 * self.rng.f().sqrt());
-            let q = (self.pl.pos + DVec3::new((a.cos() * r) as f64, 1.0 + 12.0 * self.rng.f() as f64, (a.sin() * r) as f64)).floor().as_ivec3();
+            let (a, r) = (
+                self.rng.f() * std::f32::consts::TAU,
+                3.0 + 17.0 * self.rng.f().sqrt(),
+            );
+            let q = (self.pl.pos
+                + DVec3::new(
+                    (a.cos() * r) as f64,
+                    1.0 + 12.0 * self.rng.f() as f64,
+                    (a.sin() * r) as f64,
+                ))
+            .floor()
+            .as_ivec3();
             let s = self.world.get(q.x, q.y, q.z);
-            if blocks::def(s).kind != Kind::Leaves || self.world.get(q.x, q.y - 1, q.z) != 0 || self.parts.len() > 900 { continue; }
+            if blocks::def(s).kind != Kind::Leaves
+                || self.world.get(q.x, q.y - 1, q.z) != 0
+                || self.parts.len() > 900
+            {
+                continue;
+            }
             // les aiguilles des pins restent discrètes
-            if id(s) == FEUILLES_PIN && self.rng.f() < 0.7 { continue; }
+            if id(s) == FEUILLES_PIN && self.rng.f() < 0.7 {
+                continue;
+            }
             let at = Vec3::new(self.rng.f(), 0.0, self.rng.f());
             self.chips(q, s, 1, Some((at, IVec3::NEG_Y)));
-            let v = Vec3::new(0.35 + 0.5 * self.rng.f(), -0.55 - 0.45 * self.rng.f(), 0.5 * self.rng.f() - 0.1);
+            let v = Vec3::new(
+                0.35 + 0.5 * self.rng.f(),
+                -0.55 - 0.45 * self.rng.f(),
+                0.5 * self.rng.f() - 0.1,
+            );
             let l = 6.0 + 4.0 * self.rng.f();
-            if let Some(p) = self.parts.last_mut() { (p.vel, p.grav, p.life, p.max, p.size) = (v, 0.015, l, l, 0.05); }
+            if let Some(p) = self.parts.last_mut() {
+                (p.vel, p.grav, p.life, p.max, p.size) = (v, 0.015, l, l, 0.05);
+            }
         }
     }
     fn particles(&mut self, dt: f32) {
@@ -874,11 +1342,23 @@ impl Game {
             p.life -= dt;
             p.vel.y -= p.grav * dt;
             // une feuille se balance en tombant
-            let sway = if p.grav > 0.0 && p.grav < 0.1 && p.vel.y < -0.3 { Vec3::new((c * 2.1 + p.max * 9.0).sin(), 0.0, (c * 1.7 + p.max * 5.0).cos()) * 0.55 } else { Vec3::ZERO };
+            let sway = if p.grav > 0.0 && p.grav < 0.1 && p.vel.y < -0.3 {
+                Vec3::new(
+                    (c * 2.1 + p.max * 9.0).sin(),
+                    0.0,
+                    (c * 1.7 + p.max * 5.0).cos(),
+                ) * 0.55
+            } else {
+                Vec3::ZERO
+            };
             let np = p.pos + ((p.vel + sway) * dt).as_dvec3();
             let b = np.floor().as_ivec3();
             if p.grav > 0.0 && opaque(flat(), self.world.get(b.x, b.y, b.z)) {
-                p.vel *= if p.grav < 0.1 { Vec3::ZERO } else { Vec3::new(0.3, -0.2, 0.3) };
+                p.vel *= if p.grav < 0.1 {
+                    Vec3::ZERO
+                } else {
+                    Vec3::new(0.3, -0.2, 0.3)
+                };
             } else {
                 p.pos = np;
             }
@@ -887,17 +1367,24 @@ impl Game {
         self.parts = ps;
     }
     fn part_geo(&self, cam: DVec3, out: &mut Vec<EV>) {
-        let d = self.oeil.map_or(self.pl.dir(), |(_, y, p)| Vec3::new(-y.sin() * p.cos(), p.sin(), -y.cos() * p.cos()));
+        let d = self.oeil.map_or(self.pl.dir(), |(_, y, p)| {
+            Vec3::new(-y.sin() * p.cos(), p.sin(), -y.cos() * p.cos())
+        });
         let r = d.cross(Vec3::Y).normalize_or(Vec3::X);
         let u = r.cross(d);
         for p in &self.parts {
             let c = (p.pos - cam).as_vec3();
-            if c.length_squared() < 0.5 && p.size > 0.05 { continue; }
+            if c.length_squared() < 0.5 && p.size > 0.05 {
+                continue;
+            }
             let s = p.size * (p.life / p.max * 2.0).min(1.0);
             let k = p.col.map(|v| (v.min(1.0) * 255.0) as u8);
             let q = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(a, b)| EV {
-                p: (c + r * a * s + u * b * s).into(), n: [0, 127, 0, 0],
-                uv: [p.uv[0] + (a + 1.0) * 0.0625, p.uv[1] + (1.0 - b) * 0.0625], col: [k[0], k[1], k[2], 0], tex: p.tex,
+                p: (c + r * a * s + u * b * s).into(),
+                n: [0, 127, 0, 0],
+                uv: [p.uv[0] + (a + 1.0) * 0.0625, p.uv[1] + (1.0 - b) * 0.0625],
+                col: [k[0], k[1], k[2], 0],
+                tex: p.tex,
             });
             out.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
         }
@@ -932,7 +1419,14 @@ impl Game {
                 let mut v = vec![];
                 models::cuboid(a - 0.003, c + 0.003, [255; 4], t, &mut v);
                 for (i, w) in v.iter_mut().enumerate() {
-                    let c = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 1.0], [1.0, 0.0], [0.0, 0.0]][i % 6];
+                    let c = [
+                        [0.0, 1.0],
+                        [1.0, 1.0],
+                        [1.0, 0.0],
+                        [0.0, 1.0],
+                        [1.0, 0.0],
+                        [0.0, 0.0],
+                    ][i % 6];
                     w.uv = c;
                     w.col = [40, 34, 52, 0];
                 }
@@ -942,7 +1436,15 @@ impl Game {
     }
 
     pub fn camera(&self, fov: f32) -> Camera {
-        if let Some((pos, yaw, pitch)) = self.oeil { return Camera { pos, yaw, pitch, roll: 0.0, fov: fov.to_radians() }; }
+        if let Some((pos, yaw, pitch)) = self.oeil {
+            return Camera {
+                pos,
+                yaw,
+                pitch,
+                roll: 0.0,
+                fov: fov.to_radians(),
+            };
+        }
         let mut pos = self.pl.eye(self.alpha as f64);
         let b = self.pl.bob;
         let m = self.balance as u8 as f32;
@@ -951,16 +1453,44 @@ impl Game {
         let side = (b * 1.0).sin() * 0.035 * a;
         if self.outside {
             // recule jusqu'au premier obstacle
-            let far = self.helm.map_or(4.2, |i| { let n = &self.nefs[i]; 7.0 + (n.hi - n.lo).as_vec3().length() * 0.9 });
+            let far = self.helm.map_or(4.2, |i| {
+                let n = &self.nefs[i];
+                7.0 + (n.hi - n.lo).as_vec3().length() * 0.9
+            });
             let d = -self.pl.dir();
             let up = if self.helm.is_some() { 2.5 } else { 0.25 };
             pos.y += up;
-            let t = raycast(pos, d, far + 0.4, false, &|x, y, z| self.world.get(x, y, z), &|s, _, _, _| blocks::def(s).solid && blocks::def(s).kind != Kind::Leaves).map_or(far, |h| (h.t - 0.4).max(0.3));
+            let t = raycast(
+                pos,
+                d,
+                far + 0.4,
+                false,
+                &|x, y, z| self.world.get(x, y, z),
+                &|s, _, _, _| blocks::def(s).solid && blocks::def(s).kind != Kind::Leaves,
+            )
+            .map_or(far, |h| (h.t - 0.4).max(0.3));
             pos += (d * t).as_dvec3();
-            return Camera { pos, yaw: self.pl.yaw, pitch: self.pl.pitch, roll: 0.0, fov: (fov + 7.0 * self.fov_kick).to_radians() };
+            return Camera {
+                pos,
+                yaw: self.pl.yaw,
+                pitch: self.pl.pitch,
+                roll: 0.0,
+                fov: (fov + 7.0 * self.fov_kick).to_radians(),
+            };
         }
-        pos += DVec3::new((c * side) as f64, (-(b * 1.0).cos().abs() * 0.05 * a) as f64, (-s * side) as f64);
-        Camera { pos, yaw: self.pl.yaw, pitch: self.pl.pitch, roll: (self.kick + (self.clock * 47.0).sin() * 0.03 * self.quake + self.pl.tilt) * m + (b).sin() * 0.0022 * a, fov: (fov + 7.0 * self.fov_kick * m).to_radians() }
+        pos += DVec3::new(
+            (c * side) as f64,
+            (-(b * 1.0).cos().abs() * 0.05 * a) as f64,
+            (-s * side) as f64,
+        );
+        Camera {
+            pos,
+            yaw: self.pl.yaw,
+            pitch: self.pl.pitch,
+            roll: (self.kick + (self.clock * 47.0).sin() * 0.03 * self.quake + self.pl.tilt) * m
+                + (b).sin() * 0.0022 * a,
+            fov: (fov + 7.0 * self.fov_kick * m).to_radians(),
+        }
     }
 
     pub fn frame(&mut self, r: &mut Renderer, fov: f32, show_hand: bool) -> Frame {
@@ -984,12 +1514,21 @@ impl Game {
         for (x, z, v) in std::mem::take(&mut self.world.far) {
             r.upload_far(x, z, &v);
         }
-        let (fx, fz) = ((self.pl.pos.x / 256.0).floor() as i32, (self.pl.pos.z / 256.0).floor() as i32);
+        for e in r.prendre_incidents() {
+            journaliser(&format!("rendu : {e}"));
+            self.say(format!("Rendu : {e}"));
+        }
+        let (fx, fz) = (
+            (self.pl.pos.x / 256.0).floor() as i32,
+            (self.pl.pos.z / 256.0).floor() as i32,
+        );
         const FR: i32 = 7;
         for k in r.trim_far(fx, fz, FR + 1) {
             self.world.forget_far(k);
         }
-        let mut want: Vec<(i32, i32)> = (-FR..=FR).flat_map(|z| (-FR..=FR).map(move |x| (x, z))).collect();
+        let mut want: Vec<(i32, i32)> = (-FR..=FR)
+            .flat_map(|z| (-FR..=FR).map(move |x| (x, z)))
+            .collect();
         want.sort_by_key(|(x, z)| x * x + z * z);
         for (i, (x, z)) in want.into_iter().enumerate() {
             self.world.want_far(fx + x, fz + z, i as i64);
@@ -1019,19 +1558,39 @@ impl Game {
             // l'objet tenu, au bout du bras
             let it = self.held();
             if let Some(&k) = r.item_models.get(&(it.id as u32)) {
-                let bloc = it.id < 256 && !matches!(blocks::def(it.id).kind, Kind::Cross | Kind::Torch | Kind::Ladder);
-                let l = if bloc { Mat4::from_translation(Vec3::new(0.0, -0.10, -0.14)) * Mat4::from_rotation_y(0.7) * Mat4::from_scale(Vec3::splat(0.30)) }
-                    else { Mat4::from_translation(Vec3::new(0.0, 0.02, -0.26)) * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2) * Mat4::from_rotation_z(-0.55) * Mat4::from_scale(Vec3::splat(0.62)) };
+                let bloc = it.id < 256
+                    && !matches!(
+                        blocks::def(it.id).kind,
+                        Kind::Cross | Kind::Torch | Kind::Ladder
+                    );
+                let l = if bloc {
+                    Mat4::from_translation(Vec3::new(0.0, -0.10, -0.14))
+                        * Mat4::from_rotation_y(0.7)
+                        * Mat4::from_scale(Vec3::splat(0.30))
+                } else {
+                    Mat4::from_translation(Vec3::new(0.0, 0.02, -0.26))
+                        * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)
+                        * Mat4::from_rotation_z(-0.55)
+                        * Mat4::from_scale(Vec3::splat(0.62))
+                };
                 ents.push((k, self.inst(m * l, self.pl.pos + DVec3::Y, Vec4::ZERO)));
             }
         }
         self.barque_geo(&r.rigs, cp, &mut ents);
         let mut view_ents = vec![];
-        if show_hand && !self.outside && self.oeil.is_none() && !(self.bord.is_some() && self.held().empty()) {
+        if show_hand
+            && !self.outside
+            && self.oeil.is_none()
+            && !(self.bord.is_some() && self.held().empty())
+        {
             self.hand(r, &cam, &mut view_ents);
         }
         let noye = match self.oeil {
-            Some((p, ..)) => { let q = p.floor().as_ivec3(); wet(self.world.get(q.x, q.y, q.z)) && (p.y.fract() < 0.875 || wet(self.world.get(q.x, q.y + 1, q.z))) }
+            Some((p, ..)) => {
+                let q = p.floor().as_ivec3();
+                wet(self.world.get(q.x, q.y, q.z))
+                    && (p.y.fract() < 0.875 || wet(self.world.get(q.x, q.y + 1, q.z)))
+            }
             None => self.pl.eye_water,
         };
         let (lvl, dens) = self.ink();
@@ -1039,20 +1598,93 @@ impl Game {
         self.sky.apply(&mut sky);
         let gl = self.glow();
         // à bord, le cœur éclaire à défaut de fanal
-        let ship = self.helm.or_else(|| self.nefs.iter().position(|n| n.hold().hits(&self.pl.aabb()))).map(|i| { let n = &self.nefs[i]; n.prev.lerp(n.pos, self.alpha as f64) + DVec3::new(0.5, 1.4, 0.5) });
-        let lantern = if let (Some(p), true) = (ship, gl.r <= 0.0) { Some(((p - cp).as_vec3(), 15.0, Vec3::new(0.8, 1.15, 1.35))) } else { (gl.r > 0.0).then(|| {
-            let k = 0.94 + 0.06 * (self.clock * 9.0).sin() * (self.clock * 5.3).cos();
-            ((gl.pos - cp).as_vec3(), gl.r, if gl.r > 12.0 { Vec3::new(1.75, 1.6, 1.25) } else { Vec3::new(1.6, 1.08, 0.58) } * k)
-        }) };
+        let ship = self
+            .helm
+            .or_else(|| {
+                self.nefs
+                    .iter()
+                    .position(|n| n.hold().hits(&self.pl.aabb()))
+            })
+            .map(|i| {
+                let n = &self.nefs[i];
+                n.prev.lerp(n.pos, self.alpha as f64) + DVec3::new(0.5, 1.4, 0.5)
+            });
+        let lantern = if let (Some(p), true) = (ship, gl.r <= 0.0) {
+            Some(((p - cp).as_vec3(), 15.0, Vec3::new(0.8, 1.15, 1.35)))
+        } else {
+            (gl.r > 0.0).then(|| {
+                let k = 0.94 + 0.06 * (self.clock * 9.0).sin() * (self.clock * 5.3).cos();
+                (
+                    (gl.pos - cp).as_vec3(),
+                    gl.r,
+                    if gl.r > 12.0 {
+                        Vec3::new(1.75, 1.6, 1.25)
+                    } else {
+                        Vec3::new(1.6, 1.08, 0.58)
+                    } * k,
+                )
+            })
+        };
         let eb = cp.floor().as_ivec3();
         let open = self.world.sky_light(eb.x, eb.y, eb.z) as f32 / 15.0;
         Frame {
-            time: self.clock, sky, lantern, wx: self.wx(), frost: self.sky.cover,
-            betes: { let mut l = self.gobe_lamps(cp); l.extend(self.celeste_lamps(cp)); l.sort_by(|a, b| a.truncate().length().total_cmp(&b.truncate().length())); std::array::from_fn(|i| l.get(i).copied().filter(|v| gl.r <= 0.0 || ((gl.pos - cp).as_vec3() - v.truncate()).length() > 0.5).unwrap_or(Vec4::ZERO)) },
-            lamps: self.levi_lamps(cp).into_iter().chain(self.meduse_lamps(cp)).chain(self.gobe_lamps(cp)).chain(self.celeste_lamps(cp)).chain(self.nef_lamps(cp)).chain(self.near_lamps.iter().map(|l| Vec4::new((l.x as f64 + 0.5 - cp.x) as f32, (l.y as f64 + 0.5 - cp.y) as f32, (l.z as f64 + 0.5 - cp.z) as f32, l.w))).collect(),
-            underwater: noye, exposure: self.expo, ink: Vec4::new(lvl, dens * if noye { 0.22 } else { 1.0 } * (0.25 + 0.75 * open.min(1.0)) * if open > 0.05 { 1.0 } else { 0.0 }, self.open_s, 0.0), hurt: self.flash * 0.8 + if self.hp <= 4.0 && !self.meta.creative { 0.25 + 0.1 * (self.clock * 4.0).sin() } else { 0.0 },
+            time: self.clock,
+            sky,
+            lantern,
+            wx: self.wx(),
+            frost: self.sky.cover,
+            betes: {
+                let mut l = self.gobe_lamps(cp);
+                l.extend(self.celeste_lamps(cp));
+                l.sort_by(|a, b| a.truncate().length().total_cmp(&b.truncate().length()));
+                std::array::from_fn(|i| {
+                    l.get(i)
+                        .copied()
+                        .filter(|v| {
+                            gl.r <= 0.0 || ((gl.pos - cp).as_vec3() - v.truncate()).length() > 0.5
+                        })
+                        .unwrap_or(Vec4::ZERO)
+                })
+            },
+            lamps: self
+                .levi_lamps(cp)
+                .into_iter()
+                .chain(self.meduse_lamps(cp))
+                .chain(self.gobe_lamps(cp))
+                .chain(self.celeste_lamps(cp))
+                .chain(self.nef_lamps(cp))
+                .chain(self.near_lamps.iter().map(|l| {
+                    Vec4::new(
+                        (l.x as f64 + 0.5 - cp.x) as f32,
+                        (l.y as f64 + 0.5 - cp.y) as f32,
+                        (l.z as f64 + 0.5 - cp.z) as f32,
+                        l.w,
+                    )
+                }))
+                .collect(),
+            underwater: noye,
+            exposure: self.expo,
+            ink: Vec4::new(
+                lvl,
+                dens * if noye { 0.22 } else { 1.0 }
+                    * (0.25 + 0.75 * open.min(1.0))
+                    * if open > 0.05 { 1.0 } else { 0.0 },
+                self.open_s,
+                0.0,
+            ),
+            hurt: self.flash * 0.8
+                + if self.hp <= 4.0 && !self.meta.creative {
+                    0.25 + 0.1 * (self.clock * 4.0).sin()
+                } else {
+                    0.0
+                },
             beacons: self.beacons(cp),
-            far_cut: (self.world.ready_radius * CS as f32 - 26.0).max(0.0), ents, view_ents, parts, ui: vec![], cam,
+            far_cut: (self.world.ready_radius * CS as f32 - 26.0).max(0.0),
+            ents,
+            view_ents,
+            parts,
+            ui: vec![],
+            cam,
         }
     }
     fn drop_geo(&self, r: &Renderer, cam: DVec3, out: &mut Vec<(usize, EInst)>) {
@@ -1062,20 +1694,51 @@ impl Game {
             if rel.length() > 60.0 {
                 continue;
             }
-            let Some(&m) = r.item_models.get(&(d.s.id as u32)) else { continue };
-            let k = if d.s.id < 256 && !matches!(blocks::def(d.s.id).kind, Kind::Cross | Kind::Torch | Kind::Ladder) { 0.26 } else { 0.40 };
+            let Some(&m) = r.item_models.get(&(d.s.id as u32)) else {
+                continue;
+            };
+            let k = if d.s.id < 256
+                && !matches!(
+                    blocks::def(d.s.id).kind,
+                    Kind::Cross | Kind::Torch | Kind::Ladder
+                ) {
+                0.26
+            } else {
+                0.40
+            };
             let y = 0.24 + 0.05 * (d.age * 2.4).sin();
             for i in 0..(1 + (d.s.n > 1) as u32 + (d.s.n > 20) as u32) {
                 let o = Vec3::new(0.09 * i as f32, 0.07 * i as f32, -0.06 * i as f32);
-                let w = Mat4::from_translation(rel + Vec3::Y * y + o) * Mat4::from_rotation_y(d.age * 1.3 + i as f32 * 0.3) * Mat4::from_scale(Vec3::splat(k));
+                let w = Mat4::from_translation(rel + Vec3::Y * y + o)
+                    * Mat4::from_rotation_y(d.age * 1.3 + i as f32 * 0.3)
+                    * Mat4::from_scale(Vec3::splat(k));
                 out.push((m, self.inst(w, p + DVec3::Y * 0.3, Vec4::ZERO)));
             }
         }
     }
     /// Étincelle ou goutte de couleur unie.
     #[allow(clippy::too_many_arguments)]
-    pub fn spark(&mut self, pos: DVec3, vel: Vec3, col: [f32; 3], size: f32, life: f32, grav: f32, glow: bool) {
-        self.parts.push(Particle { pos, vel, life, max: life, size, tex: if glow { models::LUM } else { models::FLAT }, uv: [0.0; 2], col, grav });
+    pub fn spark(
+        &mut self,
+        pos: DVec3,
+        vel: Vec3,
+        col: [f32; 3],
+        size: f32,
+        life: f32,
+        grav: f32,
+        glow: bool,
+    ) {
+        self.parts.push(Particle {
+            pos,
+            vel,
+            life,
+            max: life,
+            size,
+            tex: if glow { models::LUM } else { models::FLAT },
+            uv: [0.0; 2],
+            col,
+            grav,
+        });
     }
     /// Objet tenu, avec balancement, coup et changement d'arme.
     fn hand(&self, r: &Renderer, cam: &Camera, out: &mut Vec<(usize, EInst)>) {
@@ -1083,46 +1746,168 @@ impl Game {
         let b = self.pl.bob;
         let a = self.pl.bob_amt;
         let sw = 1.0 - self.swing;
-        let arc = if self.swing > 0.0 { (sw * std::f32::consts::PI).sin() } else { 0.0 };
+        let arc = if self.swing > 0.0 {
+            (sw * std::f32::consts::PI).sin()
+        } else {
+            0.0
+        };
         let eq = (1.0 - self.equip) * 0.5;
-        let pos = Vec3::new(0.46 + b.sin() * 0.018 * a - arc * 0.22, -0.40 - b.cos().abs() * 0.022 * a - eq + arc * 0.10 + self.pl.vel.y.clamp(-9.0, 9.0) * -0.004, -0.78 - arc * 0.24);
+        let pos = Vec3::new(
+            0.46 + b.sin() * 0.018 * a - arc * 0.22,
+            -0.40 - b.cos().abs() * 0.022 * a - eq
+                + arc * 0.10
+                + self.pl.vel.y.clamp(-9.0, 9.0) * -0.004,
+            -0.78 - arc * 0.24,
+        );
         let view = cam.view().inverse();
         let fore = r.rigs.get(crate::sculpt::GARDIEN).and_then(|g| g.get(5));
         if it.empty() {
             // mains nues : le poing part en avant, puis revient
             if let Some(&m) = fore {
                 let p = pos + Vec3::new(-0.02 - arc * 0.10, 0.02 + arc * 0.13, 0.10 - arc * 0.16);
-                let l = Mat4::from_translation(p) * Mat4::from_rotation_y(0.42 + arc * 0.30) * Mat4::from_rotation_x(0.42 - arc * 0.25) * Mat4::from_rotation_z(0.25);
+                let l = Mat4::from_translation(p)
+                    * Mat4::from_rotation_y(0.42 + arc * 0.30)
+                    * Mat4::from_rotation_x(0.42 - arc * 0.25)
+                    * Mat4::from_rotation_z(0.25);
                 out.push((m, self.inst(view * l, cam.pos, Vec4::ZERO)));
             }
             return;
         }
-        let Some(&m) = r.item_models.get(&self.held_key()) else { return };
-        let block = it.id < 256 && blocks::def(it.id).kind != Kind::Cross && blocks::def(it.id).kind != Kind::Torch;
+        let Some(&m) = r.item_models.get(&self.held_key()) else {
+            return;
+        };
+        let block = it.id < 256
+            && blocks::def(it.id).kind != Kind::Cross
+            && blocks::def(it.id).kind != Kind::Torch;
         let l = if block {
-            Mat4::from_translation(pos) * Mat4::from_rotation_x(-arc * 0.9) * Mat4::from_rotation_y(0.72 + arc * 0.4) * Mat4::from_scale(Vec3::splat(0.30))
+            Mat4::from_translation(pos)
+                * Mat4::from_rotation_x(-arc * 0.9)
+                * Mat4::from_rotation_y(0.72 + arc * 0.4)
+                * Mat4::from_scale(Vec3::splat(0.30))
         } else {
-            Mat4::from_translation(pos + Vec3::new(0.02, 0.10, 0.02)) * Mat4::from_rotation_x(-arc * 1.25) * Mat4::from_rotation_y(-1.25) * Mat4::from_rotation_z(0.42) * Mat4::from_scale(Vec3::splat(0.52))
+            Mat4::from_translation(pos + Vec3::new(0.02, 0.10, 0.02))
+                * Mat4::from_rotation_x(-arc * 1.25)
+                * Mat4::from_rotation_y(-1.25)
+                * Mat4::from_rotation_z(0.42)
+                * Mat4::from_scale(Vec3::splat(0.52))
         };
         out.push((m, self.inst(view * l, cam.pos, Vec4::ZERO)));
         if let Some(&m) = fore {
             // le poing suit le manche, ou soutient le bloc
-            let g = if block { l * Mat4::from_translation(Vec3::new(0.0, -0.62, 0.0)) } else { l * Mat4::from_translation(Vec3::new(-0.33, -0.33, 0.0)) };
+            let g = if block {
+                l * Mat4::from_translation(Vec3::new(0.0, -0.62, 0.0))
+            } else {
+                l * Mat4::from_translation(Vec3::new(-0.33, -0.33, 0.0))
+            };
             let p = g.w_axis.truncate();
-            let a = Mat4::from_translation(p + Vec3::new(0.01, 0.01, 0.05)) * Mat4::from_rotation_y(0.34 + arc * 0.2) * Mat4::from_rotation_x(0.50 - arc * 0.45) * Mat4::from_scale(Vec3::splat(0.86));
+            let a = Mat4::from_translation(p + Vec3::new(0.01, 0.01, 0.05))
+                * Mat4::from_rotation_y(0.34 + arc * 0.2)
+                * Mat4::from_rotation_x(0.50 - arc * 0.45)
+                * Mat4::from_scale(Vec3::splat(0.86));
             out.push((m, self.inst(view * a, cam.pos, Vec4::ZERO)));
         }
     }
     fn held_key(&self) -> u32 {
         let it = self.held();
-        if it.id < 256 && blocks::def(it.id).sculpt { it.id as u32 | (self.shape as u32) << 16 } else { it.id as u32 }
+        if it.id < 256 && blocks::def(it.id).sculpt {
+            it.id as u32 | (self.shape as u32) << 16
+        } else {
+            it.id as u32
+        }
     }
     pub fn inst(&self, m: Mat4, at: DVec3, tint: Vec4) -> EInst {
         let b = at.floor().as_ivec3();
         let l = self.world.light(b.x, b.y, b.z);
         let f = |k: u16| (l >> k & 15) as f32 / 15.0;
-        let t = if tint.w == 0.0 { Vec4::new(1.0, 1.0, 1.0, 0.0) } else { tint };
-        EInst { m: [m.row(0).into(), m.row(1).into(), m.row(2).into()], light: [f(8), f(4), f(0), f(12)], tint: t.into() }
+        let t = if tint.w == 0.0 {
+            Vec4::new(1.0, 1.0, 1.0, 0.0)
+        } else {
+            tint
+        };
+        EInst {
+            m: [m.row(0).into(), m.row(1).into(), m.row(2).into()],
+            light: [f(8), f(4), f(0), f(12)],
+            tint: t.into(),
+        }
     }
 }
-pub const DIRS: [IVec3; 6] = [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z];
+pub const DIRS: [IVec3; 6] = [
+    IVec3::X,
+    IVec3::NEG_X,
+    IVec3::Y,
+    IVec3::NEG_Y,
+    IVec3::Z,
+    IVec3::NEG_Z,
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    static COMPTEUR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    struct Dossier(PathBuf);
+    impl Dossier {
+        fn neuf(nom: &str) -> Dossier {
+            let n = COMPTEUR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let p = std::env::temp_dir().join(format!(
+                "fanal-mondes-{}-{}-{nom}",
+                std::process::id(),
+                n
+            ));
+            let _ = std::fs::remove_dir_all(&p);
+            std::fs::create_dir_all(&p).unwrap();
+            Dossier(p)
+        }
+    }
+    impl std::ops::Drop for Dossier {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    fn meta_json(nom: &str) -> String {
+        serde_json::to_string_pretty(&Meta {
+            name: nom.into(),
+            ..Default::default()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn liste_des_mondes_et_recuperation() {
+        let d = Dossier::neuf("liste");
+        let sain = d.0.join("sain");
+        std::fs::create_dir_all(&sain).unwrap();
+        std::fs::write(sain.join("monde.json"), meta_json("Sain")).unwrap();
+        let abime = d.0.join("abime");
+        std::fs::create_dir_all(&abime).unwrap();
+        std::fs::write(abime.join("monde.json"), b"{ tronque").unwrap();
+        std::fs::write(abime.join("monde.json.bak"), meta_json("Abime")).unwrap();
+        let perdu = d.0.join("perdu");
+        std::fs::create_dir_all(&perdu).unwrap();
+        std::fs::write(perdu.join("monde.json"), b"pas du json").unwrap();
+        std::fs::create_dir_all(d.0.join("vide")).unwrap();
+        std::fs::write(d.0.join("reglages.json"), b"{}").unwrap();
+        let l = list_worlds_dans(&d.0);
+        let noms: Vec<&str> = l.iter().map(|(_, m)| m.name.as_str()).collect();
+        assert_eq!(noms.len(), 2, "{noms:?}");
+        assert!(noms.contains(&"Sain") && noms.contains(&"Abime"));
+        assert!(l.iter().all(|(p, _)| *p != perdu));
+        // monde.json restauré depuis la copie de secours, sans temporaire laissé
+        assert_eq!(
+            std::fs::read_to_string(abime.join("monde.json")).unwrap(),
+            meta_json("Abime")
+        );
+        assert!(!abime.join("monde.json.tmp").exists());
+        let journal = std::fs::read_to_string(d.0.join("plantage.log")).unwrap_or_default();
+        assert!(
+            journal.contains("« Abime » récupéré depuis monde.json.bak"),
+            "{journal}"
+        );
+        assert!(journal.contains("monde illisible ignoré"), "{journal}");
+        assert!(!journal.contains("vide"), "{journal}");
+        // une seconde lecture ne récupère plus rien : la copie saine est en place
+        assert_eq!(journal.matches("récupéré depuis").count(), 1);
+        assert_eq!(list_worlds_dans(&d.0).len(), 2);
+        let apres = std::fs::read_to_string(d.0.join("plantage.log")).unwrap_or_default();
+        assert_eq!(apres.matches("récupéré depuis").count(), 1);
+    }
+}

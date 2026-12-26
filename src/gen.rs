@@ -51,7 +51,9 @@ pub struct Gen {
 }
 
 pub fn seed_from(s: &str) -> u32 {
-    s.bytes().fold(0x811C_9DC5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) & 0x7FFF_FFFF
+    s.bytes().fold(0x811C_9DC5u32, |h, b| {
+        (h ^ b as u32).wrapping_mul(0x0100_0193)
+    }) & 0x7FFF_FFFF
 }
 
 fn spline(p: &[(f32, f32)], x: f32) -> f32 {
@@ -77,19 +79,35 @@ impl Gen {
         let wz = z + 22.0 * n2(s ^ 0x52, x / 130.0, z / 130.0);
         let c = fbm2(s ^ 0x1001, wx / 900.0, wz / 900.0, 4) * 1.7 + 0.12;
         let e = fbm2(s ^ 0x2002, wx / 620.0, wz / 620.0, 2) * 1.6;
-        let t = fbm2(s ^ 0x3003, wx / 700.0, wz / 700.0, 2) * 1.8 + 0.04 * n2(s ^ 7, x / 21.0, z / 21.0);
-        let hum = fbm2(s ^ 0x4004, wx / 640.0, wz / 640.0, 2) * 1.8 + 0.04 * n2(s ^ 8, x / 21.0, z / 21.0);
+        let t = fbm2(s ^ 0x3003, wx / 700.0, wz / 700.0, 2) * 1.8
+            + 0.04 * n2(s ^ 7, x / 21.0, z / 21.0);
+        let hum = fbm2(s ^ 0x4004, wx / 640.0, wz / 640.0, 2) * 1.8
+            + 0.04 * n2(s ^ 8, x / 21.0, z / 21.0);
 
-        let base = spline(&[(-1.2, -52.0), (-0.55, -36.0), (-0.24, -14.0), (-0.09, -3.0), (0.0, 2.5), (0.14, 8.0), (0.45, 17.0), (1.1, 34.0)], c);
+        let base = spline(
+            &[
+                (-1.2, -52.0),
+                (-0.55, -36.0),
+                (-0.24, -14.0),
+                (-0.09, -3.0),
+                (0.0, 2.5),
+                (0.14, 8.0),
+                (0.45, 17.0),
+                (1.1, 34.0),
+            ],
+            c,
+        );
         let inland = smooth(-0.02, 0.22, c);
         let mount = smooth(0.12, 0.62, e) * inland;
         let hills = fbm2(s ^ 0x5005, x / 95.0, z / 95.0, 3);
         let detail = fbm2(s ^ 0x5006, x / 28.0, z / 28.0, 2);
-        let mut h = SEA as f32 + base + hills * (3.0 + 9.0 * inland) + detail * (0.7 + 1.6 * inland);
+        let mut h =
+            SEA as f32 + base + hills * (3.0 + 9.0 * inland) + detail * (0.7 + 1.6 * inland);
 
         // poids de relief propres aux biomes, tous continus
         let w_dune = smooth(0.22, 0.42, t) * smooth(-0.02, -0.2, hum) * inland * (1.0 - mount);
-        let w_marsh = smooth(0.0, 0.2, t) * smooth(0.18, 0.38, hum) * smooth(0.02, 0.12, c) * (1.0 - mount);
+        let w_marsh =
+            smooth(0.0, 0.2, t) * smooth(0.18, 0.38, hum) * smooth(0.02, 0.12, c) * (1.0 - mount);
         let w_moor = smooth(0.12, -0.05, t) * smooth(-0.02, -0.2, hum) * inland * (1.0 - mount);
 
         if w_dune > 0.0 {
@@ -157,13 +175,21 @@ impl Gen {
             if v > 0.0 {
                 let mid = 176.0 + 16.0 * n2(s ^ 0xA3, x / 230.0, z / 230.0);
                 let top = mid + 2.0 + 9.0 * smooth(0.0, 0.35, v) + hills * 3.0 + detail;
-                let bot = mid - v.powf(0.75) * 46.0 - 7.0 * n2(s ^ 0xA4, x / 11.0, z / 11.0).abs() * smooth(0.0, 0.12, v);
+                let bot = mid
+                    - v.powf(0.75) * 46.0
+                    - 7.0 * n2(s ^ 0xA4, x / 11.0, z / 11.0).abs() * smooth(0.0, 0.12, v);
                 if bot > h + 14.0 && top < 236.0 && top > bot {
                     isle = Some((bot, top));
                 }
             }
         }
-        Surf { h, biome, t, hum, isle }
+        Surf {
+            h,
+            biome,
+            t,
+            hum,
+            isle,
+        }
     }
 
     /// Teinte de l'herbe et du feuillage bas (sRGB).
@@ -173,10 +199,20 @@ impl Gen {
         let teal = [0.38, 0.72, 0.60];
         let violet = [0.72, 0.60, 0.70];
         let moss = [0.50, 0.68, 0.31];
-        let m = |a: [f32; 3], b: [f32; 3], t: f32| [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+        let m = |a: [f32; 3], b: [f32; 3], t: f32| {
+            [
+                lerp(a[0], b[0], t),
+                lerp(a[1], b[1], t),
+                lerp(a[2], b[2], t),
+            ]
+        };
         let mut c = m(amber, green, smooth(-0.12, 0.26, s.hum));
         c = m(c, teal, smooth(-0.1, -0.36, s.t));
-        c = m(c, violet, smooth(0.12, -0.02, s.t) * smooth(-0.04, -0.2, s.hum));
+        c = m(
+            c,
+            violet,
+            smooth(0.12, -0.02, s.t) * smooth(-0.04, -0.2, s.hum),
+        );
         c = m(c, moss, smooth(0.05, 0.25, s.t) * smooth(0.15, 0.4, s.hum));
         c
     }
@@ -188,7 +224,8 @@ impl Gen {
         let s = self.seed;
         let (x, y, z) = (x as f32, y as f32, z as f32);
         [
-            n3(s ^ 0xC1, x / 74.0, y / 42.0, z / 74.0) + 0.4 * n3(s ^ 0xC2, x / 27.0, y / 19.0, z / 27.0),
+            n3(s ^ 0xC1, x / 74.0, y / 42.0, z / 74.0)
+                + 0.4 * n3(s ^ 0xC2, x / 27.0, y / 19.0, z / 27.0),
             n3(s ^ 0xC3, x / 52.0, y / 36.0, z / 52.0),
             n3(s ^ 0xC4, x / 52.0, y / 36.0, z / 52.0),
         ]
@@ -241,7 +278,9 @@ impl Gen {
         let (ox, oz) = (cx * CS, cz * CS);
         // surface avec une marge d'un bloc pour la pente
         const W: usize = CS as usize + 2;
-        let surf: Vec<Surf> = (0..W * W).map(|i| self.surf(ox + (i % W) as i32 - 1, oz + (i / W) as i32 - 1)).collect();
+        let surf: Vec<Surf> = (0..W * W)
+            .map(|i| self.surf(ox + (i % W) as i32 - 1, oz + (i / W) as i32 - 1))
+            .collect();
         let sf = |x: i32, z: i32| &surf[(z + 1) as usize * W + (x + 1) as usize];
         let hmax = surf.iter().fold(0.0f32, |m, s| m.max(s.h)) as i32 + 2;
 
@@ -255,7 +294,11 @@ impl Gen {
             .collect();
         let cave = |x: i32, y: i32, z: i32| -> [f32; 3] {
             let (ix, iy, iz) = ((x / 4) as usize, (y / 4) as usize, (z / 4) as usize);
-            let (fx, fy, fz) = ((x % 4) as f32 * 0.25, (y % 4) as f32 * 0.25, (z % 4) as f32 * 0.25);
+            let (fx, fy, fz) = (
+                (x % 4) as f32 * 0.25,
+                (y % 4) as f32 * 0.25,
+                (z % 4) as f32 * 0.25,
+            );
             let at = |a: usize, b: usize, c: usize| &lat[(iy + b) * 81 + (iz + c) * 9 + ix + a];
             let mut o = [0.0; 3];
             for (k, v) in o.iter_mut().enumerate() {
@@ -270,43 +313,90 @@ impl Gen {
                 let s = *sf(x, z);
                 let (wx, wz) = (ox + x, oz + z);
                 let h = s.h.round() as i32;
-                let slope = (sf(x + 1, z).h - sf(x - 1, z).h).abs().max((sf(x, z + 1).h - sf(x, z - 1).h).abs());
+                let slope = (sf(x + 1, z).h - sf(x - 1, z).h)
+                    .abs()
+                    .max((sf(x, z + 1).h - sf(x, z - 1).h).abs());
                 let rnd = unit(hash2(self.seed ^ 0x99, wx, wz));
                 let snowy = self.snowy(&s, wx, wz);
                 let open = self.entrance(wx, wz) && h > SEA + 3;
                 let depth_soil = 3 + (rnd * 2.0) as i32;
                 let idx = |y: i32| (y * CS * CS + z * CS + x) as usize;
                 let steep = slope > 3.4 + rnd * 0.8;
-                for y in 0..=h.max(SEA).min(H - 1) {
+                for y in 0..=h.clamp(SEA, H - 1) {
                     if y > h {
-                        b[idx(y)] = if y == SEA && snowy && s.t < -0.5 { GLACE } else { EAU } as u16;
+                        b[idx(y)] = if y == SEA && snowy && s.t < -0.5 {
+                            GLACE
+                        } else {
+                            EAU
+                        } as u16;
                         continue;
                     }
                     let d = h - y;
-                    let mut m = if y < 50 + (rnd * 5.0) as i32 + (8.0 * n2(self.seed ^ 0x71, wx as f32 / 40.0, wz as f32 / 40.0)) as i32 { ARDOISE } else { ROCHE };
+                    let mut m = if y < 50
+                        + (rnd * 5.0) as i32
+                        + (8.0 * n2(self.seed ^ 0x71, wx as f32 / 40.0, wz as f32 / 40.0)) as i32
+                    {
+                        ARDOISE
+                    } else {
+                        ROCHE
+                    };
                     if d < depth_soil {
                         m = match s.biome {
-                            Biome::Ocean => if h < SEA - 22 { GRAVIER } else if rnd > 0.985 { ARGILE } else { SABLE },
-                            Biome::Plage => if slope > 2.6 { CRAIE } else { SABLE },
+                            Biome::Ocean => {
+                                if h < SEA - 22 {
+                                    GRAVIER
+                                } else if rnd > 0.985 {
+                                    ARGILE
+                                } else {
+                                    SABLE
+                                }
+                            }
+                            Biome::Plage => {
+                                if slope > 2.6 {
+                                    CRAIE
+                                } else {
+                                    SABLE
+                                }
+                            }
                             Biome::Dunes => SABLE,
                             Biome::Pics if steep || h > 176 => m,
                             _ if steep && h > SEA + 6 => m,
                             Biome::Marais if h <= SEA => ARGILE,
-                            _ if h < SEA => if rnd > 0.6 { GRAVIER } else { SABLE },
-                            _ => if d == 0 { HERBE } else { TERRE },
+                            _ if h < SEA => {
+                                if rnd > 0.6 {
+                                    GRAVIER
+                                } else {
+                                    SABLE
+                                }
+                            }
+                            _ => {
+                                if d == 0 {
+                                    HERBE
+                                } else {
+                                    TERRE
+                                }
+                            }
                         };
                         if snowy && d < 2 && slope < 6.0 && y >= SEA {
                             m = NEIGE;
                         }
                     } else if s.biome == Biome::Dunes && d < 26 {
                         m = GRES;
-                    } else if (s.biome == Biome::Plage || (s.biome == Biome::Ocean && h > SEA - 20)) && d < 22 {
-                        m = CRAIE;
-                    } else if s.biome == Biome::Landes && d < 14 {
+                    } else if ((s.biome == Biome::Plage
+                        || (s.biome == Biome::Ocean && h > SEA - 20))
+                        && d < 22)
+                        || (s.biome == Biome::Landes && d < 14)
+                    {
                         m = CRAIE;
                     }
                     // grottes
-                    let guard = if h < SEA + 3 { 9 } else if open { -1 } else { 6 };
+                    let guard = if h < SEA + 3 {
+                        9
+                    } else if open {
+                        -1
+                    } else {
+                        6
+                    };
                     if y > 3 && d > guard {
                         let n = cave(x, y, z);
                         let deep = 1.0 - (y as f32 / 90.0).min(1.0);
@@ -325,7 +415,15 @@ impl Gen {
                     let (bi, ti) = (bot.round() as i32, top.round() as i32);
                     for y in bi.max(1)..=ti.min(H - 2) {
                         let d = ti - y;
-                        b[idx(y)] = if d == 0 { HERBE } else if d < 4 { TERRE } else if d < 9 { CRAIE } else { ROCHE } as u16;
+                        b[idx(y)] = if d == 0 {
+                            HERBE
+                        } else if d < 4 {
+                            TERRE
+                        } else if d < 9 {
+                            CRAIE
+                        } else {
+                            ROCHE
+                        } as u16;
                     }
                 }
             }
@@ -338,7 +436,12 @@ impl Gen {
         for j in 0..8 {
             for i in 0..8 {
                 let c = self.tint(sf(i * 4 + 2, j * 4 + 2));
-                tint.push([(c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8, 255]);
+                tint.push([
+                    (c[0] * 255.0) as u8,
+                    (c[1] * 255.0) as u8,
+                    (c[2] * 255.0) as u8,
+                    255,
+                ]);
             }
         }
         (b, tint)
@@ -356,7 +459,11 @@ impl Gen {
             (GRAVIER, 7, 26, 20, 90),
         ] {
             for _ in 0..n {
-                let (mut x, mut y, mut z) = (r.range(0.0, 32.0), r.range(lo as f32, hi as f32), r.range(0.0, 32.0));
+                let (mut x, mut y, mut z) = (
+                    r.range(0.0, 32.0),
+                    r.range(lo as f32, hi as f32),
+                    r.range(0.0, 32.0),
+                );
                 let (dx, dy, dz) = (r.range(-1.0, 1.0), r.range(-0.6, 0.6), r.range(-1.0, 1.0));
                 let k = r.int(size / 2, size);
                 for _ in 0..k {
@@ -364,7 +471,7 @@ impl Gen {
                     y += dy * 0.7 + r.range(-0.8, 0.8);
                     z += dz * 0.7 + r.range(-0.8, 0.8);
                     let (i, j, l) = (x as i32, y as i32, z as i32);
-                    if x < 0.0 || z < 0.0 || i >= CS || l >= CS || j < 2 || j >= H {
+                    if x < 0.0 || z < 0.0 || i >= CS || l >= CS || !(2..H).contains(&j) {
                         continue;
                     }
                     let p = &mut b[(j * CS * CS + l * CS + i) as usize];
@@ -393,28 +500,46 @@ impl Gen {
                     continue;
                 }
                 let inside = x >= ox - 1 && z >= oz - 1 && x <= ox + CS && z <= oz + CS;
-                let s = if inside { surf[(z - oz + 1) as usize * W + (x - ox + 1) as usize] } else { self.surf(x, z) };
+                let s = if inside {
+                    surf[(z - oz + 1) as usize * W + (x - ox + 1) as usize]
+                } else {
+                    self.surf(x, z)
+                };
                 let grove = n2(self.seed ^ 0x7F, x as f32 / 48.0, z as f32 / 48.0);
                 if let Some((bot, top)) = s.isle {
                     if top - bot > 9.0 && roll < 0.22 {
                         let y = top.round() as i32 + 1;
-                        if rg.f() < 0.5 { tree_saule(&mut p, &mut rg, x, y, z) } else { tree_aubier(&mut p, &mut rg, x, y, z) }
+                        if rg.f() < 0.5 {
+                            tree_saule(&mut p, &mut rg, x, y, z)
+                        } else {
+                            tree_aubier(&mut p, &mut rg, x, y, z)
+                        }
                     }
                 }
                 let y = s.h.round() as i32 + 1;
                 if y <= SEA || y > 200 || self.entrance(x, z) || crate::ruins::bare(self, x, z) {
                     continue;
                 }
-                let slope = (self.surf(x + 2, z).h - s.h).abs().max((self.surf(x, z + 2).h - s.h).abs());
+                let slope = (self.surf(x + 2, z).h - s.h)
+                    .abs()
+                    .max((self.surf(x, z + 2).h - s.h).abs());
                 if slope > 4.2 {
                     continue;
                 }
                 match s.biome {
                     Biome::Foret if roll < 0.40 + 0.25 * grove => {
-                        if rg.f() < 0.70 { tree_cuivre(&mut p, &mut rg, x, y, z) } else { tree_aubier(&mut p, &mut rg, x, y, z) }
+                        if rg.f() < 0.70 {
+                            tree_cuivre(&mut p, &mut rg, x, y, z)
+                        } else {
+                            tree_aubier(&mut p, &mut rg, x, y, z)
+                        }
                     }
-                    Biome::Prairie if roll < 0.035 + 0.16 * smooth(0.25, 0.6, grove) => tree_aubier(&mut p, &mut rg, x, y, z),
-                    Biome::Pinede if roll < 0.36 + 0.25 * grove => tree_pin(&mut p, &mut rg, x, y, z),
+                    Biome::Prairie if roll < 0.035 + 0.16 * smooth(0.25, 0.6, grove) => {
+                        tree_aubier(&mut p, &mut rg, x, y, z)
+                    }
+                    Biome::Pinede if roll < 0.36 + 0.25 * grove => {
+                        tree_pin(&mut p, &mut rg, x, y, z)
+                    }
                     Biome::Landes if roll < 0.012 => tree_pin(&mut p, &mut rg, x, y, z),
                     Biome::Landes if roll > 0.74 => standing_stone(&mut p, &mut rg, x, y, z),
                     Biome::Marais if roll < 0.13 => tree_saule(&mut p, &mut rg, x, y, z),
@@ -426,7 +551,8 @@ impl Gen {
                             p.set(x, y + i, z, AIGUILLON);
                         }
                         if n > 3 {
-                            let (dx, dz) = [(1, 0), (-1, 0), (0, 1), (0, -1)][rg.int(0, 3) as usize];
+                            let (dx, dz) =
+                                [(1, 0), (-1, 0), (0, 1), (0, -1)][rg.int(0, 3) as usize];
                             p.set(x + dx, y + 1, z + dz, AIGUILLON);
                             p.set(x + dx, y + 2, z + dz, AIGUILLON);
                         }
@@ -449,19 +575,29 @@ impl Gen {
                     tops[1] = t.round() as i32;
                 }
                 for (i, &h) in tops.iter().enumerate() {
-                    if h < 0 || h >= H - 2 {
+                    if !(0..H - 2).contains(&h) {
                         continue;
                     }
                     let ground = id(p.get(wx, h, wz));
                     let above = id(p.get(wx, h + 1, wz));
                     if i == 1 && ground == HERBE && above == AIR {
-                        let m = if u < 0.35 { HERBES } else if u < 0.40 { FLEUR_B } else if u < 0.43 { FLEUR_A } else { AIR };
+                        let m = if u < 0.35 {
+                            HERBES
+                        } else if u < 0.40 {
+                            FLEUR_B
+                        } else if u < 0.43 {
+                            FLEUR_A
+                        } else {
+                            AIR
+                        };
                         p.set(wx, h + 1, wz, m);
                         continue;
                     }
                     if ground == HERBE && above == AIR {
                         let (grass, fl) = match s.biome {
-                            Biome::Prairie => (0.42 + 0.3 * patch, 0.05 + 0.16 * smooth(0.3, 0.6, patch)),
+                            Biome::Prairie => {
+                                (0.42 + 0.3 * patch, 0.05 + 0.16 * smooth(0.3, 0.6, patch))
+                            }
                             Biome::Foret => (0.22, 0.02),
                             Biome::Landes => (0.20, 0.22 + 0.4 * smooth(0.0, 0.5, patch)),
                             Biome::Marais => (0.34, 0.02),
@@ -469,14 +605,29 @@ impl Gen {
                             _ => (0.12, 0.01),
                         };
                         let m = if u < grass {
-                            if (s.biome == Biome::Foret || s.biome == Biome::Pinede) && k < 0.6 { FOUGERE } else { HERBES }
+                            if (s.biome == Biome::Foret || s.biome == Biome::Pinede) && k < 0.6 {
+                                FOUGERE
+                            } else {
+                                HERBES
+                            }
                         } else if u < grass + fl {
                             match s.biome {
                                 Biome::Landes => FLEUR_C,
-                                Biome::Prairie => if patch > 0.45 || k < 0.6 { FLEUR_A } else { FLEUR_B },
+                                Biome::Prairie => {
+                                    if patch > 0.45 || k < 0.6 {
+                                        FLEUR_A
+                                    } else {
+                                        FLEUR_B
+                                    }
+                                }
                                 _ => FLEUR_B,
                             }
-                        } else if u > 0.992 && matches!(s.biome, Biome::Prairie | Biome::Foret | Biome::Landes | Biome::Marais) {
+                        } else if u > 0.992
+                            && matches!(
+                                s.biome,
+                                Biome::Prairie | Biome::Foret | Biome::Landes | Biome::Marais
+                            )
+                        {
                             BUISSON
                         } else if u > 0.975 && matches!(s.biome, Biome::Marais | Biome::Foret) {
                             CHAMPI_PETIT
@@ -487,9 +638,16 @@ impl Gen {
                         if m != AIR {
                             p.set_state(wx, h + 1, wz, state(m, mt));
                         }
-                    } else if ground == SABLE && above == AIR && s.biome == Biome::Dunes && u < 0.012 {
+                    } else if ground == SABLE
+                        && above == AIR
+                        && s.biome == Biome::Dunes
+                        && u < 0.012
+                    {
                         p.set(wx, h + 1, wz, BUISSON_SEC);
-                    } else if h < SEA && above == EAU && matches!(ground, SABLE | GRAVIER | ARGILE | HERBE) {
+                    } else if h < SEA
+                        && above == EAU
+                        && matches!(ground, SABLE | GRAVIER | ARGILE | HERBE)
+                    {
                         let depth = SEA - h;
                         if depth == 1 && u < 0.12 && patch > 0.0 {
                             // roseaux : un pied dans l'eau, un au-dessus
@@ -499,7 +657,8 @@ impl Gen {
                             for i in 1..=n {
                                 p.set(wx, h + i, wz, ALGUE);
                             }
-                        } else if depth > 3 && depth < 24 && patch < -0.3 && s.t > -0.05 && u < 0.3 {
+                        } else if depth > 3 && depth < 24 && patch < -0.3 && s.t > -0.05 && u < 0.3
+                        {
                             p.set(wx, h + 1, wz, CORAIL);
                         }
                     }
@@ -511,30 +670,86 @@ impl Gen {
                     let rock = |m: u8| m == ROCHE || m == ARDOISE;
                     if c == AIR && rock(below) {
                         let q = unit(hash3(self.seed ^ 0x36, wx, y, wz));
-                        let g = n3(self.seed ^ 0x37, wx as f32 / 24.0, y as f32 / 24.0, wz as f32 / 24.0);
+                        let g = n3(
+                            self.seed ^ 0x37,
+                            wx as f32 / 24.0,
+                            y as f32 / 24.0,
+                            wz as f32 / 24.0,
+                        );
                         match self.under(wx, y, wz) {
                             Under::Jardin => {
-                                if g > -0.35 { p.set(wx, y - 1, wz, MOUSSE); }
-                                let m = if q < 0.07 { CHAMPI_PETIT } else if q < 0.16 && g > -0.2 { FOUGERE } else { AIR };
-                                if m != AIR { p.set(wx, y, wz, m); }
+                                if g > -0.35 {
+                                    p.set(wx, y - 1, wz, MOUSSE);
+                                }
+                                let m = if q < 0.07 {
+                                    CHAMPI_PETIT
+                                } else if q < 0.16 && g > -0.2 {
+                                    FOUGERE
+                                } else {
+                                    AIR
+                                };
+                                if m != AIR {
+                                    p.set(wx, y, wz, m);
+                                }
                                 if q > 0.985 && (6..26).contains(&x) && (6..26).contains(&z) {
-                                    let room = (0..16).take_while(|k| id(p.get(wx, y + k, wz)) == AIR).count() as i32;
-                                    if room > 7 { cave_champi(&mut p, wx, y, wz, room, hash3(self.seed ^ 0x38, wx, y, wz)); }
+                                    let room = (0..16)
+                                        .take_while(|k| id(p.get(wx, y + k, wz)) == AIR)
+                                        .count()
+                                        as i32;
+                                    if room > 7 {
+                                        cave_champi(
+                                            &mut p,
+                                            wx,
+                                            y,
+                                            wz,
+                                            room,
+                                            hash3(self.seed ^ 0x38, wx, y, wz),
+                                        );
+                                    }
                                 }
                             }
                             Under::Geode => {
-                                if g > -0.1 { p.set(wx, y - 1, wz, AMETHE); }
-                                if q < 0.05 + 0.2 * smooth(0.0, 0.4, g) { p.set(wx, y, wz, CRISTAL); }
+                                if g > -0.1 {
+                                    p.set(wx, y - 1, wz, AMETHE);
+                                }
+                                if q < 0.05 + 0.2 * smooth(0.0, 0.4, g) {
+                                    p.set(wx, y, wz, CRISTAL);
+                                }
                             }
                             Under::Braise => {
-                                let f = n3(self.seed ^ 0x39, wx as f32 / 9.0, y as f32 / 9.0, wz as f32 / 9.0);
-                                if f.abs() < 0.07 || f > 0.5 { p.set(wx, y - 1, wz, MAGMA); } else if q < 0.03 { p.set(wx, y, wz, STALAGMITE); }
+                                let f = n3(
+                                    self.seed ^ 0x39,
+                                    wx as f32 / 9.0,
+                                    y as f32 / 9.0,
+                                    wz as f32 / 9.0,
+                                );
+                                if f.abs() < 0.07 || f > 0.5 {
+                                    p.set(wx, y - 1, wz, MAGMA);
+                                } else if q < 0.03 {
+                                    p.set(wx, y, wz, STALAGMITE);
+                                }
                             }
                             Under::Concretions => {
-                                if q < 0.05 { p.set(wx, y, wz, STALAGMITE); } else if g > 0.42 && q < 0.13 { p.set(wx, y, wz, CHAMPI_PETIT); }
+                                if q < 0.05 {
+                                    p.set(wx, y, wz, STALAGMITE);
+                                } else if g > 0.42 && q < 0.13 {
+                                    p.set(wx, y, wz, CHAMPI_PETIT);
+                                }
                                 if q > 0.982 && (6..26).contains(&x) && (6..26).contains(&z) {
-                                    let room = (0..34).take_while(|k| id(p.get(wx, y + k, wz)) == AIR).count() as i32;
-                                    if (8..33).contains(&room) { pillar(&mut p, wx, y, wz, room, hash3(self.seed ^ 0x38, wx, y, wz)); }
+                                    let room = (0..34)
+                                        .take_while(|k| id(p.get(wx, y + k, wz)) == AIR)
+                                        .count()
+                                        as i32;
+                                    if (8..33).contains(&room) {
+                                        pillar(
+                                            &mut p,
+                                            wx,
+                                            y,
+                                            wz,
+                                            room,
+                                            hash3(self.seed ^ 0x38, wx, y, wz),
+                                        );
+                                    }
                                 }
                             }
                         }
@@ -544,10 +759,28 @@ impl Gen {
                         match self.under(wx, y, wz) {
                             Under::Jardin if q < 0.06 => {
                                 let n = 1 + (q * 120.0) as i32 % 7;
-                                for k in 1..=n { if id(p.get(wx, y - k, wz)) != AIR || id(p.get(wx, y - k - 1, wz)) != AIR { break; } p.set(wx, y - k, wz, LIANE); }
+                                for k in 1..=n {
+                                    if id(p.get(wx, y - k, wz)) != AIR
+                                        || id(p.get(wx, y - k - 1, wz)) != AIR
+                                    {
+                                        break;
+                                    }
+                                    p.set(wx, y - k, wz, LIANE);
+                                }
                             }
-                            Under::Geode if n3(self.seed ^ 0x37, wx as f32 / 11.0, y as f32 / 11.0, wz as f32 / 11.0) > 0.05 => p.set(wx, y, wz, AMETHE),
-                            Under::Concretions | Under::Braise if q < 0.10 => p.set(wx, y - 1, wz, STALACTITE),
+                            Under::Geode
+                                if n3(
+                                    self.seed ^ 0x37,
+                                    wx as f32 / 11.0,
+                                    y as f32 / 11.0,
+                                    wz as f32 / 11.0,
+                                ) > 0.05 =>
+                            {
+                                p.set(wx, y, wz, AMETHE)
+                            }
+                            Under::Concretions | Under::Braise if q < 0.10 => {
+                                p.set(wx, y - 1, wz, STALACTITE)
+                            }
                             _ => {}
                         }
                     }
@@ -559,9 +792,27 @@ impl Gen {
 
     /// Milieu souterrain.
     pub fn under(&self, x: i32, y: i32, z: i32) -> Under {
-        let a = n3(self.seed ^ 0x3B, x as f32 / 78.0, y as f32 / 46.0, z as f32 / 78.0);
-        let b = n3(self.seed ^ 0x3C, x as f32 / 64.0, y as f32 / 40.0, z as f32 / 64.0);
-        if a > 0.10 { Under::Jardin } else if a < -0.20 && y < 62 { Under::Geode } else if b > 0.16 && y < 44 { Under::Braise } else { Under::Concretions }
+        let a = n3(
+            self.seed ^ 0x3B,
+            x as f32 / 78.0,
+            y as f32 / 46.0,
+            z as f32 / 78.0,
+        );
+        let b = n3(
+            self.seed ^ 0x3C,
+            x as f32 / 64.0,
+            y as f32 / 40.0,
+            z as f32 / 64.0,
+        );
+        if a > 0.10 {
+            Under::Jardin
+        } else if a < -0.20 && y < 62 {
+            Under::Geode
+        } else if b > 0.16 && y < 44 {
+            Under::Braise
+        } else {
+            Under::Concretions
+        }
     }
     /// Cherche un point d'apparition agréable près de l'origine.
     pub fn spawn(&self) -> (i32, i32) {
@@ -571,7 +822,11 @@ impl Gen {
             let r = 14.0 * (i as f32).sqrt();
             let (x, z) = ((a.cos() * r) as i32, (a.sin() * r) as i32);
             let s = self.surf(x, z);
-            if s.isle.is_some() || self.entrance(x, z) || s.h < SEA as f32 + 4.0 || s.h > SEA as f32 + 34.0 {
+            if s.isle.is_some()
+                || self.entrance(x, z)
+                || s.h < SEA as f32 + 4.0
+                || s.h > SEA as f32 + 34.0
+            {
                 continue;
             }
             let mut score = -r * 0.012;
@@ -600,7 +855,11 @@ impl Gen {
     }
 }
 fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
-    [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]
+    [
+        lerp(a[0], b[0], t),
+        lerp(a[1], b[1], t),
+        lerp(a[2], b[2], t),
+    ]
 }
 
 /// Écrit dans une colonne en ignorant ce qui dépasse.
@@ -619,7 +878,8 @@ pub struct Painter<'a> {
 impl Painter<'_> {
     fn i(&self, x: i32, y: i32, z: i32) -> Option<usize> {
         let (lx, lz) = (x - self.ox, z - self.oz);
-        ((0..CS).contains(&lx) && (0..CS).contains(&lz) && (0..H).contains(&y)).then(|| (y * CS * CS + lz * CS + lx) as usize)
+        ((0..CS).contains(&lx) && (0..CS).contains(&lz) && (0..H).contains(&y))
+            .then(|| (y * CS * CS + lz * CS + lx) as usize)
     }
     pub fn get(&self, x: i32, y: i32, z: i32) -> u16 {
         self.i(x, y, z).map_or(0, |i| self.b[i])
@@ -635,7 +895,10 @@ impl Painter<'_> {
     /// Pose seulement dans le vide ou la petite végétation (feuillage).
     pub fn soft(&mut self, x: i32, y: i32, z: i32, m: u8) {
         if let Some(i) = self.i(x, y, z) {
-            if matches!(id(self.b[i]), AIR | HERBES | FOUGERE | FLEUR_A | FLEUR_B | FLEUR_C) {
+            if matches!(
+                id(self.b[i]),
+                AIR | HERBES | FOUGERE | FLEUR_A | FLEUR_B | FLEUR_C
+            ) {
                 self.b[i] = m as u16;
             }
         }
@@ -645,7 +908,9 @@ impl Painter<'_> {
         for y in (c[1] - r[1]).floor() as i32..=(c[1] + r[1]).ceil() as i32 {
             for z in (c[2] - r[2]).floor() as i32..=(c[2] + r[2]).ceil() as i32 {
                 for x in (c[0] - r[0]).floor() as i32..=(c[0] + r[0]).ceil() as i32 {
-                    let d = ((x as f32 - c[0]) / r[0]).powi(2) + ((y as f32 - c[1]) / r[1]).powi(2) + ((z as f32 - c[2]) / r[2]).powi(2);
+                    let d = ((x as f32 - c[0]) / r[0]).powi(2)
+                        + ((y as f32 - c[1]) / r[1]).powi(2)
+                        + ((z as f32 - c[2]) / r[2]).powi(2);
                     if d < 0.78 + 0.34 * unit(hash3(salt, x, y, z)) {
                         self.soft(x, y, z, m);
                     }
@@ -660,15 +925,34 @@ pub fn tree_aubier(p: &mut Painter, r: &mut Rng, x: i32, y: i32, z: i32) {
     let h = if big { r.int(9, 12) } else { r.int(5, 7) };
     let (fx, fz) = (x as f32, z as f32);
     let k = if big { 1.55 } else { 1.0 };
-    p.blob([fx, (y + h) as f32, fz], [3.1 * k, 2.4 * k, 3.1 * k], FEUILLES_AUBIER, r);
+    p.blob(
+        [fx, (y + h) as f32, fz],
+        [3.1 * k, 2.4 * k, 3.1 * k],
+        FEUILLES_AUBIER,
+        r,
+    );
     for _ in 0..if big { 5 } else { 2 } {
-        let a = r.range(0.0, 6.28);
+        let a = r.range(0.0, std::f32::consts::TAU);
         let d = 2.0 * k;
-        p.blob([fx + a.cos() * d, (y + h) as f32 - r.range(0.2, 1.6) * k, fz + a.sin() * d], [2.2 * k, 1.6 * k, 2.2 * k], FEUILLES_AUBIER, r);
+        p.blob(
+            [
+                fx + a.cos() * d,
+                (y + h) as f32 - r.range(0.2, 1.6) * k,
+                fz + a.sin() * d,
+            ],
+            [2.2 * k, 1.6 * k, 2.2 * k],
+            FEUILLES_AUBIER,
+            r,
+        );
         if big {
             for i in 0..4 {
                 let q = i as f32;
-                p.set(x + (a.cos() * q) as i32, y + h - 5 + i, z + (a.sin() * q) as i32, TRONC_AUBIER);
+                p.set(
+                    x + (a.cos() * q) as i32,
+                    y + h - 5 + i,
+                    z + (a.sin() * q) as i32,
+                    TRONC_AUBIER,
+                );
             }
         }
     }
@@ -688,10 +972,15 @@ pub fn tree_cuivre(p: &mut Painter, r: &mut Rng, x: i32, y: i32, z: i32) {
     let n = if h > 11 { 3 } else { 2 };
     for i in 0..n {
         let yy = (y + h) as f32 - i as f32 * 3.4;
-        let a = r.range(0.0, 6.28);
+        let a = r.range(0.0, std::f32::consts::TAU);
         let off = if i == 0 { 0.0 } else { 1.6 };
         let rad = 3.0 + i as f32 * 0.7 + r.range(-0.3, 0.5);
-        p.blob([fx + a.cos() * off, yy, fz + a.sin() * off], [rad, 1.35, rad], FEUILLES_CUIVRE, r);
+        p.blob(
+            [fx + a.cos() * off, yy, fz + a.sin() * off],
+            [rad, 1.35, rad],
+            FEUILLES_CUIVRE,
+            r,
+        );
     }
     for i in -1..h {
         p.set(x, y + i, z, TRONC_CUIVRE);
@@ -723,7 +1012,12 @@ pub fn tree_saule(p: &mut Painter, r: &mut Rng, x: i32, y: i32, z: i32) {
     let (fx, fz) = (x as f32, z as f32);
     let rad = r.range(3.6, 4.8);
     p.blob([fx, (y + h) as f32, fz], [rad, 2.0, rad], FEUILLES_SAULE, r);
-    p.blob([fx, (y + h) as f32 + 1.2, fz], [rad * 0.6, 1.8, rad * 0.6], FEUILLES_SAULE, r);
+    p.blob(
+        [fx, (y + h) as f32 + 1.2, fz],
+        [rad * 0.6, 1.8, rad * 0.6],
+        FEUILLES_SAULE,
+        r,
+    );
     // rideaux de feuilles pendantes
     let ri = rad.ceil() as i32;
     for dz in -ri..=ri {
@@ -771,11 +1065,15 @@ fn cave_champi(p: &mut Painter, x: i32, y: i32, z: i32, room: i32, h: u32) {
             if d <= r * r + 1 {
                 let edge = d > (r - 1) * (r - 1);
                 p.soft(x + dx, y + n - edge as i32, z + dz, CHAMPI_CHAPEAU);
-                if edge && (h >> (dx & 7) & 3) == 0 { p.soft(x + dx, y + n - 2, z + dz, LIANE); }
+                if edge && (h >> (dx & 7) & 3) == 0 {
+                    p.soft(x + dx, y + n - 2, z + dz, LIANE);
+                }
             }
         }
     }
-    for i in 0..n { p.set(x, y + i, z, CHAMPI_PIED); }
+    for i in 0..n {
+        p.set(x, y + i, z, CHAMPI_PIED);
+    }
 }
 /// Colonne naturelle : deux cônes qui se rejoignent.
 fn pillar(p: &mut Painter, x: i32, y: i32, z: i32, room: i32, h: u32) {
@@ -787,7 +1085,20 @@ fn pillar(p: &mut Painter, x: i32, y: i32, z: i32, room: i32, h: u32) {
         for dz in -c..=c {
             for dx in -c..=c {
                 let j = unit(hash3(h, x + dx, i, z + dz)) * 0.5;
-                if ((dx * dx + dz * dz) as f32).sqrt() < r + j - 0.2 { p.soft(x + dx, y + i, z + dz, if i % 9 < 2 { CRAIE } else if y < 50 { ARDOISE } else { ROCHE }); }
+                if ((dx * dx + dz * dz) as f32).sqrt() < r + j - 0.2 {
+                    p.soft(
+                        x + dx,
+                        y + i,
+                        z + dz,
+                        if i % 9 < 2 {
+                            CRAIE
+                        } else if y < 50 {
+                            ARDOISE
+                        } else {
+                            ROCHE
+                        },
+                    );
+                }
             }
         }
     }
@@ -800,7 +1111,12 @@ fn standing_stone(p: &mut Painter, r: &mut Rng, x: i32, y: i32, z: i32) {
             if i == h - 1 && w == 1 && r.f() < 0.6 {
                 continue;
             }
-            p.set(x + if along { w } else { 0 }, y + i, z + if along { 0 } else { w }, if i == 1 && h > 4 { BRIQUE_ANC } else { ARDOISE });
+            p.set(
+                x + if along { w } else { 0 },
+                y + i,
+                z + if along { 0 } else { w },
+                if i == 1 && h > 4 { BRIQUE_ANC } else { ARDOISE },
+            );
         }
     }
 }

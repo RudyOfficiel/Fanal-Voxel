@@ -9,12 +9,33 @@ pub const FLAT: u32 = 1000;
 pub const LUM: u32 = 1001;
 
 fn normal(i: usize) -> [f32; 3] {
-    const S: f32 = 0.7071;
-    [[1., 0., 0.], [-1., 0., 0.], [0., 1., 0.], [0., -1., 0.], [0., 0., 1.], [0., 0., -1.], [S, 0., S], [S, 0., -S],
-     [0., S, S], [-S, S, 0.], [0., S, -S], [S, S, 0.], [0., -S, S], [-S, -S, 0.], [0., -S, -S], [S, -S, 0.]][i & 15]
+    const S: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    [
+        [1., 0., 0.],
+        [-1., 0., 0.],
+        [0., 1., 0.],
+        [0., -1., 0.],
+        [0., 0., 1.],
+        [0., 0., -1.],
+        [S, 0., S],
+        [S, 0., -S],
+        [0., S, S],
+        [-S, S, 0.],
+        [0., S, -S],
+        [S, S, 0.],
+        [0., -S, S],
+        [-S, -S, 0.],
+        [0., -S, -S],
+        [S, -S, 0.],
+    ][i & 15]
 }
 pub fn n8(n: [f32; 3]) -> [i8; 4] {
-    [(n[0] * 127.0) as i8, (n[1] * 127.0) as i8, (n[2] * 127.0) as i8, 0]
+    [
+        (n[0] * 127.0) as i8,
+        (n[1] * 127.0) as i8,
+        (n[2] * 127.0) as i8,
+        0,
+    ]
 }
 fn tri(q: [EV; 4], out: &mut Vec<EV>) {
     out.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
@@ -34,8 +55,17 @@ pub fn to_ev(m: &MeshOut, off: Vec3) -> Vec<EV> {
         };
         let ao = |c: [u8; 3]| {
             // coin -> indice d'occlusion (boucle 00,10,11,01 sur les axes du plan)
-            let (a, b) = match face / 2 { 0 => (c[2], c[1]), 1 => (c[0], c[2]), _ => (c[0], c[1]) };
-            let k = match (a, b) { (0, 0) => 0, (1, 0) => 1, (1, 1) => 2, _ => 3 };
+            let (a, b) = match face / 2 {
+                0 => (c[2], c[1]),
+                1 => (c[0], c[2]),
+                _ => (c[0], c[1]),
+            };
+            let k = match (a, b) {
+                (0, 0) => 0,
+                (1, 0) => 1,
+                (1, 1) => 2,
+                _ => 3,
+            };
             0.52 + 0.16 * (q[1] >> (10 + k * 2) & 3) as f32
         };
         let v = face_corners(face).map(|c| {
@@ -50,15 +80,27 @@ pub fn to_ev(m: &MeshOut, off: Vec3) -> Vec<EV> {
                 _ => [-l.x, -l.y],
             };
             let k = (ao(c) * 255.0) as u8;
-            EV { p: p.into(), n: n8(normal(face)), uv, col: [k, k, k, 0], tex: q[1] & 1023 }
+            EV {
+                p: p.into(),
+                n: n8(normal(face)),
+                uv,
+                col: [k, k, k, 0],
+                tex: q[1] & 1023,
+            }
         });
         tri(v, &mut out);
     }
     let mut dv = |l: &[DV]| {
-        for q in l.chunks_exact(4) {
+        for q in l.as_chunks::<4>().0 {
             let v = [q[0], q[1], q[2], q[3]].map(|d| {
                 let p = Vec3::new(d.p[0] as f32, d.p[1] as f32, d.p[2] as f32) / 512.0 - 4.0 + off;
-                EV { p: p.into(), n: n8(normal(d.n as usize & 15)), uv: [d.uv[0] as f32 / 32.0, d.uv[1] as f32 / 32.0], col: [d.ao, d.ao, d.ao, 0], tex: d.tex as u32 }
+                EV {
+                    p: p.into(),
+                    n: n8(normal(d.n as usize & 15)),
+                    uv: [d.uv[0] as f32 / 32.0, d.uv[1] as f32 / 32.0],
+                    col: [d.ao, d.ao, d.ao, 0],
+                    tex: d.tex as u32,
+                }
             });
             tri(v, &mut out);
         }
@@ -76,8 +118,18 @@ pub fn block(s: State) -> Vec<EV> {
 pub fn cuboid(a: Vec3, b: Vec3, col: [u8; 4], tex: u32, out: &mut Vec<EV>) {
     for f in 0..6 {
         let v = face_corners(f).map(|c| {
-            let p = [if c[0] == 1 { b.x } else { a.x }, if c[1] == 1 { b.y } else { a.y }, if c[2] == 1 { b.z } else { a.z }];
-            EV { p, n: n8(normal(f)), uv: [0.0; 2], col, tex }
+            let p = [
+                if c[0] == 1 { b.x } else { a.x },
+                if c[1] == 1 { b.y } else { a.y },
+                if c[2] == 1 { b.z } else { a.z },
+            ];
+            EV {
+                p,
+                n: n8(normal(f)),
+                uv: [0.0; 2],
+                col,
+                tex,
+            }
         });
         tri(v, out);
     }
@@ -94,12 +146,26 @@ pub fn extrude(px: &dyn Fn(i32, i32) -> Option<[u8; 3]>, n: i32, lum: bool) -> V
             let b = a + Vec3::new(s, s, 2.0 * t);
             for f in 0..6 {
                 let nb = [(1, 0), (-1, 0), (0, -1), (0, 1), (9, 9), (9, 9)][f];
-                if nb != (9, 9) && (0..n).contains(&(x + nb.0)) && (0..n).contains(&(y + nb.1)) && px(x + nb.0, y + nb.1).is_some() {
+                if nb != (9, 9)
+                    && (0..n).contains(&(x + nb.0))
+                    && (0..n).contains(&(y + nb.1))
+                    && px(x + nb.0, y + nb.1).is_some()
+                {
                     continue;
                 }
                 let v = face_corners(f).map(|k| {
-                    let p = [if k[0] == 1 { b.x } else { a.x }, if k[1] == 1 { b.y } else { a.y }, if k[2] == 1 { b.z } else { a.z }];
-                    EV { p, n: n8(normal(f)), uv: [0.0; 2], col: [c[0], c[1], c[2], if lum { 120 } else { 0 }], tex: FLAT }
+                    let p = [
+                        if k[0] == 1 { b.x } else { a.x },
+                        if k[1] == 1 { b.y } else { a.y },
+                        if k[2] == 1 { b.z } else { a.z },
+                    ];
+                    EV {
+                        p,
+                        n: n8(normal(f)),
+                        uv: [0.0; 2],
+                        col: [c[0], c[1], c[2], if lum { 120 } else { 0 }],
+                        tex: FLAT,
+                    }
                 });
                 tri(v, &mut out);
             }
@@ -115,9 +181,15 @@ pub fn icon(v: &[EV], n: usize, rot: Mat3, scale: f32, off: Vec3) -> Vec<u8> {
     let mut col = vec![[0.0f32; 4]; w * w];
     let mut z = vec![f32::MIN; w * w];
     let sun = Vec3::new(0.35, 0.8, 0.55).normalize();
-    for t in v.chunks_exact(3) {
-        let p: Vec<Vec3> = t.iter().map(|e| (rot * (Vec3::from(e.p) + off)) * scale).collect();
-        let s: Vec<(f32, f32)> = p.iter().map(|p| ((p.x + 0.5) * w as f32, (0.5 - p.y) * w as f32)).collect();
+    for t in v.as_chunks::<3>().0 {
+        let p: Vec<Vec3> = t
+            .iter()
+            .map(|e| (rot * (Vec3::from(e.p) + off)) * scale)
+            .collect();
+        let s: Vec<(f32, f32)> = p
+            .iter()
+            .map(|p| ((p.x + 0.5) * w as f32, (0.5 - p.y) * w as f32))
+            .collect();
         let area = (s[1].0 - s[0].0) * (s[2].1 - s[0].1) - (s[2].0 - s[0].0) * (s[1].1 - s[0].1);
         if area.abs() < 1e-6 {
             continue;
@@ -131,7 +203,9 @@ pub fn icon(v: &[EV], n: usize, rot: Mat3, scale: f32, off: Vec3) -> Vec<u8> {
         for y in y0..y1 {
             for x in x0..x1 {
                 let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-                let e = |a: (f32, f32), b: (f32, f32)| ((b.0 - a.0) * (py - a.1) - (px - a.0) * (b.1 - a.1)) / area;
+                let e = |a: (f32, f32), b: (f32, f32)| {
+                    ((b.0 - a.0) * (py - a.1) - (px - a.0) * (b.1 - a.1)) / area
+                };
                 let (k2, k0, k1) = (e(s[0], s[1]), e(s[1], s[2]), e(s[2], s[0]));
                 if k0 < 0.0 || k1 < 0.0 || k2 < 0.0 {
                     continue;
@@ -142,12 +216,23 @@ pub fn icon(v: &[EV], n: usize, rot: Mat3, scale: f32, off: Vec3) -> Vec<u8> {
                     continue;
                 }
                 let tex = t[0].tex;
-                let vc: [f32; 3] = std::array::from_fn(|j| (t[0].col[j] as f32 * k0 + t[1].col[j] as f32 * k1 + t[2].col[j] as f32 * k2) / 255.0);
+                let vc: [f32; 3] = std::array::from_fn(|j| {
+                    (t[0].col[j] as f32 * k0 + t[1].col[j] as f32 * k1 + t[2].col[j] as f32 * k2)
+                        / 255.0
+                });
                 let mut c = if tex < FLAT {
                     let u = t[0].uv[0] * k0 + t[1].uv[0] * k1 + t[2].uv[0] * k2;
                     let vv = t[0].uv[1] * k0 + t[1].uv[1] * k1 + t[2].uv[1] * k2;
-                    let mut q = textures::texel(tex as u16, (u * 32.0).floor() as i32, (vv * 32.0).floor() as i32);
-                    if tex == tx::HERBE_H as u32 || tex == tx::HERBE_C as u32 || tex == tx::HERBES as u32 || tex == tx::FOUGERE as u32 {
+                    let mut q = textures::texel(
+                        tex as u16,
+                        (u * 32.0).floor() as i32,
+                        (vv * 32.0).floor() as i32,
+                    );
+                    if tex == tx::HERBE_H as u32
+                        || tex == tx::HERBE_C as u32
+                        || tex == tx::HERBES as u32
+                        || tex == tx::FOUGERE as u32
+                    {
                         if q[3] > 0.5 {
                             q = [q[0] * 0.62, q[1] * 0.74, q[2] * 0.38, 1.0];
                         } else if tex < tx::HERBES as u32 {
@@ -157,7 +242,12 @@ pub fn icon(v: &[EV], n: usize, rot: Mat3, scale: f32, off: Vec3) -> Vec<u8> {
                     if q[3] < 0.1 {
                         continue;
                     }
-                    [q[0] * vc[0], q[1] * vc[1], q[2] * vc[2], if q[3] < 0.9 { 0.55 } else { 1.0 }]
+                    [
+                        q[0] * vc[0],
+                        q[1] * vc[1],
+                        q[2] * vc[2],
+                        if q[3] < 0.9 { 0.55 } else { 1.0 },
+                    ]
                 } else {
                     [vc[0], vc[1], vc[2], 1.0]
                 };
@@ -185,7 +275,11 @@ pub fn icon(v: &[EV], n: usize, rot: Mat3, scale: f32, off: Vec3) -> Vec<u8> {
             }
             let o = (y * n + x) * 4;
             for k in 0..3 {
-                out[o + k] = if a[3] > 0.0 { (a[k] / a[3] * 255.0) as u8 } else { 0 };
+                out[o + k] = if a[3] > 0.0 {
+                    (a[k] / a[3] * 255.0) as u8
+                } else {
+                    0
+                };
             }
             out[o + 3] = (a[3] / (SS * SS) as f32 * 255.0) as u8;
         }

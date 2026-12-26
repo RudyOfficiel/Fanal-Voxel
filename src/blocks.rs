@@ -17,7 +17,14 @@ pub fn state(id: u8, meta: u8) -> State {
     id as u16 | (meta as u16) << 8
 }
 
-macro_rules! ids { ($($n:ident = $v:expr),* $(,)?) => { $(pub const $n: u8 = $v;)* } }
+// Les identifiants sont numérotés dans l'ordre des tables et des sauvegardes : on garde aussi
+// ceux que le générateur ne pose pas encore, pour que les numéros des autres ne bougent jamais.
+macro_rules! ids {
+    ($($n:ident = $v:expr),* $(,)?) => {
+        $(#[allow(dead_code)]
+        pub const $n: u8 = $v;)*
+    };
+}
 ids! {
     AIR=0, ROCHE=1, TERRE=2, HERBE=3, SABLE=4, EAU=5, GRES=6, GRAVIER=7, NEIGE=8, GLACE=9, ARGILE=10,
     ARDOISE=11, CRAIE=12, TRONC_AUBIER=13, TRONC_CUIVRE=14, TRONC_PIN=15, TRONC_SAULE=16,
@@ -99,6 +106,7 @@ pub struct Block {
 }
 
 pub mod tx {
+    #![allow(dead_code)] // cases de l'atlas nommées même quand aucune texture ne les référence encore
     macro_rules! t { ($($n:ident = $v:expr),* $(,)?) => { $(pub const $n: u16 = $v;)* } }
     t! {
         ROCHE=0, TERRE=1, HERBE_H=2, HERBE_C=3, SABLE=4, EAU=5, GRES_C=6, GRES_H=7, GRAVIER=8, NEIGE=9,
@@ -131,7 +139,10 @@ pub struct Flat {
 static FLAT: OnceLock<Flat> = OnceLock::new();
 pub fn flat() -> &'static Flat {
     FLAT.get_or_init(|| {
-        let mut f = Flat { opaque: [false; 256], emit: [[0; 3]; 256] };
+        let mut f = Flat {
+            opaque: [false; 256],
+            emit: [[0; 3]; 256],
+        };
         for (i, b) in table().iter().enumerate() {
             f.opaque[i] = b.opaque;
             f.emit[i] = b.light;
@@ -148,10 +159,17 @@ pub fn opaque(f: &Flat, s: State) -> bool {
 pub fn emission(f: &Flat, s: State) -> [u8; 3] {
     let i = id(s);
     // une lanterne éteinte ou un fourneau froid n'éclairent pas
-    if (i == LANTERNE && meta(s) & 1 == 1) || (i == FOURNEAU && meta(s) & 8 == 0) || (i == COEUR && meta(s) & 1 == 0) || (i == FOYER && meta(s) & 1 == 0) || (i == VEILLEUSE && meta(s) & 1 == 0) {
+    if (i == LANTERNE && meta(s) & 1 == 1)
+        || (i == FOURNEAU && meta(s) & 8 == 0)
+        || (i == COEUR && meta(s) & 1 == 0)
+        || (i == FOYER && meta(s) & 1 == 0)
+        || (i == VEILLEUSE && meta(s) & 1 == 0)
+    {
         return [0; 3];
     }
-    if i == RAYON { return LUEURS[(meta(s) & 3) as usize]; }
+    if i == RAYON {
+        return LUEURS[(meta(s) & 3) as usize];
+    }
     f.emit[i as usize]
 }
 
@@ -170,115 +188,641 @@ pub fn filtre(s: State) -> [u16; 3] {
 
 fn build() -> Vec<Block> {
     let air = Block {
-        name: "Air", tex: [0; 6], kind: Kind::Air, opaque: false, solid: false, light: [0; 3], hard: 0.0,
-        tool: Tool::None, tier: 0, snd: Snd::Stone, sculpt: false, tint: false,
+        name: "Air",
+        tex: [0; 6],
+        kind: Kind::Air,
+        opaque: false,
+        solid: false,
+        light: [0; 3],
+        hard: 0.0,
+        tool: Tool::None,
+        tier: 0,
+        snd: Snd::Stone,
+        sculpt: false,
+        tint: false,
     };
     let mut v = vec![air.clone(); 256];
     let all = |t: u16| [t; 6];
     let col = |side: u16, top: u16| [side, side, top, top, side, side];
     let cube = |name, tex, hard, tool, tier, snd| Block {
-        name, tex, kind: Kind::Cube, opaque: true, solid: true, hard, tool, tier, snd, ..air.clone()
+        name,
+        tex,
+        kind: Kind::Cube,
+        opaque: true,
+        solid: true,
+        hard,
+        tool,
+        tier,
+        snd,
+        ..air.clone()
     };
     use Snd::*;
     use Tool::*;
     let mut set = |i: u8, b: Block| v[i as usize] = b;
     set(ROCHE, cube("Roche", all(tx::ROCHE), 1.5, Pick, 1, Stone));
-    set(ARDOISE, cube("Ardoise", all(tx::ARDOISE), 2.2, Pick, 1, Stone));
+    set(
+        ARDOISE,
+        cube("Ardoise", all(tx::ARDOISE), 2.2, Pick, 1, Stone),
+    );
     set(CRAIE, cube("Craie", all(tx::CRAIE), 1.2, Pick, 1, Stone));
-    set(GRES, cube("Grès", col(tx::GRES_C, tx::GRES_H), 1.2, Pick, 1, Stone));
+    set(
+        GRES,
+        cube("Grès", col(tx::GRES_C, tx::GRES_H), 1.2, Pick, 1, Stone),
+    );
     set(TERRE, cube("Terre", all(tx::TERRE), 0.55, Shovel, 0, Dirt));
-    set(HERBE, Block { tint: true, ..cube("Herbe", [tx::HERBE_C, tx::HERBE_C, tx::HERBE_H, tx::TERRE, tx::HERBE_C, tx::HERBE_C], 0.6, Shovel, 0, Grass) });
+    set(
+        HERBE,
+        Block {
+            tint: true,
+            ..cube(
+                "Herbe",
+                [
+                    tx::HERBE_C,
+                    tx::HERBE_C,
+                    tx::HERBE_H,
+                    tx::TERRE,
+                    tx::HERBE_C,
+                    tx::HERBE_C,
+                ],
+                0.6,
+                Shovel,
+                0,
+                Grass,
+            )
+        },
+    );
     set(SABLE, cube("Sable", all(tx::SABLE), 0.5, Shovel, 0, Sand));
-    set(GRAVIER, cube("Gravier", all(tx::GRAVIER), 0.6, Shovel, 0, Sand));
+    set(
+        GRAVIER,
+        cube("Gravier", all(tx::GRAVIER), 0.6, Shovel, 0, Sand),
+    );
     set(NEIGE, cube("Neige", all(tx::NEIGE), 0.35, Shovel, 0, Snow));
-    set(ARGILE, cube("Argile", all(tx::ARGILE), 0.6, Shovel, 0, Dirt));
-    set(GLACE, Block { opaque: false, kind: Kind::Glass, ..cube("Glace", all(tx::GLACE), 0.5, Pick, 0, Glass) });
-    set(EAU, Block { name: "Eau", tex: all(tx::EAU), kind: Kind::Water, snd: Water, ..air.clone() });
+    set(
+        ARGILE,
+        cube("Argile", all(tx::ARGILE), 0.6, Shovel, 0, Dirt),
+    );
+    set(
+        GLACE,
+        Block {
+            opaque: false,
+            kind: Kind::Glass,
+            ..cube("Glace", all(tx::GLACE), 0.5, Pick, 0, Glass)
+        },
+    );
+    set(
+        EAU,
+        Block {
+            name: "Eau",
+            tex: all(tx::EAU),
+            kind: Kind::Water,
+            snd: Water,
+            ..air.clone()
+        },
+    );
     for (k, (n_t, n_f, n_p)) in [
         ("Tronc d'aubier", "Feuilles d'aubier", "Planches d'aubier"),
         ("Tronc cuivré", "Feuilles cuivrées", "Planches cuivrées"),
-        ("Tronc de pin bleu", "Aiguilles de pin bleu", "Planches de pin bleu"),
-        ("Tronc de saule blanc", "Feuilles de saule", "Planches de saule"),
-    ].into_iter().enumerate() {
+        (
+            "Tronc de pin bleu",
+            "Aiguilles de pin bleu",
+            "Planches de pin bleu",
+        ),
+        (
+            "Tronc de saule blanc",
+            "Feuilles de saule",
+            "Planches de saule",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let k16 = k as u16;
         let k = k as u8;
-        set(TRONC_AUBIER + k, cube(n_t, col(tx::TRONC_C + k16, tx::TRONC_B + k16), 1.6, Axe, 0, Wood));
-        set(FEUILLES_AUBIER + k, Block { kind: Kind::Leaves, opaque: false, ..cube(n_f, all(tx::FEUILLES + k16), 0.25, None, 0, Leaf) });
-        set(PL_AUBIER + k, Block { sculpt: true, ..cube(n_p, all(tx::PLANCHES + k16), 1.4, Axe, 0, Wood) });
+        set(
+            TRONC_AUBIER + k,
+            cube(
+                n_t,
+                col(tx::TRONC_C + k16, tx::TRONC_B + k16),
+                1.6,
+                Axe,
+                0,
+                Wood,
+            ),
+        );
+        set(
+            FEUILLES_AUBIER + k,
+            Block {
+                kind: Kind::Leaves,
+                opaque: false,
+                ..cube(n_f, all(tx::FEUILLES + k16), 0.25, None, 0, Leaf)
+            },
+        );
+        set(
+            PL_AUBIER + k,
+            Block {
+                sculpt: true,
+                ..cube(n_p, all(tx::PLANCHES + k16), 1.4, Axe, 0, Wood)
+            },
+        );
     }
-    set(CHAMPI_PIED, cube("Pied de lampignon", all(tx::CHAMPI_PIED), 0.7, Axe, 0, Wool));
-    set(CHAMPI_CHAPEAU, Block { light: [2, 9, 8], ..cube("Chapeau de lampignon", all(tx::CHAMPI_CHAPEAU), 0.6, Axe, 0, Wool) });
-    set(MIN_HOUILLE, cube("Filon de houille", all(tx::HOUILLE), 1.8, Pick, 1, Stone));
-    set(MIN_CUIVRE, cube("Filon de cuivre", all(tx::CUIVRE), 2.2, Pick, 2, Stone));
-    set(MIN_FER, cube("Filon de fer", all(tx::FER), 2.6, Pick, 2, Stone));
-    set(MIN_LUMINITE, Block { light: [9, 7, 3], ..cube("Filon de luminite", all(tx::LUMINITE), 3.0, Pick, 3, Stone) });
+    set(
+        CHAMPI_PIED,
+        cube("Pied de lampignon", all(tx::CHAMPI_PIED), 0.7, Axe, 0, Wool),
+    );
+    set(
+        CHAMPI_CHAPEAU,
+        Block {
+            light: [2, 9, 8],
+            ..cube(
+                "Chapeau de lampignon",
+                all(tx::CHAMPI_CHAPEAU),
+                0.6,
+                Axe,
+                0,
+                Wool,
+            )
+        },
+    );
+    set(
+        MIN_HOUILLE,
+        cube("Filon de houille", all(tx::HOUILLE), 1.8, Pick, 1, Stone),
+    );
+    set(
+        MIN_CUIVRE,
+        cube("Filon de cuivre", all(tx::CUIVRE), 2.2, Pick, 2, Stone),
+    );
+    set(
+        MIN_FER,
+        cube("Filon de fer", all(tx::FER), 2.6, Pick, 2, Stone),
+    );
+    set(
+        MIN_LUMINITE,
+        Block {
+            light: [9, 7, 3],
+            ..cube("Filon de luminite", all(tx::LUMINITE), 3.0, Pick, 3, Stone)
+        },
+    );
     let sc = |b: Block| Block { sculpt: true, ..b };
-    set(MOELLON, sc(cube("Moellon", all(tx::MOELLON), 1.6, Pick, 1, Stone)));
-    set(BRIQUE_ROCHE, sc(cube("Pierre taillée", all(tx::BRIQUE_ROCHE), 1.8, Pick, 1, Stone)));
-    set(BRIQUE, sc(cube("Briques", all(tx::BRIQUE), 1.8, Pick, 1, Stone)));
-    set(VERRE, Block { opaque: false, kind: Kind::Glass, sculpt: true, ..cube("Verre", all(tx::VERRE), 0.3, None, 0, Glass) });
-    set(CHAUME, sc(cube("Chaume", all(tx::CHAUME), 0.4, None, 0, Grass)));
-    set(LAINE, sc(cube("Laine écrue", all(tx::LAINE), 0.5, None, 0, Wool)));
-    set(LAINE_ROUGE, sc(cube("Laine garance", all(tx::LAINE_R), 0.5, None, 0, Wool)));
-    set(LAINE_BLEUE, sc(cube("Laine pastel", all(tx::LAINE_B), 0.5, None, 0, Wool)));
-    set(TUILE_CUIVRE, sc(cube("Tuiles de cuivre", all(tx::TUILE), 1.6, Pick, 1, Stone)));
-    set(BLOC_LUMINITE, Block { light: [15, 13, 8], ..cube("Bloc de luminite", all(tx::BLOC_LUM), 1.5, Pick, 1, Glass) });
-    set(ETABLI, cube("Établi", [tx::ETABLI_C, tx::ETABLI_C, tx::ETABLI_H, tx::PLANCHES, tx::ETABLI_C, tx::ETABLI_C], 1.4, Axe, 0, Wood));
+    set(
+        MOELLON,
+        sc(cube("Moellon", all(tx::MOELLON), 1.6, Pick, 1, Stone)),
+    );
+    set(
+        BRIQUE_ROCHE,
+        sc(cube(
+            "Pierre taillée",
+            all(tx::BRIQUE_ROCHE),
+            1.8,
+            Pick,
+            1,
+            Stone,
+        )),
+    );
+    set(
+        BRIQUE,
+        sc(cube("Briques", all(tx::BRIQUE), 1.8, Pick, 1, Stone)),
+    );
+    set(
+        VERRE,
+        Block {
+            opaque: false,
+            kind: Kind::Glass,
+            sculpt: true,
+            ..cube("Verre", all(tx::VERRE), 0.3, None, 0, Glass)
+        },
+    );
+    set(
+        CHAUME,
+        sc(cube("Chaume", all(tx::CHAUME), 0.4, None, 0, Grass)),
+    );
+    set(
+        LAINE,
+        sc(cube("Laine écrue", all(tx::LAINE), 0.5, None, 0, Wool)),
+    );
+    set(
+        LAINE_ROUGE,
+        sc(cube("Laine garance", all(tx::LAINE_R), 0.5, None, 0, Wool)),
+    );
+    set(
+        LAINE_BLEUE,
+        sc(cube("Laine pastel", all(tx::LAINE_B), 0.5, None, 0, Wool)),
+    );
+    set(
+        TUILE_CUIVRE,
+        sc(cube(
+            "Tuiles de cuivre",
+            all(tx::TUILE),
+            1.6,
+            Pick,
+            1,
+            Stone,
+        )),
+    );
+    set(
+        BLOC_LUMINITE,
+        Block {
+            light: [15, 13, 8],
+            ..cube("Bloc de luminite", all(tx::BLOC_LUM), 1.5, Pick, 1, Glass)
+        },
+    );
+    set(
+        ETABLI,
+        cube(
+            "Établi",
+            [
+                tx::ETABLI_C,
+                tx::ETABLI_C,
+                tx::ETABLI_H,
+                tx::PLANCHES,
+                tx::ETABLI_C,
+                tx::ETABLI_C,
+            ],
+            1.4,
+            Axe,
+            0,
+            Wood,
+        ),
+    );
     // la face avant du fourneau est choisie par l'orientation (voir face_tex)
-    set(FOURNEAU, Block { light: [13, 8, 3], ..cube("Fourneau", all(tx::FOUR_C), 2.0, Pick, 1, Stone) });
-    set(COFFRE, Block { kind: Kind::Chest, opaque: false, ..cube("Coffre", col(tx::COFFRE_C, tx::COFFRE_H), 1.4, Axe, 0, Wood) });
-    set(COUCHE, Block { kind: Kind::Bed, opaque: false, ..cube("Couche de voyage", col(tx::COUCHE_C, tx::COUCHE_H), 0.4, None, 0, Wool) });
-    set(TORCHE, Block { name: "Torche", tex: all(tx::TORCHE), kind: Kind::Torch, light: [14, 10, 5], hard: 0.05, snd: Wood, ..air.clone() });
-    set(LANTERNE, Block { kind: Kind::Lamp, opaque: false, light: [15, 12, 7], ..cube("Lanterne", col(tx::LANT_ON, tx::METAL), 0.4, None, 0, Glass) });
-    set(PORTE, Block { kind: Kind::Door, opaque: false, ..cube("Porte", all(tx::PORTE_B), 1.2, Axe, 0, Wood) });
-    set(ECHELLE, Block { name: "Échelle", tex: all(tx::ECHELLE), kind: Kind::Ladder, hard: 0.4, tool: Axe, snd: Wood, ..air.clone() });
-    set(VOILE, Block { kind: Kind::Phase, opaque: false, ..cube("Pierre de veille", all(tx::VOILE), 1.0, Pick, 0, Magic) });
-    set(OMBRE, Block { kind: Kind::Phase, opaque: false, ..cube("Pierre d'ombre", all(tx::OMBRE), 1.0, Pick, 0, Magic) });
-    let cross = |name, t: u16| Block { name, tex: all(t), kind: Kind::Cross, hard: 0.03, snd: Leaf, ..air.clone() };
-    set(HERBES, Block { tint: true, ..cross("Herbes hautes", tx::HERBES) });
-    set(FOUGERE, Block { tint: true, ..cross("Fougère", tx::FOUGERE) });
+    set(
+        FOURNEAU,
+        Block {
+            light: [13, 8, 3],
+            ..cube("Fourneau", all(tx::FOUR_C), 2.0, Pick, 1, Stone)
+        },
+    );
+    set(
+        COFFRE,
+        Block {
+            kind: Kind::Chest,
+            opaque: false,
+            ..cube("Coffre", col(tx::COFFRE_C, tx::COFFRE_H), 1.4, Axe, 0, Wood)
+        },
+    );
+    set(
+        COUCHE,
+        Block {
+            kind: Kind::Bed,
+            opaque: false,
+            ..cube(
+                "Couche de voyage",
+                col(tx::COUCHE_C, tx::COUCHE_H),
+                0.4,
+                None,
+                0,
+                Wool,
+            )
+        },
+    );
+    set(
+        TORCHE,
+        Block {
+            name: "Torche",
+            tex: all(tx::TORCHE),
+            kind: Kind::Torch,
+            light: [14, 10, 5],
+            hard: 0.05,
+            snd: Wood,
+            ..air.clone()
+        },
+    );
+    set(
+        LANTERNE,
+        Block {
+            kind: Kind::Lamp,
+            opaque: false,
+            light: [15, 12, 7],
+            ..cube("Lanterne", col(tx::LANT_ON, tx::METAL), 0.4, None, 0, Glass)
+        },
+    );
+    set(
+        PORTE,
+        Block {
+            kind: Kind::Door,
+            opaque: false,
+            ..cube("Porte", all(tx::PORTE_B), 1.2, Axe, 0, Wood)
+        },
+    );
+    set(
+        ECHELLE,
+        Block {
+            name: "Échelle",
+            tex: all(tx::ECHELLE),
+            kind: Kind::Ladder,
+            hard: 0.4,
+            tool: Axe,
+            snd: Wood,
+            ..air.clone()
+        },
+    );
+    set(
+        VOILE,
+        Block {
+            kind: Kind::Phase,
+            opaque: false,
+            ..cube("Pierre de veille", all(tx::VOILE), 1.0, Pick, 0, Magic)
+        },
+    );
+    set(
+        OMBRE,
+        Block {
+            kind: Kind::Phase,
+            opaque: false,
+            ..cube("Pierre d'ombre", all(tx::OMBRE), 1.0, Pick, 0, Magic)
+        },
+    );
+    let cross = |name, t: u16| Block {
+        name,
+        tex: all(t),
+        kind: Kind::Cross,
+        hard: 0.03,
+        snd: Leaf,
+        ..air.clone()
+    };
+    set(
+        HERBES,
+        Block {
+            tint: true,
+            ..cross("Herbes hautes", tx::HERBES)
+        },
+    );
+    set(
+        FOUGERE,
+        Block {
+            tint: true,
+            ..cross("Fougère", tx::FOUGERE)
+        },
+    );
     set(FLEUR_A, cross("Soucière", tx::FLEUR_A));
     set(FLEUR_B, cross("Clochelune", tx::FLEUR_B));
     set(FLEUR_C, cross("Bruyère", tx::FLEUR_C));
     set(BUISSON, cross("Buisson à baies", tx::BUISSON));
     set(ROSEAU, cross("Roseau", tx::ROSEAU));
-    set(CHAMPI_PETIT, Block { light: [1, 6, 5], ..cross("Lampignon", tx::CHAMPI_P) });
+    set(
+        CHAMPI_PETIT,
+        Block {
+            light: [1, 6, 5],
+            ..cross("Lampignon", tx::CHAMPI_P)
+        },
+    );
     set(ALGUE, cross("Algue", tx::ALGUE));
-    set(CORAIL, Block { light: [4, 1, 3], ..cross("Corail braise", tx::CORAIL) });
+    set(
+        CORAIL,
+        Block {
+            light: [4, 1, 3],
+            ..cross("Corail braise", tx::CORAIL)
+        },
+    );
     set(BUISSON_SEC, cross("Broussaille", tx::SEC));
-    set(AIGUILLON, cube("Aiguillon", col(tx::AIG_C, tx::AIG_H), 0.6, Axe, 0, Wood));
-    set(BRIQUE_ANC, sc(cube("Pierre des Veilleurs", all(tx::BRIQUE_ANC), 2.4, Pick, 1, Stone)));
-    set(CRISTAL, Block { light: [7, 4, 11], kind: Kind::Cross, tex: all(tx::CRISTAL), hard: 0.5, tool: Pick, snd: Glass, name: "Cristal d'améthe", ..air.clone() });
-    set(LABOUR, cube("Terre labourée", [tx::TERRE, tx::TERRE, tx::LABOUR, tx::TERRE, tx::TERRE, tx::TERRE], 0.55, Shovel, 0, Dirt));
-    set(BLE, Block { kind: Kind::Crop, ..cross("Blé d'or", tx::BLE) });
-    set(COEUR, Block { light: [8, 12, 15], ..cube("Cœur d'aéronef", all(tx::COEUR), 1.5, Pick, 0, Magic) });
+    set(
+        AIGUILLON,
+        cube("Aiguillon", col(tx::AIG_C, tx::AIG_H), 0.6, Axe, 0, Wood),
+    );
+    set(
+        BRIQUE_ANC,
+        sc(cube(
+            "Pierre des Veilleurs",
+            all(tx::BRIQUE_ANC),
+            2.4,
+            Pick,
+            1,
+            Stone,
+        )),
+    );
+    set(
+        CRISTAL,
+        Block {
+            light: [7, 4, 11],
+            kind: Kind::Cross,
+            tex: all(tx::CRISTAL),
+            hard: 0.5,
+            tool: Pick,
+            snd: Glass,
+            name: "Cristal d'améthe",
+            ..air.clone()
+        },
+    );
+    set(
+        LABOUR,
+        cube(
+            "Terre labourée",
+            [
+                tx::TERRE,
+                tx::TERRE,
+                tx::LABOUR,
+                tx::TERRE,
+                tx::TERRE,
+                tx::TERRE,
+            ],
+            0.55,
+            Shovel,
+            0,
+            Dirt,
+        ),
+    );
+    set(
+        BLE,
+        Block {
+            kind: Kind::Crop,
+            ..cross("Blé d'or", tx::BLE)
+        },
+    );
+    set(
+        COEUR,
+        Block {
+            light: [8, 12, 15],
+            ..cube("Cœur d'aéronef", all(tx::COEUR), 1.5, Pick, 0, Magic)
+        },
+    );
     set(SOCLE, cube("Socle", all(tx::SOCLE), -1.0, Pick, 9, Stone));
-    set(FOYER, Block { light: [15, 13, 9], ..cube("Foyer de phare", col(tx::FOYER_C, tx::FOYER_H), -1.0, Pick, 9, Glass) });
-    set(GRAVEE, sc(cube("Pierre gravée", all(tx::GRAVEE), 2.4, Pick, 1, Stone)));
-    for (k, n) in ["Pousse d'aubier", "Pousse de cuivrier", "Pousse de pin bleu", "Pousse de saule rose"].into_iter().enumerate() {
+    set(
+        FOYER,
+        Block {
+            light: [15, 13, 9],
+            ..cube(
+                "Foyer de phare",
+                col(tx::FOYER_C, tx::FOYER_H),
+                -1.0,
+                Pick,
+                9,
+                Glass,
+            )
+        },
+    );
+    set(
+        GRAVEE,
+        sc(cube("Pierre gravée", all(tx::GRAVEE), 2.4, Pick, 1, Stone)),
+    );
+    for (k, n) in [
+        "Pousse d'aubier",
+        "Pousse de cuivrier",
+        "Pousse de pin bleu",
+        "Pousse de saule rose",
+    ]
+    .into_iter()
+    .enumerate()
+    {
         set(POUSSE_AUBIER + k as u8, cross(n, tx::POUSSE + k as u16));
     }
-    set(BRAISE, Block { light: [14, 12, 7], ..cross("Braise de lueur", tx::BRAISE) });
-    set(COEUR_AUBE, Block { light: [15, 13, 10], ..cube("Cœur d'aube", all(tx::AUBE), 1.0, None, 0, Magic) });
-    set(LIANE, Block { light: [9, 7, 3], ..cross("Liane luisante", tx::LIANE) });
-    set(MOUSSE, cube("Mousse des profondeurs", [tx::MOUSSE_C, tx::MOUSSE_C, tx::MOUSSE_H, tx::ARDOISE, tx::MOUSSE_C, tx::MOUSSE_C], 0.8, None, 0, Grass));
-    set(MAGMA, Block { light: [13, 5, 1], ..cube("Roche ardente", all(tx::MAGMA), 1.6, Pick, 1, Stone) });
-    set(AMETHE, Block { light: [1, 1, 3], ..cube("Améthe", all(tx::AMETHE), 1.2, Pick, 1, Glass) });
-    set(STALACTITE, Block { snd: Stone, ..cross("Stalactite", tx::STALAC) });
-    set(STALAGMITE, Block { snd: Stone, ..cross("Stalagmite", tx::STALAG) });
-    set(LENTILLE, cube("Lentille", all(tx::LENT_C), 1.0, Pick, 0, Glass));
-    set(VEILLEUSE, Block { light: [9, 13, 15], ..cube("Veilleuse", all(tx::VEIL_ON), 0.8, Pick, 0, Glass) });
-    for (k, (n, l)) in [("Corail rose", [5, 2, 4]), ("Corail d'or", [5, 4, 1]), ("Corail d'azur", [1, 4, 5])].into_iter().enumerate() {
-        set(CORAIL_ROSE + k as u8, Block { light: l, ..cube(n, all(tx::CORAIL_R + k as u16), 0.7, Pick, 0, Stone) });
+    set(
+        BRAISE,
+        Block {
+            light: [14, 12, 7],
+            ..cross("Braise de lueur", tx::BRAISE)
+        },
+    );
+    set(
+        COEUR_AUBE,
+        Block {
+            light: [15, 13, 10],
+            ..cube("Cœur d'aube", all(tx::AUBE), 1.0, None, 0, Magic)
+        },
+    );
+    set(
+        LIANE,
+        Block {
+            light: [9, 7, 3],
+            ..cross("Liane luisante", tx::LIANE)
+        },
+    );
+    set(
+        MOUSSE,
+        cube(
+            "Mousse des profondeurs",
+            [
+                tx::MOUSSE_C,
+                tx::MOUSSE_C,
+                tx::MOUSSE_H,
+                tx::ARDOISE,
+                tx::MOUSSE_C,
+                tx::MOUSSE_C,
+            ],
+            0.8,
+            None,
+            0,
+            Grass,
+        ),
+    );
+    set(
+        MAGMA,
+        Block {
+            light: [13, 5, 1],
+            ..cube("Roche ardente", all(tx::MAGMA), 1.6, Pick, 1, Stone)
+        },
+    );
+    set(
+        AMETHE,
+        Block {
+            light: [1, 1, 3],
+            ..cube("Améthe", all(tx::AMETHE), 1.2, Pick, 1, Glass)
+        },
+    );
+    set(
+        STALACTITE,
+        Block {
+            snd: Stone,
+            ..cross("Stalactite", tx::STALAC)
+        },
+    );
+    set(
+        STALAGMITE,
+        Block {
+            snd: Stone,
+            ..cross("Stalagmite", tx::STALAG)
+        },
+    );
+    set(
+        LENTILLE,
+        cube("Lentille", all(tx::LENT_C), 1.0, Pick, 0, Glass),
+    );
+    set(
+        VEILLEUSE,
+        Block {
+            light: [9, 13, 15],
+            ..cube("Veilleuse", all(tx::VEIL_ON), 0.8, Pick, 0, Glass)
+        },
+    );
+    for (k, (n, l)) in [
+        ("Corail rose", [5, 2, 4]),
+        ("Corail d'or", [5, 4, 1]),
+        ("Corail d'azur", [1, 4, 5]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        set(
+            CORAIL_ROSE + k as u8,
+            Block {
+                light: l,
+                ..cube(n, all(tx::CORAIL_R + k as u16), 0.7, Pick, 0, Stone)
+            },
+        );
     }
-    set(EVENT, Block { light: [3, 9, 9], ..cube("Évent", col(tx::EVENT_C, tx::EVENT_H), 1.2, Pick, 0, Glass) });
-    for (k, n) in ["Vitrail garance", "Vitrail mousse", "Vitrail azur"].into_iter().enumerate() {
-        set(VITRAIL_R + k as u8, Block { opaque: false, kind: Kind::Glass, sculpt: true, ..cube(n, all(tx::VITRAIL_R + k as u16), 0.3, None, 0, Glass) });
+    set(
+        EVENT,
+        Block {
+            light: [3, 9, 9],
+            ..cube("Évent", col(tx::EVENT_C, tx::EVENT_H), 1.2, Pick, 0, Glass)
+        },
+    );
+    for (k, n) in ["Vitrail garance", "Vitrail mousse", "Vitrail azur"]
+        .into_iter()
+        .enumerate()
+    {
+        set(
+            VITRAIL_R + k as u8,
+            Block {
+                opaque: false,
+                kind: Kind::Glass,
+                sculpt: true,
+                ..cube(n, all(tx::VITRAIL_R + k as u16), 0.3, None, 0, Glass)
+            },
+        );
     }
-    set(EQUERRE, cube("Équerre du bâtisseur", [tx::EQ_C, tx::EQ_C, tx::EQ_X, tx::PLANCHES, tx::EQ_C, tx::EQ_C], 1.0, Axe, 0, Wood));
-    set(CARILLON, Block { opaque: false, solid: false, kind: Kind::Chime, ..cube("Carillon", all(tx::CARILLON), 0.4, None, 0, Glass) });
-    set(MIROIR, Block { opaque: false, solid: false, kind: Kind::Mirror, ..cube("Miroir", all(tx::MIROIR), 0.4, None, 0, Glass) });
-    set(RAYON, Block { name: "Rayon", light: [13, 12, 9], ..air.clone() });
+    set(
+        EQUERRE,
+        cube(
+            "Équerre du bâtisseur",
+            [
+                tx::EQ_C,
+                tx::EQ_C,
+                tx::EQ_X,
+                tx::PLANCHES,
+                tx::EQ_C,
+                tx::EQ_C,
+            ],
+            1.0,
+            Axe,
+            0,
+            Wood,
+        ),
+    );
+    set(
+        CARILLON,
+        Block {
+            opaque: false,
+            solid: false,
+            kind: Kind::Chime,
+            ..cube("Carillon", all(tx::CARILLON), 0.4, None, 0, Glass)
+        },
+    );
+    set(
+        MIROIR,
+        Block {
+            opaque: false,
+            solid: false,
+            kind: Kind::Mirror,
+            ..cube("Miroir", all(tx::MIROIR), 0.4, None, 0, Glass)
+        },
+    );
+    set(
+        RAYON,
+        Block {
+            name: "Rayon",
+            light: [13, 12, 9],
+            ..air.clone()
+        },
+    );
     v
 }
 
@@ -287,10 +831,26 @@ fn build() -> Vec<Block> {
 pub fn face_tex(s: State, face: usize) -> u16 {
     let d = def(s);
     match id(s) {
-        FOURNEAU if face == FRONT[(meta(s) >> 4 & 3) as usize] => if meta(s) & 8 != 0 { tx::FOUR_ON } else { tx::FOUR_F },
+        FOURNEAU if face == FRONT[(meta(s) >> 4 & 3) as usize] => {
+            if meta(s) & 8 != 0 {
+                tx::FOUR_ON
+            } else {
+                tx::FOUR_F
+            }
+        }
         LENTILLE => {
             let k = (meta(s) >> 4 & 7) as usize;
-            if face == k { if meta(s) & 8 != 0 { tx::LENT_ON } else { tx::LENT_F } } else if face == k ^ 1 { tx::LENT_DOS } else { tx::LENT_C }
+            if face == k {
+                if meta(s) & 8 != 0 {
+                    tx::LENT_ON
+                } else {
+                    tx::LENT_F
+                }
+            } else if face == k ^ 1 {
+                tx::LENT_DOS
+            } else {
+                tx::LENT_C
+            }
         }
         VEILLEUSE if meta(s) & 1 == 0 => tx::VEIL_OFF,
         EQUERRE if face == 2 => tx::EQ_X + (meta(s) >> 4 & 3).min(2) as u16,
@@ -301,7 +861,9 @@ pub fn face_tex(s: State, face: usize) -> u16 {
 /// Orientation 0..3 -> face regardant le joueur (0:+Z 1:-X 2:-Z 3:+X).
 pub const FRONT: [usize; 4] = [4, 1, 5, 0];
 
-pub const SHAPES: [&str; 8] = ["Cube", "Dalle", "Escalier", "Pente", "Pilier", "Panneau", "Poutre", "Quart"];
+pub const SHAPES: [&str; 8] = [
+    "Cube", "Dalle", "Escalier", "Pente", "Pilier", "Panneau", "Poutre", "Quart",
+];
 #[inline]
 pub fn shape(s: State) -> (u8, u8, bool) {
     let m = meta(s);
@@ -329,7 +891,10 @@ pub fn shape_boxes(s: State, out: &mut Vec<Box6>) {
     let (sh, r, f) = shape(s);
     let base: &[Box6] = match sh {
         1 => &[[0.0, 0.0, 0.0, 1.0, 0.5, 1.0]],
-        2 => &[[0.0, 0.0, 0.0, 1.0, 0.5, 1.0], [0.0, 0.5, 0.0, 1.0, 1.0, 0.5]],
+        2 => &[
+            [0.0, 0.0, 0.0, 1.0, 0.5, 1.0],
+            [0.0, 0.5, 0.0, 1.0, 1.0, 0.5],
+        ],
         3 => &[
             [0.0, 0.0, 0.0, 1.0, 0.25, 1.0],
             [0.0, 0.25, 0.0, 1.0, 0.5, 0.75],
@@ -360,7 +925,11 @@ pub fn boxes(s: State, collision: bool, out: &mut Vec<Box6>) {
                 out.push([0.15, 0.0, 0.15, 0.85, 0.8, 0.85]);
             }
         }
-        Kind::Mirror | Kind::Chime => if !collision { out.push([0.1, 0.1, 0.1, 0.9, 0.9, 0.9]); }
+        Kind::Mirror | Kind::Chime => {
+            if !collision {
+                out.push([0.1, 0.1, 0.1, 0.9, 0.9, 0.9]);
+            }
+        }
         Kind::Torch => {
             if !collision {
                 out.push(match meta(s) & 7 {
@@ -369,7 +938,11 @@ pub fn boxes(s: State, collision: bool, out: &mut Vec<Box6>) {
                 });
             }
         }
-        Kind::Lamp => out.push(if meta(s) & 2 != 0 { [0.25, 0.35, 0.25, 0.75, 1.0, 0.75] } else { [0.25, 0.0, 0.25, 0.75, 0.65, 0.75] }),
+        Kind::Lamp => out.push(if meta(s) & 2 != 0 {
+            [0.25, 0.35, 0.25, 0.75, 1.0, 0.75]
+        } else {
+            [0.25, 0.0, 0.25, 0.75, 0.65, 0.75]
+        }),
         Kind::Ladder => out.push(rot_box([0.0, 0.0, 0.0, 1.0, 1.0, 0.12], r)),
         Kind::Door => out.push(door_box(s)),
         Kind::Bed => out.push([0.03, 0.0, 0.03, 0.97, 0.4, 0.97]),
@@ -382,12 +955,18 @@ pub fn boxes(s: State, collision: bool, out: &mut Vec<Box6>) {
 pub fn door_box(s: State) -> Box6 {
     let r = meta(s) >> 4 & 3;
     let open = meta(s) & 2 != 0;
-    rot_box([0.0, 0.0, 0.0, 1.0, 1.0, 0.1875], if open { r + 1 } else { r })
+    rot_box(
+        [0.0, 0.0, 0.0, 1.0, 1.0, 0.1875],
+        if open { r + 1 } else { r },
+    )
 }
 /// Case baignée : l'eau, et ce qui y pousse.
 pub fn wet(s: State) -> bool {
     matches!(id(s), EAU | ALGUE | CORAIL)
 }
 pub fn replaceable(s: State) -> bool {
-    matches!(id(s), AIR | EAU | HERBES | FOUGERE | BUISSON_SEC | ALGUE | BRAISE | RAYON)
+    matches!(
+        id(s),
+        AIR | EAU | HERBES | FOUGERE | BUISSON_SEC | ALGUE | BRAISE | RAYON
+    )
 }

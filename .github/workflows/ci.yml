@@ -1,0 +1,47 @@
+# Contrôles sur chaque pull request et sur main : formatage, Clippy, tests sans GPU
+# (dont les sauvegardes répétées sur Windows) et compilation du jeu livré.
+name: Contrôles
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: controles-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  qualite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Outils Rust
+        run: rustup component add rustfmt clippy
+      - name: ALSA (lien audio sous Linux)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Formatage
+        run: cargo fmt --all --check
+      - name: Clippy, jeu livré
+        run: cargo clippy --locked -- -D warnings
+      - name: Clippy, avec le robot
+        run: cargo clippy --locked --features robot -- -D warnings
+  tests-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: ALSA (lien audio sous Linux)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Tests sans GPU
+        run: cargo test --locked
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests sans GPU (sauvegardes répétées, format, restauration)
+        run: cargo test --locked --release
+      - name: Compilation du jeu livré
+        run: cargo build --release --locked

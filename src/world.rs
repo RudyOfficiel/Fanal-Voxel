@@ -138,18 +138,37 @@ impl Drop for World {
 
 impl World {
     pub fn new(seed: u32, store: Store, radius: i32) -> World {
-        let q = Arc::new(Queue { heap: Mutex::new((BinaryHeap::new(), false)), cv: Condvar::new() });
+        let q = Arc::new(Queue {
+            heap: Mutex::new((BinaryHeap::new(), false)),
+            cv: Condvar::new(),
+        });
         let (tx, rx) = channel();
         let gen = Gen { seed };
         let store = Arc::new(store);
-        let n = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(4).clamp(2, 12);
+        let n = std::thread::available_parallelism()
+            .map_or(4, |n| n.get())
+            .saturating_sub(4)
+            .clamp(2, 12);
         for _ in 0..n {
             let (q, tx, store) = (q.clone(), tx.clone(), store.clone());
             std::thread::spawn(move || worker(q, tx, gen, store));
         }
         let mut w = World {
-            gen, cols: FxHashMap::default(), store, q, rx, _tx: tx, inflight: [0; 4], order: vec![], radius: 0,
-            edits: vec![], meshes: vec![], far: vec![], far_req: Default::default(), unloaded: vec![], new_tints: vec![],
+            gen,
+            cols: FxHashMap::default(),
+            store,
+            q,
+            rx,
+            _tx: tx,
+            inflight: [0; 4],
+            order: vec![],
+            radius: 0,
+            edits: vec![],
+            meshes: vec![],
+            far: vec![],
+            far_req: Default::default(),
+            unloaded: vec![],
+            new_tints: vec![],
             ready_radius: 0.0,
         };
         w.set_radius(radius);
@@ -158,7 +177,10 @@ impl World {
     pub fn set_radius(&mut self, r: i32) {
         self.radius = r;
         let k = r + 3;
-        self.order = (-k..=k).flat_map(|z| (-k..=k).map(move |x| (x, z))).filter(|(x, z)| x * x + z * z <= k * k).collect();
+        self.order = (-k..=k)
+            .flat_map(|z| (-k..=k).map(move |x| (x, z)))
+            .filter(|(x, z)| x * x + z * z <= k * k)
+            .collect();
         self.order.sort_by_key(|(x, z)| x * x + z * z);
     }
     fn push(&mut self, k: usize, p: i64, j: Job) {
@@ -174,16 +196,22 @@ impl World {
         if y >= H {
             return 0;
         }
-        self.cols.get(&(x >> 5, z >> 5)).map_or(0, |c| c.blocks[(y >> 5) as usize].get(li(x, y, z)))
+        self.cols
+            .get(&(x >> 5, z >> 5))
+            .map_or(0, |c| c.blocks[(y >> 5) as usize].get(li(x, y, z)))
     }
     pub fn loaded(&self, x: i32, z: i32) -> bool {
-        self.cols.get(&(x >> 5, z >> 5)).map_or(false, |c| c.stage == Stage::Lit)
+        self.cols
+            .get(&(x >> 5, z >> 5))
+            .is_some_and(|c| c.stage == Stage::Lit)
     }
     pub fn light(&self, x: i32, y: i32, z: i32) -> u16 {
-        if y >= H || y < 0 {
+        if !(0..H).contains(&y) {
             return SKY;
         }
-        self.cols.get(&(x >> 5, z >> 5)).map_or(SKY, |c| c.light[(y >> 5) as usize].get(li(x, y, z)))
+        self.cols
+            .get(&(x >> 5, z >> 5))
+            .map_or(SKY, |c| c.light[(y >> 5) as usize].get(li(x, y, z)))
     }
     /// Lumière de bloc la plus forte des trois canaux.
     pub fn block_light(&self, x: i32, y: i32, z: i32) -> u8 {
@@ -198,7 +226,9 @@ impl World {
         if !(0..H).contains(&y) {
             return;
         }
-        let Some(c) = self.cols.get_mut(&(x >> 5, z >> 5)) else { return };
+        let Some(c) = self.cols.get_mut(&(x >> 5, z >> 5)) else {
+            return;
+        };
         let sec = &mut c.blocks[(y >> 5) as usize];
         if sec.get(li(x, y, z)) == s {
             return;
@@ -244,7 +274,11 @@ impl World {
                 lo -= 1;
             }
             let (a, b) = ([x, lo, z], [x, y, z]);
-            if let Some(g) = groups.iter_mut().find(|g| (0..3).step_by(2).all(|k| a[k] >= g.0[k] - 12 && b[k] <= g.1[k] + 12)) {
+            if let Some(g) = groups.iter_mut().find(|g| {
+                (0..3)
+                    .step_by(2)
+                    .all(|k| a[k] >= g.0[k] - 12 && b[k] <= g.1[k] + 12)
+            }) {
                 for k in 0..3 {
                     g.0[k] = g.0[k].min(a[k]);
                     g.1[k] = g.1[k].max(b[k]);
@@ -254,18 +288,35 @@ impl World {
             }
         }
         for (a, b) in groups {
-            self.relight([a[0] - 16, (a[1] - 16).max(0), a[2] - 16], [b[0] + 17, (b[1] + 17).min(H), b[2] + 17]);
+            self.relight(
+                [a[0] - 16, (a[1] - 16).max(0), a[2] - 16],
+                [b[0] + 17, (b[1] + 17).min(H), b[2] + 17],
+            );
         }
     }
     fn relight(&mut self, a: [i32; 3], b: [i32; 3]) {
-        let (w, h, d) = ((b[0] - a[0]) as usize, (b[1] - a[1]) as usize, (b[2] - a[2]) as usize);
-        let mut bx = LightBox { w, h, d, blocks: vec![0; w * h * d], light: vec![0; w * h * d] };
+        let (w, h, d) = (
+            (b[0] - a[0]) as usize,
+            (b[1] - a[1]) as usize,
+            (b[2] - a[2]) as usize,
+        );
+        let mut bx = LightBox {
+            w,
+            h,
+            d,
+            blocks: vec![0; w * h * d],
+            light: vec![0; w * h * d],
+        };
         for y in 0..h {
             for z in 0..d {
                 for x in 0..w {
                     let (wx, wy, wz) = (a[0] + x as i32, a[1] + y as i32, a[2] + z as i32);
                     let i = (y * d + z) * w + x;
-                    if let Some(c) = self.cols.get(&(wx >> 5, wz >> 5)).filter(|c| c.stage == Stage::Lit) {
+                    if let Some(c) = self
+                        .cols
+                        .get(&(wx >> 5, wz >> 5))
+                        .filter(|c| c.stage == Stage::Lit)
+                    {
                         let s = (wy >> 5) as usize;
                         bx.blocks[i] = c.blocks[s].get(li(wx, wy, wz));
                         bx.light[i] = c.light[s].get(li(wx, wy, wz));
@@ -283,7 +334,11 @@ impl World {
                     let i = (y * d + z) * w + x;
                     if bx.light[i] != old[i] {
                         let (wx, wy, wz) = (a[0] + x as i32, a[1] + y as i32, a[2] + z as i32);
-                        if let Some(c) = self.cols.get_mut(&(wx >> 5, wz >> 5)).filter(|c| c.stage == Stage::Lit) {
+                        if let Some(c) = self
+                            .cols
+                            .get_mut(&(wx >> 5, wz >> 5))
+                            .filter(|c| c.stage == Stage::Lit)
+                        {
                             c.light[(wy >> 5) as usize].set(li(wx, wy, wz), bx.light[i]);
                         } else {
                             continue;
@@ -296,7 +351,7 @@ impl World {
     }
 
     fn neighbours(&self, x: i32, z: i32, f: impl Fn(&Column) -> bool) -> bool {
-        (-1..=1).all(|dz| (-1..=1).all(|dx| self.cols.get(&(x + dx, z + dz)).map_or(false, &f)))
+        (-1..=1).all(|dz| (-1..=1).all(|dx| self.cols.get(&(x + dx, z + dz)).is_some_and(&f)))
     }
 
     /// Fait avancer le chargement autour du joueur.
@@ -344,7 +399,12 @@ impl World {
         let (cx, cz) = ((px as i32) >> 5, (pz as i32) >> 5);
         // déchargement
         let lim = self.radius + 5;
-        let out: Vec<(i32, i32)> = self.cols.keys().copied().filter(|(x, z)| (x - cx).pow(2) + (z - cz).pow(2) > lim * lim).collect();
+        let out: Vec<(i32, i32)> = self
+            .cols
+            .keys()
+            .copied()
+            .filter(|(x, z)| (x - cx).pow(2) + (z - cz).pow(2) > lim * lim)
+            .collect();
         for k in out {
             let c = &self.cols[&k];
             if c.stage == Stage::Wait || c.stage == Stage::Lighting {
@@ -366,22 +426,44 @@ impl World {
             match stage {
                 None => {
                     if self.inflight[0] < 24 {
-                        self.cols.insert((x, z), Column {
-                            blocks: std::array::from_fn(|_| Sec::Uni(0)), light: std::array::from_fn(|_| Sec::Uni(SKY)),
-                            tint: vec![], stage: Stage::Wait, rev: 0, dirty: 0, urgent: 0, mesh_req: [0; NS], mesh_got: [0; NS], modified: false,
-                        });
+                        self.cols.insert(
+                            (x, z),
+                            Column {
+                                blocks: std::array::from_fn(|_| Sec::Uni(0)),
+                                light: std::array::from_fn(|_| Sec::Uni(SKY)),
+                                tint: vec![],
+                                stage: Stage::Wait,
+                                rev: 0,
+                                dirty: 0,
+                                urgent: 0,
+                                mesh_req: [0; NS],
+                                mesh_got: [0; NS],
+                                modified: false,
+                            },
+                        );
                         self.push(0, pr + 2, Job::Gen(x, z));
                     }
                 }
-                Some(Stage::Gen) if self.inflight[1] < 16 && self.neighbours(x, z, |c| c.stage != Stage::Wait) => {
+                Some(Stage::Gen)
+                    if self.inflight[1] < 16
+                        && self.neighbours(x, z, |c| c.stage != Stage::Wait) =>
+                {
                     let rev = self.rev_sum(x, z);
-                    let b: Box<[Secs; 9]> = Box::new(std::array::from_fn(|i| self.cols[&(x + i as i32 % 3 - 1, z + i as i32 / 3 - 1)].blocks.clone()));
+                    let b: Box<[Secs; 9]> = Box::new(std::array::from_fn(|i| {
+                        self.cols[&(x + i as i32 % 3 - 1, z + i as i32 / 3 - 1)]
+                            .blocks
+                            .clone()
+                    }));
                     self.cols.get_mut(&(x, z)).unwrap().stage = Stage::Lighting;
                     self.push(1, pr + 1, Job::Light(x, z, b, rev));
                 }
                 Some(Stage::Lit) => {
                     let c = &self.cols[&(x, z)];
-                    if c.dirty != 0 && dist <= self.radius as f32 && (self.inflight[2] < 48 || c.urgent != 0) && self.neighbours(x, z, |c| c.stage == Stage::Lit) {
+                    if c.dirty != 0
+                        && dist <= self.radius as f32
+                        && (self.inflight[2] < 48 || c.urgent != 0)
+                        && self.neighbours(x, z, |c| c.stage == Stage::Lit)
+                    {
                         for s in 0..NS {
                             if self.cols[&(x, z)].dirty >> s & 1 == 1 {
                                 self.request_mesh(x, z, s, pr);
@@ -392,17 +474,34 @@ impl World {
                 _ => {}
             }
             if dist <= self.radius as f32 && dist < ready {
-                let ok = self.cols.get(&(x, z)).map_or(false, |c| c.stage == Stage::Lit && c.mesh_req.iter().zip(&c.mesh_got).all(|(a, b)| *b > 0 || *a == 0) && (c.dirty == 0 || c.mesh_got != [0; NS]));
+                let ok = self.cols.get(&(x, z)).is_some_and(|c| {
+                    c.stage == Stage::Lit
+                        && c.mesh_req
+                            .iter()
+                            .zip(&c.mesh_got)
+                            .all(|(a, b)| *b > 0 || *a == 0)
+                        && (c.dirty == 0 || c.mesh_got != [0; NS])
+                });
                 if !ok {
                     ready = dist;
                 }
             }
         }
         self.order = order;
-        self.ready_radius = if ready == f32::MAX { self.radius as f32 + 0.5 } else { ready };
+        self.ready_radius = if ready == f32::MAX {
+            self.radius as f32 + 0.5
+        } else {
+            ready
+        };
     }
     fn rev_sum(&self, x: i32, z: i32) -> u32 {
-        (0..9).map(|i| self.cols.get(&(x + i % 3 - 1, z + i / 3 - 1)).map_or(0, |c| c.rev)).sum()
+        (0..9)
+            .map(|i| {
+                self.cols
+                    .get(&(x + i % 3 - 1, z + i / 3 - 1))
+                    .map_or(0, |c| c.rev)
+            })
+            .sum()
     }
     fn request_mesh(&mut self, x: i32, z: i32, s: usize, pr: i64) {
         let inp = Box::new(mesh::Input {
@@ -432,7 +531,11 @@ impl World {
             self.meshes.push((x, z, s, MeshOut::default()));
             return;
         }
-        self.push(2, if urgent { -1000 } else { pr }, Job::Mesh(x, z, s, inp, req));
+        self.push(
+            2,
+            if urgent { -1000 } else { pr },
+            Job::Mesh(x, z, s, inp, req),
+        );
     }
     pub fn busy(&self) -> bool {
         self.inflight.iter().any(|n| *n > 0)
@@ -522,7 +625,13 @@ impl LightBox {
             for z in 0..d {
                 for x in 0..w {
                     let i = (y * d + z) * w + x;
-                    let shell = keep && (x == 0 || z == 0 || x == w - 1 || z == d - 1 || (y == 0 && !closed_bottom) || (y == h - 1 && !open_top));
+                    let shell = keep
+                        && (x == 0
+                            || z == 0
+                            || x == w - 1
+                            || z == d - 1
+                            || (y == 0 && !closed_bottom)
+                            || (y == h - 1 && !open_top));
                     if !shell {
                         self.light[i] = 0;
                     } else if self.light[i] & 0x0FFF != 0 {
@@ -542,7 +651,11 @@ impl LightBox {
         for z in 0..d {
             for x in 0..w {
                 let shell = keep && (x == 0 || z == 0 || x == w - 1 || z == d - 1);
-                let mut l: u16 = if open_top { 15 } else { self.light[(h - 1) * layer + z * w + x] >> 12 };
+                let mut l: u16 = if open_top {
+                    15
+                } else {
+                    self.light[(h - 1) * layer + z * w + x] >> 12
+                };
                 for y in (0..h).rev() {
                     let i = y * layer + z * w + x;
                     if shell || (keep && !open_top && y == h - 1) {
@@ -570,7 +683,13 @@ impl LightBox {
                     let l = self.light[i] >> 12;
                     if l > 1 {
                         let less = |j: usize| !op[j] && (self.light[j] >> 12) + 1 < l;
-                        if (x > 0 && less(i - 1)) || (x + 1 < w && less(i + 1)) || (z > 0 && less(i - w)) || (z + 1 < d && less(i + w)) || (y > 0 && less(i - layer)) || (y + 1 < h && less(i + layer)) {
+                        if (x > 0 && less(i - 1))
+                            || (x + 1 < w && less(i + 1))
+                            || (z > 0 && less(i - w))
+                            || (z + 1 < d && less(i + w))
+                            || (y > 0 && less(i - layer))
+                            || (y + 1 < h && less(i + layer))
+                        {
                             sky.push(i as u32);
                         }
                     }
@@ -579,7 +698,13 @@ impl LightBox {
         }
         let inside = |i: usize| {
             let (y, z, x) = (i / layer, i / w % d, i % w);
-            !keep || !(x == 0 || z == 0 || x == w - 1 || z == d - 1 || (y == 0 && !closed_bottom) || (y == h - 1 && !open_top))
+            !keep
+                || !(x == 0
+                    || z == 0
+                    || x == w - 1
+                    || z == d - 1
+                    || (y == 0 && !closed_bottom)
+                    || (y == h - 1 && !open_top))
         };
         let step = |i: usize, k: usize| -> Option<usize> {
             let (y, z, x) = (i / layer, i / w % d, i % w);
@@ -606,7 +731,11 @@ impl LightBox {
                     continue;
                 }
                 let e = extra(self.blocks[j]);
-                let nl = if k == 3 && l == 15 && e == 0 { 15 } else { l.saturating_sub(1 + e) };
+                let nl = if k == 3 && l == 15 && e == 0 {
+                    15
+                } else {
+                    l.saturating_sub(1 + e)
+                };
                 if nl > self.light[j] >> 12 && inside(j) {
                     self.light[j] = self.light[j] & 0x0FFF | nl << 12;
                     sky.push(j as u32);
@@ -627,7 +756,10 @@ impl LightBox {
                 let e = 1 + extra(self.blocks[j]);
                 let t = crate::blocks::filtre(self.blocks[j]);
                 let c = self.light[j];
-                let m = |s: u16| ((l >> s & 15).saturating_sub(e + t[2 - (s >> 2) as usize])).max(c >> s & 15) << s;
+                let m = |s: u16| {
+                    ((l >> s & 15).saturating_sub(e + t[2 - (s >> 2) as usize])).max(c >> s & 15)
+                        << s
+                };
                 let v = c & 0xF000 | m(8) | m(4) | m(0);
                 if v != c {
                     self.light[j] = v;
@@ -640,14 +772,28 @@ impl LightBox {
 }
 
 /// Lumière exacte d'une colonne à partir d'elle-même et de ses huit voisines.
+#[allow(clippy::needless_range_loop)] // s sert aussi au calcul des positions
 fn light_column(b: &[Secs; 9]) -> Secs {
     const W: usize = 64;
-    let top = (0..NS).rev().find(|s| b.iter().any(|c| !matches!(c[*s], Sec::Uni(0)))).map_or(1, |s| s + 1);
+    let top = (0..NS)
+        .rev()
+        .find(|s| b.iter().any(|c| !matches!(c[*s], Sec::Uni(0))))
+        .map_or(1, |s| s + 1);
     let h = top * 32;
-    let mut bx = LightBox { w: W, h, d: W, blocks: vec![0; W * W * h], light: vec![0; W * W * h] };
+    let mut bx = LightBox {
+        w: W,
+        h,
+        d: W,
+        blocks: vec![0; W * W * h],
+        light: vec![0; W * W * h],
+    };
     for s in 0..top {
         for z in 0..W {
-            for (cx, x0, src, len) in [(0usize, 0usize, 16usize, 16usize), (1, 16, 0, 32), (2, 48, 0, 16)] {
+            for (cx, x0, src, len) in [
+                (0usize, 0usize, 16usize, 16usize),
+                (1, 16, 0, 32),
+                (2, 48, 0, 16),
+            ] {
                 let gz = z + 16;
                 let sec = &b[gz / 32 * 3 + cx][s];
                 for y in 0..32 {

@@ -19,20 +19,22 @@ Merci de vouloir aider ! Ce guide explique comment préparer une modification. P
 
 | Commande | Ce qu'elle vérifie | État actuel |
 |---|---|---|
-| `cargo fmt --check` | formatage | échoue (1 440 écarts) — voir TODO |
-| `cargo clippy` | pièges classiques | échoue (23 erreurs, 102 avertissements) — voir TODO |
-| `cargo check --locked` | compilation du jeu | passe |
-| `cargo check --locked --features robot` | compilation avec les outils de test | passe |
-| `cargo build --release --locked --features robot` puis `FANAL_MONDES=… fanal.exe --test nef` | scénario de fumée (utilisé par la CI) | passe sous Windows avec carte graphique (ou `FANAL_API=logiciel`) |
+| `cargo fmt --all --check` | formatage | passe |
+| `cargo clippy --locked -- -D warnings` | pièges classiques, jeu livré | passe |
+| `cargo clippy --locked --features robot -- -D warnings` | idem avec les outils de test | passe |
+| `cargo test --locked` | tests unitaires sans GPU (sauvegardes) | passe (7 tests) |
+| `cargo build --release --locked --features robot` puis `FANAL_MONDES=… fanal.exe --test nef` | scénario de fumée (utilisé par la CI de publication) | passe sous Windows avec carte graphique (ou `FANAL_API=logiciel`) |
 
+- La CI (`.github/workflows/ci.yml`) rejoue formatage, Clippy et tests sans GPU sur chaque pull request et sur `main` : Ubuntu pour le formatage, Clippy et `cargo test`, Windows pour `cargo test --release` (sauvegardes répétées) et `cargo build --release`. Une pull request doit être verte.
 - Corrigez au moins les nouveaux avertissements que vous introduisez.
 - Si votre changement touche un comportement couvert par un scénario, lancez-le (liste dans [TESTS.md](TESTS.md)) et dites-le dans votre message.
-- Évitez de reformater des fichiers que vous ne modifiez pas : cela rend la relecture difficile tant que `cargo fmt` n'est pas passé sur tout le dépôt.
+- Les lints conservés volontairement sont déclarés avec leur raison : `too_many_arguments` dans `Cargo.toml`, `dead_code` pour les identifiants de blocs et l'atlas, `cfg_attr(not(feature = "robot"), allow(dead_code))` dans `src/main.rs` pour le code réservé aux outils de test.
+- Le dépôt est formaté avec `cargo fmt` : lancez-le avant d'envoyer.
 
 ## Conventions de code
 
 - **Langue** : identifiants, commentaires et textes affichés en français (`Game`, `World`, `Sec`, `Stack`, `Truelle`…). Gardez ce style.
-- **Style dense existant** : le code utilise souvent une idée par ligne courte, sans espaces superflus autour des blocs (`if x { a } else { b }`). Ne mélangez pas deux styles dans un même fichier ; suivez le fichier que vous modifiez.
+- **Style** : le dépôt suit `cargo fmt` (rustfmt par défaut, 100 colonnes) et Clippy reste propre avec `-D warnings`. Ne mélangez pas un autre style.
 - **Commentaires** : expliquez le *pourquoi* (une règle de jeu, une contrainte de rendu), pas le *comment*. Les en-têtes `//!` en tête de fichier décrivent le rôle du module : tenez-les à jour.
 - **Ajout de champ dans `Meta`** (`src/game.rs`) : mettez `#[serde(default)]` pour que les anciens mondes se chargent encore, et pensez à `Game::save`. Le scénario `anciens` relit et réécrit tous les mondes de `FANAL_MONDES`.
 - **Nouveau bloc** : `src/blocks.rs` (identifiant et métadonnées sur 16 bits), puis maillage (`src/mesh.rs`) et rendu au besoin. Vérifiez le catalogue créatif (`items::all`) : le scénario `batir` refuse les doublons.
@@ -42,11 +44,14 @@ Merci de vouloir aider ! Ce guide explique comment préparer une modification. P
 
 ## Ajouter un test
 
-Les tests sont des scénarios du robot (`src/tests.rs`), pas des `#[test]`. Pour en ajouter un :
+Deux familles de tests :
+
+- **Tests unitaires sans GPU** (`#[cfg(test)]` dans `src/save.rs` et `src/game.rs`) : format des régions, refus des colonnes abîmées, mise de côté `.corrompu`, remplacement atomique répété, copie de secours `monde.json.bak`. Lancez-les avec `cargo test --locked` ; ils tournent aussi sous Windows dans la CI.
+- **Scénarios du robot** (`src/tests.rs`), avec le rendu actif. Pour en ajouter un :
 
 1. écrire une fonction `fn mon_scenario(b: &mut Bot)` qui crée un monde (`Game::create("Essai …", "fanal", …)`), appelle `b.a.play(g)` puis `b.load()` ;
 2. vérifier chaque point avec `b.check("description", condition)` ;
-3. ajouter la branche `"mon_scenario" => mon_scenario(b),` dans `tests::run` (`src/tests.rs:11-48`) ;
+3. ajouter la branche `"mon_scenario" => mon_scenario(b),` dans `tests::run` (`src/tests.rs`) ;
 4. compléter le tableau des scénarios dans [TESTS.md](TESTS.md).
 
 Un test doit être déterministe (mêmes graines, mêmes gestes), dire ce qu'il mesure dans son message et laisser un dossier propre dans `FANAL_MONDES`.

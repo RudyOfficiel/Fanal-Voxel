@@ -1,6 +1,6 @@
 # Tests et robot
 
-FANAL n'a pas de `#[test]` : ses tests sont des **scénarios joués par un robot**, à travers les mêmes entrées que le joueur (clavier et souris simulés). Tout passe par `App::tick` et `Renderer::draw`, donc par le vrai code du jeu, avec le rendu actif.
+FANAL a deux familles de tests : des **tests unitaires sans GPU** (`#[test]`, section « Tests unitaires ») et des **scénarios joués par un robot**, à travers les mêmes entrées que le joueur (clavier et souris simulés). Ces derniers passent par `App::tick` et `Renderer::draw`, donc par le vrai code du jeu, avec le rendu actif.
 
 ## Comment ça marche
 
@@ -28,7 +28,26 @@ target\release\fanal.exe --test singe42       # singe aléatoire, 45 s, graine 4
 
 Sous `cmd.exe` : `set FANAL_MONDES=%TEMP%\mondes-essai`. Sous Linux : `./target/release/fanal --test nef`.
 
-La CI (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
+La CI de PR (`.github/workflows/ci.yml`) exécute `cargo fmt --all --check`, Clippy (avec et sans `robot`) et `cargo test --locked` sous Ubuntu, et `cargo test --locked --release` + `cargo build --release --locked` sous Windows. La CI de publication (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
+
+## Tests unitaires (sans GPU)
+
+```sh
+cargo test --locked
+```
+
+Sept tests, dans `src/save.rs` et `src/game.rs` ; aucun adaptateur graphique n'est nécessaire. Ils tournent sous Linux et sous Windows dans la CI de PR. Ce qu'ils couvrent :
+
+- écriture atomique répétée d'un même fichier et remplacement répété d'un fichier existant (le cas de chaque sauvegarde sous Windows) ;
+- aller-retour `Store` sur dix tours (deux régions, écriture, relecture fraîche) ;
+- région abîmée (tronquée, mauvais en-tête, colonne hors région) : mise de côté `.corrompu`, ancien `.corrompu` remplacé proprement ;
+- colonne illisible (zlib invalide, étiquette de section inconnue, flux tronqué, octets en trop) : refus, colonne retirée de la région, fichier réécrit immédiatement sans elle, bonne colonne conservée ;
+- décodage strict : `Uni`, `Dense` avec remplissage nul, refus d'un flux quelconque ;
+- `list_worlds_dans` : monde sain listé, `monde.json` abîmé restauré depuis `monde.json.bak`, monde sans copie ignoré et signalé, journal `plantage.log`.
+
+## Éprouver la mémoire vidéo
+
+`FANAL_ARENE_ESSAI=1` (PowerShell : `$env:FANAL_ARENE_ESSAI = "1"`) réduit les réserves GPU initiales des arènes à 64 entrées : chaque scène déclenche alors leur croissance par copie côté carte. Un échec d'allocation s'afficherait par une ligne `rendu : …` et un toast « Rendu : … » ; un scénario réussi sans ligne `rendu :` prouve que la croissance a fonctionné. Testé sous Linux avec llvmpipe (Vulkan logiciel, processeur) : `--test base` et `--test nef` passent, sans incident.
 
 ## Les 22 scénarios nommés
 
@@ -83,4 +102,5 @@ Les options de `--capture` (`--plateau`, `--lentilles`, `--betes`, `--nef`, `--c
 - Partez d'un dossier `FANAL_MONDES` vide et d'une graine fixe (`"fanal"`), utilisez `Game::create("Essai …", "fanal", …)`.
 - Réglez `g.meta.tips = 6` pour ne pas être gêné par les conseils de départ, et utilisez `crate::tests::arena` pour aplanir le terrain si besoin.
 - Faites des vérifications mesurées avec des bornes tolérantes (comme les scénarios existants) plutôt que des égalités fragiles sur des flottants.
+- Pour une logique pure et isolable (format, sauvegarde, calcul), préférez un `#[test]` sans GPU dans le module concerné : il tourne sous Linux et Windows dans la CI de PR.
 - Terminez par un `b.check` qui résume ce qui compte, et supprimez le monde créé si le scénario ne doit pas nourrir `anciens`.

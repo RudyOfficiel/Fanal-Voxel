@@ -27,7 +27,18 @@ pub struct Barque {
 }
 impl Barque {
     pub fn new(p: DVec3, yaw: f32) -> Barque {
-        Barque { p, prev: p, v: Vec3::ZERO, yaw, prev_yaw: yaw, spin: 0.0, ram: [0.0; 2], amp: [0.0; 2], houle: 0.0, flot: false }
+        Barque {
+            p,
+            prev: p,
+            v: Vec3::ZERO,
+            yaw,
+            prev_yaw: yaw,
+            spin: 0.0,
+            ram: [0.0; 2],
+            amp: [0.0; 2],
+            houle: 0.0,
+            flot: false,
+        }
     }
     pub fn cap(&self) -> Vec3 {
         Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos())
@@ -48,7 +59,9 @@ impl Game {
         let q = p.floor().as_ivec3();
         for y in (q.y - 1..=q.y + 2).rev() {
             let s = self.world.get(q.x, y, q.z);
-            if wet(s) { return Some(y as f64 + 0.875); }
+            if wet(s) {
+                return Some(y as f64 + 0.875);
+            }
         }
         None
     }
@@ -58,7 +71,12 @@ impl Game {
         for (i, b) in l.iter_mut().enumerate() {
             b.prev = b.p;
             b.prev_yaw = b.yaw;
-            if !self.world.loaded(b.p.x.floor() as i32, b.p.z.floor() as i32) { continue; }
+            if !self
+                .world
+                .loaded(b.p.x.floor() as i32, b.p.z.floor() as i32)
+            {
+                continue;
+            }
             let moi = self.bord == Some(i);
             let (av, cote) = if moi { (w.fwd, w.side) } else { (0.0, 0.0) };
             let top = self.surface(b.p);
@@ -75,14 +93,19 @@ impl Game {
                     let at = b.p + Vec3::new(-c.z * s * 1.55, 0.05, c.x * s * 1.55).as_dvec3();
                     self.sound(Sfx::Splash, Some(at), 0.16);
                     for _ in 0..7 {
-                        let r = Vec3::new(self.rng.f() - 0.5, 0.6 + self.rng.f(), self.rng.f() - 0.5);
+                        let r =
+                            Vec3::new(self.rng.f() - 0.5, 0.6 + self.rng.f(), self.rng.f() - 0.5);
                         self.spark(at, r * 1.7, [0.75, 0.90, 0.95], 0.035, 0.6, 9.0, false);
                     }
                 }
             }
             if b.flot {
                 let c = b.cap();
-                b.v += c * av * dt * if w.sprint && moi { 5.5 } else { 4.0 } * if av < 0.0 { 0.5 } else { 1.0 };
+                b.v += c
+                    * av
+                    * dt
+                    * if w.sprint && moi { 5.5 } else { 4.0 }
+                    * if av < 0.0 { 0.5 } else { 1.0 };
                 b.spin += -cote * dt * 3.6;
                 // la quille file droit, dérape peu
                 let long = c * b.v.dot(c);
@@ -100,10 +123,18 @@ impl Game {
             let r = sweep(&self.world, &[], b.corps(), (b.v * dt).as_dvec3(), 0.0, &g);
             b.p += r.d;
             let choc = b.v.length();
-            if r.hit[0] { b.v.x *= -0.25; }
-            if r.hit[1] { b.v.y = 0.0; }
-            if r.hit[2] { b.v.z *= -0.25; }
-            if (r.hit[0] || r.hit[2]) && choc > 2.0 { self.sound(Sfx::Land(Snd::Wood), Some(b.p), 0.5); }
+            if r.hit[0] {
+                b.v.x *= -0.25;
+            }
+            if r.hit[1] {
+                b.v.y = 0.0;
+            }
+            if r.hit[2] {
+                b.v.z *= -0.25;
+            }
+            if (r.hit[0] || r.hit[2]) && choc > 2.0 {
+                self.sound(Sfx::Land(Snd::Wood), Some(b.p), 0.5);
+            }
             let d = b.spin * dt;
             b.yaw += d;
             b.houle += dt;
@@ -114,22 +145,41 @@ impl Game {
                 if v.length() > 2.2 && self.rng.f() < dt * v.length() * 5.0 {
                     let s = if self.rng.f() < 0.5 { -0.5 } else { 0.5 };
                     let c = b.cap();
-                    let at = b.p + (Vec3::new(-c.z * s, 0.06, c.x * s) + c * (0.9 - 1.8 * self.rng.f())).as_dvec3();
+                    let at = b.p
+                        + (Vec3::new(-c.z * s, 0.06, c.x * s) + c * (0.9 - 1.8 * self.rng.f()))
+                            .as_dvec3();
                     let r = self.rng.f();
-                    self.spark(at, Vec3::new(-c.z * s, 0.9 * r, c.x * s) * 1.4, [0.80, 0.93, 0.96], 0.03, 0.5, 6.0, false);
+                    self.spark(
+                        at,
+                        Vec3::new(-c.z * s, 0.9 * r, c.x * s) * 1.4,
+                        [0.80, 0.93, 0.96],
+                        0.03,
+                        0.5,
+                        6.0,
+                        false,
+                    );
                 }
             }
         }
         self.barques = l;
         if let Some(i) = self.bord {
-            let Some(b) = self.barques.get(i) else { self.bord = None; return };
+            let Some(b) = self.barques.get(i) else {
+                self.bord = None;
+                return;
+            };
             let (p, v) = (b.siege(), b.v);
             self.pl.prev = self.pl.pos;
             self.pl.pos = p;
             self.pl.vel = v;
             self.pl.peak = p.y;
             self.pl.fly = false;
-            (self.pl.water, self.pl.eye_water, self.pl.ground, self.pl.ladder, self.pl.sprint) = (false, false, false, false, false);
+            (
+                self.pl.water,
+                self.pl.eye_water,
+                self.pl.ground,
+                self.pl.ladder,
+                self.pl.sprint,
+            ) = (false, false, false, false, false);
             self.pl.bob_amt *= 0.9;
             self.pl.sneak *= 0.8;
             self.pl.smooth_y *= 0.8;
@@ -141,13 +191,19 @@ impl Game {
     fn barque_visee(&self) -> Option<usize> {
         let (o, d) = (self.pl.eye(self.alpha as f64), self.pl.dir().as_dvec3());
         let lim = self.aim.as_ref().map_or(3.8, |h| (h.t as f64).min(3.8));
-        self.barques.iter().enumerate().filter(|(i, _)| self.bord != Some(*i)).filter_map(|(i, b)| {
-            let b = Aabb::feet(b.p - DVec3::Y * 0.1, 0.85, 0.75);
-            let k = DVec3::ONE / d;
-            let (t0, t1) = ((b.a - o) * k, (b.b - o) * k);
-            let (a, z) = (t0.min(t1).max_element().max(0.0), t0.max(t1).min_element());
-            (a <= z && a < lim).then_some((i, a))
-        }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0)
+        self.barques
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.bord != Some(*i))
+            .filter_map(|(i, b)| {
+                let b = Aabb::feet(b.p - DVec3::Y * 0.1, 0.85, 0.75);
+                let k = DVec3::ONE / d;
+                let (t0, t1) = ((b.a - o) * k, (b.b - o) * k);
+                let (a, z) = (t0.min(t1).max_element().max(0.0), t0.max(t1).min_element());
+                (a <= z && a < lim).then_some((i, a))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|a| a.0)
     }
     /// Clics sur l'eau ou la barque ; vrai si l'action est prise.
     pub fn barque_act(&mut self, inp: &Input) -> bool {
@@ -159,7 +215,9 @@ impl Game {
                 self.sound(Sfx::Break(Snd::Wood), None, 0.7);
                 if !self.meta.creative {
                     let left = items::give(&mut self.inv, Stack::new(items::BARQUE, 1));
-                    if !left.empty() { self.throw(left); }
+                    if !left.empty() {
+                        self.throw(left);
+                    }
                 }
                 return true;
             }
@@ -172,13 +230,28 @@ impl Game {
                 return true;
             }
         }
-        if inp.rmb_p && self.held().id == items::BARQUE && !self.held().empty() && self.bord.is_none() {
+        if inp.rmb_p
+            && self.held().id == items::BARQUE
+            && !self.held().empty()
+            && self.bord.is_none()
+        {
             let (o, d) = (self.pl.eye(self.alpha as f64), self.pl.dir());
-            let h = raycast(o, d, 5.5, true, &|x, y, z| self.world.get(x, y, z), &|_, _, _, _| true);
-            let ok = h.as_ref().filter(|h| id(h.s) == EAU && h.n.y > 0).map(|h| h.pos.as_dvec3() + h.at.as_dvec3());
+            let h = raycast(
+                o,
+                d,
+                5.5,
+                true,
+                &|x, y, z| self.world.get(x, y, z),
+                &|_, _, _, _| true,
+            );
+            let ok = h
+                .as_ref()
+                .filter(|h| id(h.s) == EAU && h.n.y > 0)
+                .map(|h| h.pos.as_dvec3() + h.at.as_dvec3());
             match ok {
                 Some(p) => {
-                    self.barques.push(Barque::new(p + DVec3::Y * 0.05, self.pl.yaw));
+                    self.barques
+                        .push(Barque::new(p + DVec3::Y * 0.05, self.pl.yaw));
                     self.spend();
                     self.swing = 1.0;
                     self.sound(Sfx::Splash, Some(p), 0.5);
@@ -191,19 +264,30 @@ impl Game {
     }
     /// Descendre : berge voisine d'abord, sinon l'eau à côté.
     pub fn descendre(&mut self) {
-        let Some(b) = self.bord.take().and_then(|i| self.barques.get(i)) else { return };
+        let Some(b) = self.bord.take().and_then(|i| self.barques.get(i)) else {
+            return;
+        };
         let p = b.p;
-        let free = |q: IVec3| !def(self.world.get(q.x, q.y, q.z)).solid && !wet(self.world.get(q.x, q.y, q.z));
+        let free = |q: IVec3| {
+            !def(self.world.get(q.x, q.y, q.z)).solid && !wet(self.world.get(q.x, q.y, q.z))
+        };
         let mut best: Option<(f64, DVec3)> = None;
         let c = p.floor().as_ivec3();
         for dz in -3..=3 {
             for dx in -3..=3 {
                 for dy in 0..=2 {
                     let q = c + IVec3::new(dx, dy, dz);
-                    if !free(q) || !free(q + IVec3::Y) || !def(self.world.get(q.x, q.y - 1, q.z)).solid { continue; }
+                    if !free(q)
+                        || !free(q + IVec3::Y)
+                        || !def(self.world.get(q.x, q.y - 1, q.z)).solid
+                    {
+                        continue;
+                    }
                     let at = q.as_dvec3() + DVec3::new(0.5, 0.02, 0.5);
                     let d = (at - p).length();
-                    if best.map_or(true, |b| d < b.0) { best = Some((d, at)); }
+                    if best.is_none_or(|b| d < b.0) {
+                        best = Some((d, at));
+                    }
                 }
             }
         }
@@ -218,15 +302,22 @@ impl Game {
         for b in &self.barques {
             let p = b.prev.lerp(b.p, self.alpha as f64);
             let rel = (p - cam).as_vec3();
-            if rel.length() > 120.0 { continue; }
+            if rel.length() > 120.0 {
+                continue;
+            }
             let yaw = b.prev_yaw + (b.yaw - b.prev_yaw) * self.alpha;
             let k = if b.flot { 1.0 } else { 0.0 };
             let v = Vec3::new(b.v.x, 0.0, b.v.z).length();
-            let w = Mat4::from_translation(rel - Vec3::Y * 2.0 / 16.0) * Mat4::from_rotation_y(yaw)
-                * Mat4::from_rotation_z(((b.houle * 1.3).sin() * 0.022 + b.spin * 0.05) * k) * Mat4::from_rotation_x((b.houle * 0.9).sin() * 0.018 * k + v * 0.008);
-            let mut put = |i: usize, m: Mat4| out.push((r[i], self.inst(m, p + DVec3::Y * 0.6, Vec4::ZERO)));
+            let w = Mat4::from_translation(rel - Vec3::Y * 2.0 / 16.0)
+                * Mat4::from_rotation_y(yaw)
+                * Mat4::from_rotation_z(((b.houle * 1.3).sin() * 0.022 + b.spin * 0.05) * k)
+                * Mat4::from_rotation_x((b.houle * 0.9).sin() * 0.018 * k + v * 0.008);
+            let mut put =
+                |i: usize, m: Mat4| out.push((r[i], self.inst(m, p + DVec3::Y * 0.6, Vec4::ZERO)));
             put(0, w);
-            let lamp = w * Mat4::from_translation(Vec3::new(0.0, 19.5, -21.0) / 16.0) * Mat4::from_rotation_x((b.houle * 1.7).sin() * 0.12);
+            let lamp = w
+                * Mat4::from_translation(Vec3::new(0.0, 19.5, -21.0) / 16.0)
+                * Mat4::from_rotation_x((b.houle * 1.7).sin() * 0.12);
             put(1, lamp);
             for (n, s) in [(0usize, -1.0f32), (1, 1.0)] {
                 let (sin, cos) = b.ram[n].sin_cos();
@@ -235,7 +326,11 @@ impl Game {
                 let sweep = 0.55 * cos * a + (1.0 - a) * 0.95;
                 let dip = -0.30 + 0.22 * sin * a + 0.18 * (1.0 - a);
                 let m = w * Mat4::from_translation(Vec3::new(9.2 * s, 9.5, 1.0) / 16.0);
-                let m = if s > 0.0 { m * Mat4::from_rotation_y(-sweep) } else { m * Mat4::from_rotation_y(PI + sweep) };
+                let m = if s > 0.0 {
+                    m * Mat4::from_rotation_y(-sweep)
+                } else {
+                    m * Mat4::from_rotation_y(PI + sweep)
+                };
                 put(2, m * Mat4::from_rotation_z(dip));
             }
         }
