@@ -11,6 +11,7 @@ mod carnet;
 mod celeste;
 mod chant;
 mod chargement;
+mod credits;
 mod env;
 mod equerre;
 mod font;

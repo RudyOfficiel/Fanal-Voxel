@@ -37,6 +37,7 @@ pub fn run(b: &mut Bot, name: &str) {
         "gobe" => gobe(b),
         "celeste" => celeste(b),
         "anciens" => anciens(b),
+        "credits" => credits(b),
         "chargement" => chargement(b),
         "touches" => touches(b),
         "vitrail" => vitrail(b),
@@ -1540,6 +1541,74 @@ fn touches(b: &mut Bot) {
     let n = b.a.set.touches.len();
     b.check("« Par défaut » rend les touches d'origine", n == 0);
     crate::touches::publier(&[]);
+}
+/// Écran de crédits : accès depuis le titre et la pause, retours, textes.
+fn credits(b: &mut Bot) {
+    let lignes: Vec<&str> = crate::credits::SECTIONS
+        .iter()
+        .flat_map(|s| s.lignes.iter().copied())
+        .collect();
+    let textes = lignes.join(" ");
+    let noms = ["RudyOfficiel", "nait-mp4", "FreeBuff", "Claude"];
+    b.check(
+        "les crédits citent RudyOfficiel, nait-mp4, FreeBuff et Claude",
+        noms.iter().all(|n| textes.contains(n)),
+    );
+    // --- depuis le menu titre
+    b.hold(&[], 0.1);
+    let titre = b.a.screen == Screen::Title;
+    let y_titre = 128.0 + if list_worlds().is_empty() { 0.0 } else { 24.0 } + 72.0 + 10.0;
+    b.click_ui(320.0, y_titre);
+    let ouvert = b.a.screen == Screen::Credits;
+    let f = b.a.tick(&mut b.r, &Input::default(), 1.0 / 60.0, b.w, b.h);
+    let sommets = f.ui.len();
+    b.r.draw(&f, b.w, b.h, None);
+    b.check(
+        &format!("« Crédits » du menu titre ouvre l'écran ({sommets} sommets dessinés)"),
+        titre && ouvert && sommets > 400,
+    );
+    if !ouvert {
+        return;
+    }
+    b.press(K::Escape);
+    b.check(
+        "Échap depuis les crédits ramène au menu titre",
+        b.a.screen == Screen::Title,
+    );
+
+    // --- depuis la pause, en jeu
+    let g = Game::create("Essai crédits", "fanal", true, 5);
+    b.a.play(g);
+    b.load();
+    b.press(K::Escape);
+    let pause = b.a.screen == Screen::Pause;
+    let y_pause = 180.0 - 80.0;
+    let y_bouton = y_pause + 96.0 + 10.0;
+    b.click_ui(320.0, y_bouton);
+    let ouvert = b.a.screen == Screen::Credits;
+    b.check("« Crédits » du menu pause ouvre l'écran", pause && ouvert);
+    if !ouvert {
+        return;
+    }
+    b.press(K::Escape);
+    b.check(
+        "Échap depuis les crédits ramène à la pause",
+        b.a.screen == Screen::Pause,
+    );
+    b.click_ui(320.0, y_bouton);
+    let h = b.h as f32;
+    let ph = 250.0_f32.min(h - 18.0);
+    let y_retour = ((h - ph) / 2.0).round() + ph - 28.0 + 9.0;
+    b.click_ui(320.0, y_retour);
+    b.check(
+        "le bouton « Retour » des crédits ramène à la pause",
+        b.a.screen == Screen::Pause,
+    );
+    b.click_ui(320.0, y_pause + 24.0 + 10.0);
+    b.check(
+        "« Reprendre » relance la partie après les crédits",
+        b.a.screen == Screen::Play,
+    );
 }
 /// Ouvre, joue, enregistre et rouvre chaque monde du dossier (créés par des versions passées).
 fn anciens(b: &mut Bot) {
@@ -3769,7 +3838,7 @@ fn partie(b: &mut Bot) {
     let (pos, time) = (b.g().pl.pos, b.g().time);
     let inv: Vec<(u16, u16)> = b.g().inv.iter().map(|s| (s.id, s.n)).collect();
     b.press(K::Escape);
-    b.click_ui(320.0, 180.0 - 72.0 + 112.0);
+    b.click_ui(320.0, 180.0 - 80.0 + 134.0);
     b.hold(&[], 0.2);
     let title = b.a.screen == Screen::Title;
     b.check(
@@ -4089,7 +4158,7 @@ fn chargement(b: &mut Bot) {
         (g.pl.pos, g.meta.seed, g.world.charge)
     };
     b.press(K::Escape);
-    b.click_ui(320.0, 180.0 - 72.0 + 112.0);
+    b.click_ui(320.0, 180.0 - 80.0 + 134.0);
     b.hold(&[], 0.2);
     let liste = list_worlds().iter().any(|w| w.1.name == "Essai chargement");
     b.check(

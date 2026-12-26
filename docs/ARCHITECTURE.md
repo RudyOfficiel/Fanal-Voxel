@@ -62,6 +62,7 @@ Le harnais de test (`--features robot`) appelle exactement `App::tick` et `Rende
 - `panorama()` crée un petit `World` pour l'arrière-plan du menu titre.
 - `App::new_en_chargement` (lancement réel, appelé par `src/main.rs`) affiche d'abord `Screen::Loading` : la banque de sons est synthétisée dans un fil (`banque`), le panorama du menu se charge derrière l'écran, puis le fondu de sortie passe à `Title`. `App::new` reste synchrone pour les outils et les scénarios du robot.
 - `App::finish()` (appelé à la sortie, y compris Cmd+Q) enregistre la partie.
+- `Screen::Credits` affiche l'écran de crédits, dont tous les textes sont dans `src/credits.rs` (titre, rubriques, mention) ; il s'ouvre depuis le menu titre et depuis la pause. « Retour » ou Échap revient à l'écran d'origine ; ouvert depuis la pause, le monde reste figé.
 - Le rendu de l'interface (menus, HUD, sac, carnet, troc…) produit des sommets `UV` 2D ajoutés à la `Frame` ; ils sont dessinés par le shader `ui.wgsl` avec l'atlas `ui.rs` (police + icônes + vignettes).
 
 ### Écrans de chargement (`src/chargement.rs`)
@@ -201,8 +202,8 @@ Deux images au plus peuvent être en vol (`en_vol` ≤ 2) : au-delà, le fil pri
 
 - `src/main.rs` ne compile `mod tests;` et `mod tools;` qu'avec la fonctionnalité `robot` (`Cargo.toml`). Le jeu livré ne les contient pas ; la CI vérifie que le texte repère du robot est absent de l'exécutable publié.
 - `src/tools.rs` analyse la ligne de commande (`--test`, `--capture`, `--perf`, `--fenetre`, `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`, `--menu`, `--chargement`…). Toute option inconnue rend le code 2.
-- Tests unitaires sans GPU : `#[cfg(test)]` dans `src/save.rs` (format strict, quarantaine `.corrompu`, colonne retirée et disque réécrit, remplacement atomique répété), `src/game.rs` (`list_worlds_dans` : monde sain, monde restauré depuis `.bak`, monde illisible ignoré, journal) et `src/chargement.rs` (barre monotone, durées minimales et tenue, textes et genre). `cargo test --locked`.
-- `src/tests.rs` contient le robot (`Bot`) et 23 scénarios nommés plus le « singe » aléatoire. `FANAL_MONDES` est obligatoire : le robot refuse de tourner sans dossier jetable.
+- Tests unitaires sans GPU : `#[cfg(test)]` dans `src/save.rs` (format strict, quarantaine `.corrompu`, colonne retirée et disque réécrit, remplacement atomique répété), `src/game.rs` (`list_worlds_dans` : monde sain, monde restauré depuis `.bak`, monde illisible ignoré, journal), `src/chargement.rs` (barre monotone, durées minimales et tenue, textes et genre) et `src/credits.rs` (noms et outils cités). `cargo test --locked`.
+- `src/tests.rs` contient le robot (`Bot`) et 24 scénarios nommés plus le « singe » aléatoire. `FANAL_MONDES` est obligatoire : le robot refuse de tourner sans dossier jetable.
 - Détails, liste des scénarios et options : [TESTS.md](TESTS.md).
 
 ## Construction et intégration continue

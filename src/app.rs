@@ -75,6 +75,8 @@ pub enum Screen {
     Settings,
     /// liste des commandes
     Keys,
+    /// écran de crédits
+    Credits,
     Play,
     Pause,
     /// écran de chargement (lancement, création, ouverture d'un monde)
@@ -302,8 +304,10 @@ impl App {
     /// Transmet les bruitages en attente et le décor sonore.
     fn sounds(&mut self, dt: f32) {
         let menu = matches!(self.screen, Screen::Title | Screen::Worlds | Screen::Create)
-            || (matches!(self.screen, Screen::Settings | Screen::Keys)
-                && self.back == Screen::Title)
+            || (matches!(
+                self.screen,
+                Screen::Settings | Screen::Keys | Screen::Credits
+            ) && self.back == Screen::Title)
             || (self.screen == Screen::Loading
                 && matches!(
                     self.chargement.as_ref().map(|c| c.but),
@@ -361,8 +365,10 @@ impl App {
         }
         let playing = self.screen == Screen::Play;
         let menu_bg = matches!(self.screen, Screen::Title | Screen::Worlds | Screen::Create)
-            || (matches!(self.screen, Screen::Settings | Screen::Keys)
-                && self.back == Screen::Title);
+            || (matches!(
+                self.screen,
+                Screen::Settings | Screen::Keys | Screen::Credits
+            ) && self.back == Screen::Title);
         if self.photo.is_some() && (!playing || self.game.as_ref().is_none_or(|g| g.hp <= 0.0)) {
             self.photo_fin();
         }
@@ -424,6 +430,7 @@ impl App {
                         Screen::Settings
                     }
                 }
+                Screen::Credits => self.screen = self.back.clone(),
                 Screen::Worlds | Screen::Create => self.screen = Screen::Title,
                 Screen::Title | Screen::Loading => {}
             }
@@ -450,7 +457,10 @@ impl App {
             g.pl.yaw = 0.6 + self.t * 0.012;
         }
         let paused = self.screen == Screen::Pause
-            || (matches!(self.screen, Screen::Settings | Screen::Keys) && !menu_bg);
+            || (matches!(
+                self.screen,
+                Screen::Settings | Screen::Keys | Screen::Credits
+            ) && !menu_bg);
         let fige = self.photo.as_ref().is_some_and(|p| !p.vie);
         if g.hp <= 0.0 && g.open.is_some() {
             self.bag.close(g);
@@ -664,6 +674,10 @@ impl App {
                 }
                 if ui.button(x + 77.0, y + 48.0, 73.0, 20.0, "Quitter", true) {
                     self.quit = true;
+                }
+                if ui.button(x, y + 72.0, bw, 20.0, crate::credits::BOUTON, true) {
+                    self.back = Screen::Title;
+                    self.screen = Screen::Credits;
                 }
                 ui.text(
                     5.0,
@@ -1037,10 +1051,68 @@ impl App {
                     };
                 }
             }
+            Screen::Credits => {
+                ui.rect(
+                    0.0,
+                    0.0,
+                    w,
+                    h,
+                    hex(
+                        0x0a0f1e,
+                        if self.back == Screen::Pause {
+                            0.62
+                        } else {
+                            0.45
+                        },
+                    ),
+                );
+                let (pw, ph) = (336.0_f32.min(w - 28.0), 250.0_f32.min(h - 18.0));
+                let (x, y) = ((cx - pw / 2.0).round(), ((h - ph) / 2.0).round());
+                ui.panel(x, y, pw, ph);
+                ui.center(cx, y + 10.0, crate::credits::TITRE, BRASS);
+                // filet de laiton à losange central
+                let fy = y + 23.0;
+                let (g0, g1) = (hex(0xe0b566, 0.0), hex(0xe0b566, 0.75));
+                ui.grad_h(cx - 76.0, fy, 69.0, 1.0, g0, g1);
+                ui.grad_h(cx + 7.0, fy, 69.0, 1.0, g1, g0);
+                ui.rect(cx - 1.0, fy - 2.0, 2.0, 5.0, BRASS);
+                ui.rect(cx - 3.0, fy, 6.0, 1.0, BRASS);
+                let mut row = y + 30.0;
+                for sec in crate::credits::SECTIONS {
+                    ui.center(cx, row, sec.titre, BRASS);
+                    row += 11.0;
+                    for ligne in sec.lignes {
+                        ui.center(cx, row, ligne, CREAM);
+                        row += 11.0;
+                    }
+                    row += 5.0;
+                }
+                let my = row + 2.0;
+                let (l0, l1) = (hex(0x4a5778, 0.0), hex(0x4a5778, 0.9));
+                let hw = (pw - 36.0) / 2.0;
+                ui.grad_h(x + 18.0, my, hw, 1.0, l0, l1);
+                ui.grad_h(cx, my, hw, 1.0, l1, l0);
+                let mut ty = my + 7.0;
+                let lignes = ui.wrap(crate::credits::MENTION, pw - 44.0);
+                for ligne in &lignes {
+                    ui.center(cx, ty, ligne, DIM);
+                    ty += 11.0;
+                }
+                if ui.button(
+                    cx - 55.0,
+                    y + ph - 28.0,
+                    110.0,
+                    18.0,
+                    crate::credits::RETOUR,
+                    true,
+                ) {
+                    self.screen = self.back.clone();
+                }
+            }
             Screen::Pause => {
                 ui.rect(0.0, 0.0, w, h, hex(0x0a0f1e, 0.5));
-                let (x, y) = (cx - 80.0, h / 2.0 - 72.0);
-                ui.panel(x, y, 160.0, 136.0);
+                let (x, y) = (cx - 80.0, h / 2.0 - 80.0);
+                ui.panel(x, y, 160.0, 160.0);
                 ui.center(cx, y + 9.0, "PAUSE", BRASS);
                 if ui.button(x + 12.0, y + 24.0, 136.0, 20.0, "Reprendre", true) {
                     self.screen = Screen::Play;
@@ -1056,7 +1128,18 @@ impl App {
                 }
                 if ui.button(
                     x + 12.0,
-                    y + 102.0,
+                    y + 96.0,
+                    136.0,
+                    20.0,
+                    crate::credits::BOUTON,
+                    true,
+                ) {
+                    self.back = Screen::Pause;
+                    self.screen = Screen::Credits;
+                }
+                if ui.button(
+                    x + 12.0,
+                    y + 124.0,
                     136.0,
                     20.0,
                     "Sauvegarder et quitter",
@@ -1379,14 +1462,14 @@ fn hud(ui: &mut Ui, g: &Game, debug: bool, fps: f32, r: &Renderer) {
     if let Some(l) = &g.levi {
         // cinq lumières à délivrer
         let on = (l.t * 6.0).sin() > 0.0 && l.st == crate::leviathan::Lv::Vise;
-        ui.center(cx, 25.0, "LÉVIATHAN D'ENCRE", if on { RED } else { CREAM });
+        ui.center(cx, 38.0, "LÉVIATHAN D'ENCRE", if on { RED } else { CREAM });
         for k in 0..5 {
             let x = cx - 62.0 + k as f32 * 25.0;
             let v = (g.meta.levi[k] / crate::leviathan::VIE).clamp(0.0, 1.0);
-            ui.rect(x, 36.0, 24.0, 6.0, hex(0x141a2b, 0.85));
+            ui.rect(x, 49.0, 24.0, 6.0, hex(0x141a2b, 0.85));
             ui.rect(
                 x + 1.0,
-                37.0,
+                50.0,
                 22.0 * v,
                 4.0,
                 if l.flash[k] > 0.3 { CREAM } else { BRASS },
@@ -1713,52 +1796,156 @@ fn tide(ui: &mut Ui, g: &Game) {
     );
     ui.rect(x - 3.0, y + h * 0.5, 12.0, 1.0, [1.0, 0.95, 0.8, al]);
 }
-/// Ruban d'orientation : points cardinaux, phares proches, point de retour.
+/// Petite tour de phare (8 px de haut, 5 de large), centrée sur `x`.
+fn icone_tour(ui: &mut Ui, x: f32, top: f32, col: crate::ui::Col, lit: bool, a: f32) {
+    let parts = [
+        (-1.0, 0.0, 3.0, 2.0),
+        (-2.0, 2.0, 5.0, 1.0),
+        (-1.0, 3.0, 3.0, 3.0),
+        (-2.0, 6.0, 5.0, 2.0),
+    ];
+    if lit {
+        ui.rect(x - 4.0, top - 2.0, 9.0, 5.0, hex(0xffd76a, 0.12 * a));
+        ui.rect(x - 2.0, top - 1.0, 5.0, 3.0, hex(0xffe9a8, 0.22 * a));
+    }
+    for (dx, dy, w, h) in parts {
+        ui.rect(x + dx + 1.0, top + dy + 1.0, w, h, hex(0x03050a, 0.6 * a));
+    }
+    for (dx, dy, w, h) in parts {
+        ui.rect(x + dx, top + dy, w, h, col);
+    }
+    let feu = if lit {
+        hex(0xfffbe8, a)
+    } else {
+        hex(0x111827, 0.95 * a)
+    };
+    ui.rect(x, top, 1.0, 2.0, feu);
+    if lit {
+        ui.rect(x - 2.0, top, 1.0, 1.0, hex(0xffd76a, 0.95 * a));
+        ui.rect(x + 2.0, top, 1.0, 1.0, hex(0xffd76a, 0.95 * a));
+    }
+}
+
+/// Petite maison du point de départ (7 px de haut, 5 de large).
+fn icone_maison(ui: &mut Ui, x: f32, top: f32, col: crate::ui::Col, toit: crate::ui::Col, a: f32) {
+    for (dx, dy, w, h) in [(-1.0, 0.0, 3.0, 1.0), (-2.0, 1.0, 5.0, 6.0)] {
+        ui.rect(x + dx + 1.0, top + dy + 1.0, w, h, hex(0x03050a, 0.6 * a));
+    }
+    ui.rect(x - 1.0, top, 3.0, 1.0, toit);
+    ui.rect(x - 2.0, top + 1.0, 5.0, 2.0, toit);
+    ui.rect(x - 2.0, top + 3.0, 5.0, 4.0, col);
+    ui.rect(x, top + 5.0, 1.0, 2.0, hex(0x08131a, 0.9 * a));
+}
+
+/// Ruban d'orientation : cap, points cardinaux, phares proches, point de retour.
 fn compass(ui: &mut Ui, g: &Game) {
     let cx = (ui.w / 2.0).round();
-    let (half, y) = (92.0, 6.0);
-    ui.grad(
-        cx - half,
-        y,
-        half,
-        12.0,
-        [0.04, 0.06, 0.12, 0.0],
-        [0.04, 0.06, 0.12, 0.0],
+    let half = 126.0_f32.min(ui.w * 0.30);
+    let (x0, x1) = (cx - half, cx + half);
+    let (y, h) = (6.0, 26.0);
+    let span = 1.2_f32;
+    // bande d'encre aux bouts fondus
+    let solid = hex(0x070c18, 0.84);
+    let clear = hex(0x070c18, 0.0);
+    ui.grad_h(x0, y, 26.0, h, clear, solid);
+    ui.rect(x0 + 26.0, y, 2.0 * half - 52.0, h, solid);
+    ui.grad_h(x1 - 26.0, y, 26.0, h, solid, clear);
+    // liserés de laiton, fondus aux extrémités
+    let gold = hex(0xe0b566, 0.6);
+    let gold0 = hex(0xe0b566, 0.0);
+    for ly in [y, y + h - 1.0] {
+        ui.grad_h(x0 + 4.0, ly, 34.0, 1.0, gold0, gold);
+        ui.rect(x0 + 38.0, ly, 2.0 * half - 76.0, 1.0, gold);
+        ui.grad_h(x1 - 38.0, ly, 34.0, 1.0, gold, gold0);
+    }
+    // repère central : pointe de laiton et fil de visée
+    let sombre = hex(0x03050a, 0.55);
+    ui.poly4(
+        [
+            (cx - 4.0, y - 2.0),
+            (cx + 4.0, y - 2.0),
+            (cx, y + 5.0),
+            (cx, y + 5.0),
+        ],
+        [sombre; 4],
     );
-    ui.rect(cx - half, y + 11.0, half * 2.0, 1.0, hex(0xd9a441, 0.45));
-    ui.rect(cx, y + 9.0, 1.0, 5.0, BRASS);
-    let px = |a: f32| {
+    ui.poly4(
+        [
+            (cx - 4.0, y - 3.0),
+            (cx + 4.0, y - 3.0),
+            (cx, y + 4.0),
+            (cx, y + 4.0),
+        ],
+        [BRASS; 4],
+    );
+    ui.grad(
+        cx,
+        y + 4.0,
+        1.0,
+        h - 7.0,
+        hex(0xe0b566, 0.30),
+        hex(0xe0b566, 0.05),
+    );
+    let px = |a: f32| -> Option<(f32, f32)> {
         let d = (a - g.pl.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
             - std::f32::consts::PI;
-        (d.abs() < 1.25).then(|| (cx - d / 1.25 * half, 1.0 - (d.abs() / 1.25).powi(3)))
+        (d.abs() < span).then(|| {
+            let k = d.abs() / span;
+            (cx - d / span * half, 1.0 - k.powi(3))
+        })
     };
+    // graduations tous les 5°, plus hautes aux points cardinaux et intercardinaux
+    let pas = std::f32::consts::TAU / 72.0;
+    for k in 0..72 {
+        let Some((x, a)) = px(k as f32 * pas) else {
+            continue;
+        };
+        let x = x.round();
+        let (haut, col) = if k % 18 == 0 {
+            (y + h - 8.0, hex(0xe0b566, 0.85 * a))
+        } else if k % 9 == 0 {
+            (y + h - 6.0, hex(0xf6efe2, 0.5 * a))
+        } else {
+            (y + h - 3.0, hex(0xf6efe2, 0.28 * a))
+        };
+        ui.rect(x, haut, 1.0, y + h - 1.0 - haut, col);
+    }
+    // points cardinaux : le nord est doré
     for (i, n) in ["N", "O", "S", "E"].iter().enumerate() {
         if let Some((x, a)) = px(i as f32 * std::f32::consts::FRAC_PI_2) {
-            ui.center(x, y, n, [0.95, 0.93, 0.86, 0.9 * a]);
-        }
-        for k in 1..6 {
-            if let Some((x, a)) = px((i as f32 + k as f32 / 6.0) * std::f32::consts::FRAC_PI_2) {
-                ui.rect(x.round(), y + 8.0, 1.0, 3.0, [0.95, 0.93, 0.86, 0.35 * a]);
-            }
+            let col = if i == 0 {
+                hex(0xe0b566, a)
+            } else {
+                hex(0xf6efe2, 0.95 * a)
+            };
+            ui.center(x, y + 5.0, n, col);
         }
     }
-    let to = |p: [f64; 3]| ((-(p[0] - g.pl.pos.x)) as f32).atan2(-(p[2] - g.pl.pos.z) as f32);
+    let to = |p: [f64; 3]| (-(p[0] - g.pl.pos.x) as f32).atan2(-(p[2] - g.pl.pos.z) as f32);
     let dist = |p: [f64; 3]| (p[0] - g.pl.pos.x).hypot(p[2] - g.pl.pos.z);
+    let (top_maison, top_tour) = (y + 16.0, y + 15.0);
+    // point de retour
     let s = g.meta.spawn;
     if dist(s) > 12.0 {
         if let Some((x, a)) = px(to(s)) {
-            let x = x.round();
-            ui.rect(x - 2.0, y + 14.0, 5.0, 3.0, [0.62, 0.86, 0.80, a]);
-            ui.rect(x - 1.0, y + 13.0, 3.0, 1.0, [0.62, 0.86, 0.80, a]);
+            icone_maison(
+                ui,
+                x.round(),
+                top_maison,
+                hex(0x63d2c0, a),
+                hex(0xa5efe2, a),
+                a,
+            );
         }
     }
-    let mut dark = 0;
+    // phares : dorés une fois allumés, bleu pâle tant qu'ils sont éteints
+    let mut eteints = 0;
     for (p, lit) in &g.near_ph {
         let q = [p[0] as f64 + 0.5, 0.0, p[2] as f64 + 0.5];
         // les trois phares éteints les plus proches suffisent à guider
         if !lit {
-            dark += 1;
-            if dark > 3 {
+            eteints += 1;
+            if eteints > 3 {
                 continue;
             }
         }
@@ -1767,19 +1954,71 @@ fn compass(ui: &mut Ui, g: &Game) {
             continue;
         }
         if let Some((x, a)) = px(to(q)) {
-            let x = x.round();
-            let c = if *lit {
+            let col = if *lit {
                 hex(0xffd76a, a)
             } else {
-                hex(0x9fb0d0, 0.85 * a)
+                hex(0xb4c5e6, a)
             };
-            ui.rect(x, y + 14.0, 1.0, 2.0, c);
-            ui.rect(x - 1.0, y + 16.0, 3.0, 5.0, c);
-            ui.rect(x - 2.0, y + 21.0, 5.0, 1.0, c);
-            if (x - cx).abs() < 14.0 {
-                ui.center(cx, y + 24.0, &format!("{:.0}", d), [c[0], c[1], c[2], a]);
-            }
+            icone_tour(ui, x.round(), top_tour, col, *lit, a);
         }
+    }
+    // prochaine tour éteinte : flèche au bord si elle est hors du ruban, nom et distance dessous
+    let Some((p, cible, d)) = g.near_ph.iter().find_map(|(p, lit)| {
+        let q = [p[0] as f64 + 0.5, 0.0, p[2] as f64 + 0.5];
+        let d = dist(q);
+        (!lit && d >= 7.0).then(|| (*p, to(q), d))
+    }) else {
+        return;
+    };
+    let ecart = (cible - g.pl.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+        - std::f32::consts::PI;
+    let col = hex(0xc6d3ec, 0.96);
+    // près du bord ou au-delà, la tour éteinte devient une flèche bien visible
+    let fleche = ecart.abs() >= span * 0.80;
+    if fleche {
+        let gauche = ecart > 0.0;
+        let ax = if gauche { x0 + 12.0 } else { x1 - 12.0 };
+        let dir = if gauche { -1.0 } else { 1.0 };
+        let (base, pointe) = (ax - dir * 4.0, ax + dir * 5.0);
+        let ay = y + 20.0;
+        let ombre = hex(0x03050a, 0.55);
+        let tri = |dx: f32, dy: f32| -> [(f32, f32); 4] {
+            [
+                (base + dx, ay - 5.0 + dy),
+                (pointe + dx, ay + dy),
+                (base + dx, ay + 5.0 + dy),
+                (base + dx, ay + 5.0 + dy),
+            ]
+        };
+        ui.poly4(tri(1.0, 1.0), [ombre; 4]);
+        ui.poly4(tri(0.0, 0.0), [col; 4]);
+    }
+    if g.levi.is_none() {
+        let nom = format!("Phare de {} · {:.0} m", crate::ruins::nom(p), d);
+        let lw = ui.width(&nom);
+        let centre_bande = (half - lw / 2.0 - 6.0).max(0.0);
+        let lx = if fleche {
+            if ecart > 0.0 {
+                cx - centre_bande
+            } else {
+                cx + centre_bande
+            }
+        } else if let Some((x, _)) = px(cible) {
+            x.round().clamp(cx - centre_bande, cx + centre_bande)
+        } else {
+            cx
+        };
+        let lo = lw / 2.0 + 4.0;
+        let lx = lx.clamp(lo, (ui.w - lo).max(lo));
+        let ly = y + h + 5.0;
+        ui.rect(
+            lx - lw / 2.0 - 6.0,
+            ly - 3.0,
+            lw + 12.0,
+            13.0,
+            hex(0x05080f, 0.68),
+        );
+        ui.center(lx, ly, &nom, col);
     }
 }
 fn death(ui: &mut Ui, g: &Game) -> bool {

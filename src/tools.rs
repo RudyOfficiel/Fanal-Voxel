@@ -294,6 +294,7 @@ pub fn run(args: &[String]) -> i32 {
             Some("creer") => Screen::Create,
             Some("reglages") => Screen::Settings,
             Some("commandes") => Screen::Keys,
+            Some("credits") => Screen::Credits,
             Some("mondes") => Screen::Worlds,
             _ => Screen::Title,
         };

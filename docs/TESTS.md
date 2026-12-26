@@ -36,7 +36,7 @@ La CI de PR (`.github/workflows/ci.yml`) exécute `cargo fmt --all --check`, Cli
 cargo test --locked
 ```
 
-Dix tests, dans `src/save.rs`, `src/game.rs` et `src/chargement.rs` ; aucun adaptateur graphique n'est nécessaire. Ils tournent sous Linux et sous Windows dans la CI de PR. Ce qu'ils couvrent :
+Onze tests, dans `src/save.rs`, `src/game.rs`, `src/chargement.rs` et `src/credits.rs` ; aucun adaptateur graphique n'est nécessaire. Ils tournent sous Linux et sous Windows dans la CI de PR. Ce qu'ils couvrent :
 
 - écriture atomique répétée d'un même fichier et remplacement répété d'un fichier existant (le cas de chaque sauvegarde sous Windows) ;
 - aller-retour `Store` sur dix tours (deux régions, écriture, relecture fraîche) ;
@@ -44,13 +44,14 @@ Dix tests, dans `src/save.rs`, `src/game.rs` et `src/chargement.rs` ; aucun adap
 - colonne illisible (zlib invalide, étiquette de section inconnue, flux tronqué, octets en trop) : refus, colonne retirée de la région, fichier réécrit immédiatement sans elle, bonne colonne conservée ;
 - décodage strict : `Uni`, `Dense` avec remplissage nul, refus d'un flux quelconque ;
 - `list_worlds_dans` : monde sain listé, `monde.json` abîmé restauré depuis `monde.json.bak`, monde sans copie ignoré et signalé, journal `plantage.log` ;
-- écrans de chargement (`src/chargement.rs`) : la barre ne recule jamais, ne se remplit ni sans travail ni avant la durée minimale, atteint 100 % puis le fondu se termine ; les textes et le genre suivent le but (lancement, création, ouverture).
+- écrans de chargement (`src/chargement.rs`) : la barre ne recule jamais, ne se remplit ni sans travail ni avant la durée minimale, atteint 100 % puis le fondu se termine ; les textes et le genre suivent le but (lancement, création, ouverture) ;
+- écran de crédits (`src/credits.rs`) : les textes citent RudyOfficiel, nait-mp4, FreeBuff et Claude, ainsi que les outils libres (Rust, wgpu, winit, cpal, serde, flate2, png).
 
 ## Éprouver la mémoire vidéo
 
 `FANAL_ARENE_ESSAI=1` (PowerShell : `$env:FANAL_ARENE_ESSAI = "1"`) réduit les réserves GPU initiales des arènes à 64 entrées : chaque scène déclenche alors leur croissance par copie côté carte. Un échec d'allocation s'afficherait par une ligne `rendu : …` et un toast « Rendu : … » ; un scénario réussi sans ligne `rendu :` prouve que la croissance a fonctionné. Testé sous Linux avec llvmpipe (Vulkan logiciel, processeur) : `--test base` et `--test nef` passent, sans incident.
 
-## Les 23 scénarios nommés
+## Les 24 scénarios nommés
 
 | Nom | Ce qu'il vérifie (aperçu) |
 |---|---|
@@ -75,6 +76,7 @@ Dix tests, dans `src/save.rs`, `src/game.rs` et `src/chargement.rs` ; aucun adap
 | `celeste` | Fabrication de deux lanternes (torche, deux fibres, bâton), lâcher au clic, montée, arrêt sous un plafond. |
 | `anciens` | Relit tous les mondes créés dans `FANAL_MONDES`, vérifie position, inventaire, jour, blocs façonnés, et l'absence d'écart après réécriture. |
 | `touches` | Réassignation des commandes : tout remettre en place ne laisse rien, après sept changements chaque action a sa touche, clic puis touche change une commande. |
+| `credits` | Écran de crédits : les textes citent RudyOfficiel, nait-mp4, FreeBuff et Claude ; « Crédits » du menu titre ouvre l'écran, Échap y revient ; « Crédits » de la pause, Échap, bouton « Retour », puis « Reprendre ». |
 | `vitrail` | Pose et rotation du miroir, rayon coudé, second miroir vers le ciel, vitrail garance qui teint le rayon et brûle une bête. |
 | `chargement` | Écrans de chargement : lancement réel (barre monotone jusqu'à 100 %, étapes, tenue, fondu) vers la scène du menu, création d'un monde, « Échap », « Sauvegarder et quitter » puis « Reprendre » depuis le titre (écran de chargement d'ouverture, joueur replacé). |
 | `singe` + nombre | `singe1`, `singe42`… : 45 s de gestes aléatoires (touches, clics, molette), voyages, sauvegardes, reprises, morts ; rien ne doit planter. |
@@ -90,7 +92,7 @@ Toutes les options se donnent au binaire compilé avec `robot` ; une option inco
 | `--fenetre` | Essai automatique en vraie fenêtre : crée un monde à 2 s, marche, prend une capture à 11 s, quitte à 11,5 s. |
 | `--perf` | Parcourt le monde en vol à pleine vitesse ; imprime les centiles des durées d'image, du processeur et de l'envoi de dessin, et la mémoire privée (Windows). |
 | `--capture <fichier.png>` | Fabrique une image reproductible d'une scène (`--graine`, `--heure`, `--pos`, `--regard`, `--size`, `--hud`, `--survie`…). |
-| `--menu <fichier.png>` | Capture un écran de menu (`--ecran titre\|creer\|reglages\|commandes\|mondes`). |
+| `--menu <fichier.png>` | Capture un écran de menu (`--ecran titre\|creer\|reglages\|commandes\|credits\|mondes`). |
 | `--chargement <fichier.png>` | Capture un écran de chargement (`--genre demarrage\|creation\|ouverture`, `--nom`, `--avancement`, `--temps`, `--size`). |
 | `--sons <dossier>` | Écrit les sons synthétisés en WAV (vérification de niveau). |
 | `--icones <fichier.png>` | Écrit l'atlas de l'interface. |

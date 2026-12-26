@@ -1,16 +1,16 @@
 # Rapport d'analyse — FANAL (révision du 26 décembre 2026)
 
 - **Dépôt** : `RudyOfficiel/Fanal-Voxel`, branche `main` (l'ancien nom `Minecraft-Voxels` redirige vers ce dépôt).
-- **Version de référence** : v1.0.5 (publiée le 26 décembre 2026), après la v1.0.4 (commit `49120e5`) ; les corrections et ajouts depuis le rapport initial sont décrits à la section « Ce qui a été corrigé depuis le rapport initial ».
-- **Périmètre** : 42 fichiers `src/*.rs` (environ 35 900 lignes), `src/shaders/`, tests, CI, paquets, documentation, captures.
+- **Version de référence** : v1.0.6 (publiée le 26 décembre 2026), après la v1.0.5 (commit `72ec499`) ; les corrections et ajouts depuis le rapport initial sont décrits à la section « Ce qui a été corrigé depuis le rapport initial ».
+- **Périmètre** : 43 fichiers `src/*.rs` (environ 36 250 lignes), `src/shaders/`, tests, CI, paquets, documentation, captures.
 
 > Cette révision remplace le rapport établi sur la v1.0.3. Les constats de l'ancienne version qui ne sont plus exacts (licence, métadonnées Cargo, consignes de développement, formatage, Clippy, sauvegardes, allocation GPU) sont corrigés ci-dessous. Seuls les points de la section « Ce qui reste à traiter » sont encore ouverts.
 
 ## Méthode
 
 - Revue statique du code, des shaders, des documents et des workflows.
-- Outils (Rust 1.101) : `cargo fmt --all --check` (aucun écart), `cargo clippy --locked -- -D warnings` et `cargo clippy --locked --features robot -- -D warnings` (aucun diagnostic), `cargo test --locked` (10 tests sans GPU, 10 réussis), `cargo build --release --locked` avec et sans `robot`.
-- Scénarios du robot sous Linux avec llvmpipe (Vulkan logiciel, adaptateur processeur) : `chargement` (10/10), `base` (14/14), `nef` (13/13), `hameau` (13/13), `anciens` (2/2), plus `base` avec `FANAL_ARENE_ESSAI=1` (arènes réduites à 64 entrées pour forcer leur croissance) ; aucun incident de rendu.
+- Outils (Rust 1.101) : `cargo fmt --all --check` (aucun écart), `cargo clippy --locked -- -D warnings` et `cargo clippy --locked --features robot -- -D warnings` (aucun diagnostic), `cargo test --locked` (11 tests sans GPU, 11 réussis), `cargo build --release --locked` avec et sans `robot`.
+- Scénarios du robot sous Linux avec llvmpipe (Vulkan logiciel, adaptateur processeur) : `chargement` (10/10), `credits` (7/7), `base` (14/14), `nef` (13/13), `hameau` (13/13), `anciens` (2/2), plus `base` avec `FANAL_ARENE_ESSAI=1` (arènes réduites à 64 entrées pour forcer leur croissance) ; aucun incident de rendu.
 - CI : `.github/workflows/ci.yml` exécuté sur la pull request de cette révision (Ubuntu : formatage, Clippy, tests sans GPU ; Windows : `cargo test --release` dont les sauvegardes répétées, puis `cargo build --release`).
 - **Non vérifié** : carte graphique physique (uniquement llvmpipe logiciel) ; écoute des sons (niveaux mesurés seulement) ; remplacement d'un fichier réellement verrouillé par un antivirus sous Windows (les essais répétés sous Windows et le repli par copie sont couverts par les tests et la CI).
 
@@ -21,7 +21,7 @@ FANAL est un jeu voxel de survie et d'exploration en Rust, sans moteur externe :
 ## Ce qui est bien
 
 ### 1. Un jeu complet, original et documenté
-- 27 versions documentées dans `VERSIONS.md` (v0.1.0 → v1.0.5) ; un monde généré (biomes, grottes, ruines, cinq milieux), la survie (récolte, fabrication, fourneau, faim), les bêtes, les phares, la nef volante, le Léviathan, les rayons (lentilles, miroirs, carillons, vitraux), le carnet et la carte, l'eau, la météo, le mode photo, le menu, les réglages et les écrans de chargement (lancement, création et ouverture d'un monde).
+- 28 versions documentées dans `VERSIONS.md` (v0.1.0 → v1.0.6) ; un monde généré (biomes, grottes, ruines, cinq milieux), la survie (récolte, fabrication, fourneau, faim), les bêtes, les phares, la nef volante, le Léviathan, les rayons (lentilles, miroirs, carillons, vitraux), le carnet et la carte, l'eau, la météo, le mode photo, le menu, les réglages, les écrans de chargement (lancement, création et ouverture d'un monde), l'écran de crédits et la boussole retravaillée.
 - Textes, noms et commentaires en français, cohérents.
 - Documentation à jour : `README.md` (installation, jouer, développer, sauvegardes), `docs/ARCHITECTURE.md`, `docs/TESTS.md`, `docs/CONTRIBUTING.md`, `docs/GLOSSAIRE.md`, `docs/TODO.md`, ce rapport, `LICENSE` (MIT) et `VERSIONS.md`.
 
@@ -41,8 +41,8 @@ FANAL est un jeu voxel de survie et d'exploration en Rust, sans moteur externe :
 - CI de publication qui construit l'installateur, vérifie l'absence du robot dans le jeu livré et lance une installation réelle.
 
 ### 6. Un harnais de test rare pour un projet solo
-- 23 scénarios nommés et un « singe » aléatoire, pilotés par un robot à travers les entrées du joueur (`src/tests.rs`, `src/tools.rs`), avec vérifications chiffrées et code de sortie.
-- 10 tests unitaires sans GPU (format, corruption, quarantaine, remplacement atomique, restauration, progression et textes des écrans de chargement).
+- 24 scénarios nommés et un « singe » aléatoire, pilotés par un robot à travers les entrées du joueur (`src/tests.rs`, `src/tools.rs`), avec vérifications chiffrées et code de sortie.
+- 11 tests unitaires sans GPU (format, corruption, quarantaine, remplacement atomique, restauration, progression et textes des écrans de chargement, textes des crédits).
 
 ### 7. CI de PR et CI de publication
 - `.github/workflows/ci.yml` (pull requests, push sur `main`, manuel) : formatage, Clippy (jeu livré et `robot`), tests sans GPU sous Ubuntu ; tests sous Windows (`cargo test --release`) et compilation du jeu livré.
@@ -56,6 +56,7 @@ FANAL est un jeu voxel de survie et d'exploration en Rust, sans moteur externe :
 4. **Rendu GPU, mémoire limitée** — réserves initiales réduites de 192 Mio à 16 Mio (`quads`, 1 M d'entrées) et de 240 Mio à 32 Mio (`detail`, 2 M d'entrées) ; les arènes `quads` et `detail` grandissent par copie du tampon côté carte (`copy_buffer_to_buffer`, décalages conservés, `bg1` reconstruit pour `quads`) ; les limites demandées sont bornées à celles de la carte (`max_buffer_size` ≤ 256 Mio, stockage ≤ 192 Mio, texture ≤ 8192) et une carte sous 4 Mio de tampon est refusée avec un message clair. `Renderer::upload` fait jusqu'à trois essais, libère les allocations partielles, et en cas d'échec définitif n'insère jamais une section à moitié : l'incident est signalé par un toast et journalisé. Variable `FANAL_ARENE_ESSAI=1` pour éprouver la croissance.
 5. **Défaut `hameau` / `anciens`** — le joueur est reposé au sol avant la sauvegarde de fin ; `anciens` relit le monde sans écart de position.
 6. **Écrans de chargement** — le lancement du `.exe`, la création et l'ouverture d'un monde passent par un écran dédié (`src/chargement.rs`) : scène de nuit au phare, logo, barre de laiton qui suit le vrai travail (banque de sons synthétisée dans un fil, colonnes du monde via `World::charge`) sans jamais reculer, durée minimale, tenue et fondu enchaîné vers la scène du menu ou vers la partie. Trois tests unitaires couvrent la progression et les textes ; un scénario robot (`chargement`) couvre les trois parcours, y compris « Échap », « Sauvegarder et quitter » puis « Reprendre » depuis le titre par de vrais clics.
+7. **Écran de crédits et boussole** — écran de crédits accessible depuis le menu titre et depuis la pause, textes rassemblés dans `src/credits.rs` (RudyOfficiel, nait-mp4, FreeBuff, Claude, outils libres), retour par « Retour » ou Échap ; couvert par un test unitaire et le scénario robot `credits`. La boussole du HUD devient un ruban d'encre et de laiton lisible : fond et liserés fondus aux extrémités, graduations tous les 5°, points cardinaux dont le nord doré, icônes de phares éteints ou allumés et de point de retour, flèche au bord quand la tour éteinte visée approche du bord ou sort du ruban, nom et distance du prochain phare éteint ; le bandeau du Léviathan est descendu pour ne pas la chevaucher.
 
 ## Ce qui reste à traiter
 
@@ -68,8 +69,8 @@ FANAL est un jeu voxel de survie et d'exploration en Rust, sans moteur externe :
 
 3. **Objet-dieu `Game`** — environ 90 champs `pub` dans `src/game.rs`, comportement réparti sur 17 fichiers (`mobs.rs`, `game.rs`, `survie.rs`, `nef.rs`, `leviathan.rs`, `rayon.rs`, `ruines.rs`, `meteo.rs`…). Toute règle peut lire et écrire n'importe quel état. À découper par sous-objets possédés, en commençant par le plus indépendant.
 4. **Fichiers et fonctions géants** — `src/app.rs` (~1 940 lignes : menus, HUD, mode photo, réglages, mondes, icônes), `src/render.rs` (~2 400 lignes : création GPU, passes, captures), `src/game.rs` (~1 900 lignes), `src/tests.rs` (~4 130 lignes), `textures::paint`, `tools::run`. La compilation reste rapide, mais la lecture et la revue en souffrent.
-5. **Scénarios du robot absents de la CI de PR** — seuls les tests unitaires sans GPU tournent sur chaque pull request ; les 23 scénarios et le singe ne tournent qu'à la publication d'un tag, et seul `nef`. Un test de fumée (`base` ou `nef` sous `FANAL_API=logiciel`) sur `windows-latest` éviterait les régressions visuelles.
-6. **Tests unitaires à étendre** — 10 tests couvrent les sauvegardes et l'état des écrans de chargement ; recettes, inventaire, génération, `seed_from`, touches et transformations ne sont vérifiés que par des scénarios avec rendu.
+5. **Scénarios du robot absents de la CI de PR** — seuls les tests unitaires sans GPU tournent sur chaque pull request ; les 24 scénarios et le singe ne tournent qu'à la publication d'un tag, et seul `nef`. Un test de fumée (`base` ou `nef` sous `FANAL_API=logiciel`) sur `windows-latest` éviterait les régressions visuelles.
+6. **Tests unitaires à étendre** — 11 tests couvrent les sauvegardes, l'état des écrans de chargement et les textes des crédits ; recettes, inventaire, génération, `seed_from`, touches et transformations ne sont vérifiés que par des scénarios avec rendu.
 7. **État global non borné** — `ruins::CACHE` n'est jamais purgée (croît avec le nombre de graines vues) ; `touches::NOMS` est un statique mutable.
 8. **Verrous empoisonnables** — `.lock().unwrap()` répété (`src/world.rs`, `src/ruins.rs`, `src/save.rs`) : une panique dans une tâche de fond fait ensuite paniquer le jeu.
 9. **`view_calls` non plafonné** — l'écriture des instances (`view_ents`) est plafonnée à 8 192 dans `src/render.rs`, la liste `view_calls` ne l'est pas.
