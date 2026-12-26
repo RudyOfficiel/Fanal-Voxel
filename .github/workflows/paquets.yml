@@ -1,0 +1,62 @@
+# Un tag vX.Y.Z construit, essaie puis publie l'installateur Windows.
+name: Paquets
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Essayer
+        run: |
+          # le robot de test n'existe que dans cette copie, jamais dans le jeu distribué
+          cargo build --release --locked --features robot
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path target\release\fanal.exe -Pattern 'aucun objet ni cr' -SimpleMatch -Quiet)) { throw 'Le repère du robot a changé.' }
+          $env:FANAL_MONDES = "$env:RUNNER_TEMP\mondes"
+          $p = Start-Process target\release\fanal.exe -ArgumentList '--test','nef' -Wait -PassThru -NoNewWindow -RedirectStandardOutput essai.txt -RedirectStandardError erreurs.txt
+          Get-Content essai.txt, erreurs.txt -Encoding utf8
+          exit $p.ExitCode
+      - name: Compiler
+        run: cargo build --release --locked
+      - name: Installateur
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DVersion=$v" outils\paquets\fanal.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Installer puis lancer
+        run: |
+          Start-Process target\paquets\Fanal-Windows.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\Fanal\Fanal.exe"
+          if (Select-String -Path $exe -Pattern 'aucun objet ni cr' -SimpleMatch -Quiet) { throw 'Le robot de test est resté dans le jeu.' }
+          $env:FANAL_MONDES = "$env:RUNNER_TEMP\jeu"
+          $p = Start-Process $exe -PassThru
+          Start-Sleep 45
+          Get-Content "$env:FANAL_MONDES\plantage.log" -Encoding utf8 -ErrorAction SilentlyContinue
+          if ($p.HasExited -or (Test-Path "$env:FANAL_MONDES\plantage.log")) { throw 'Le jeu installé ne reste pas ouvert.' }
+          "Jeu ouvert depuis 45 s, fenêtre : $((Get-Process -Id $p.Id).MainWindowTitle)"
+          Stop-Process -Id $p.Id
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: target/paquets/Fanal-Windows.exe, if-no-files-found: error }
+  publier-windows:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: windows, path: paquets }
+      - name: Publier le paquet
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "FANAL $GITHUB_REF_NAME" --notes-file outils/paquets/notes.md
+          gh release upload "$GITHUB_REF_NAME" paquets/Fanal-Windows.exe --clobber
