@@ -461,7 +461,7 @@ impl Game {
                     let p = l.seg(l.gone);
                     self.ink_puff(p, 10, 4.0);
                     self.burst(p, 26, 5.0);
-                    if l.gone % 3 == 0 {
+                    if l.gone.is_multiple_of(3) {
                         self.sound(Sfx::Phase, None, 0.6);
                     }
                 }

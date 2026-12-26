@@ -983,7 +983,7 @@ fn caveau(g: &Gen, p: &mut Painter, c: [i32; 3]) {
     }
     p.set_state(x0, y0 - deep, z0 + 4, state(COFFRE, 4));
     // alcôve voilée : un second coffre derrière une cloison d'ombre
-    if salt % 3 == 0 {
+    if salt.is_multiple_of(3) {
         for k in 0..3 {
             for u in -1..=1 {
                 p.set(x0 + 5, y0 - deep + k, z0 + u, OMBRE);
@@ -1100,7 +1100,7 @@ fn temple(g: &Gen, p: &mut Painter, c: [i32; 3]) {
                     x,
                     y,
                     z,
-                    if d > 7.8 && y == y0 && hash3(salt, x, y, z) % 3 == 0 {
+                    if d > 7.8 && y == y0 && hash3(salt, x, y, z).is_multiple_of(3) {
                         SABLE
                     } else {
                         old(salt, x, y, z)
@@ -1138,7 +1138,7 @@ fn temple(g: &Gen, p: &mut Painter, c: [i32; 3]) {
                 if k == 1 || k == 6 { GRAVEE } else { BRIQUE_ANC },
             );
         }
-        if h < 6 && hash3(salt, i, 3, 0) % 2 == 0 {
+        if h < 6 && hash3(salt, i, 3, 0).is_multiple_of(2) {
             p.set(
                 x,
                 y0 + h + 1,
@@ -1208,7 +1208,7 @@ fn recif(g: &Gen, p: &mut Painter, cx: i32, cz: i32) {
                         if d < 2.1 + (h >> 28 & 1) as f32 {
                             eau(x + dx, y + t + 1, z + dz, m);
                         }
-                        if d < 2.0 && hash3(h, dx, 9, dz) % 5 == 0 {
+                        if d < 2.0 && hash3(h, dx, 9, dz).is_multiple_of(5) {
                             eau(x + dx, y + t + 2, z + dz, CORAIL);
                         }
                     }

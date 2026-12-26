@@ -2983,7 +2983,7 @@ pub fn mem() -> f64 {
 /// Un singe au clavier : gestes au hasard, longs voyages, sauvegardes et reprises. Rien ne doit casser.
 fn singe(b: &mut Bot, n: u32) {
     let mut r = crate::noise::Rng::new(n as u64 * 7919);
-    let creative = n % 2 == 0;
+    let creative = n.is_multiple_of(2);
     let name = format!("Singe {n}");
     let g = Game::create(&name, &format!("singe{n}"), creative, 5);
     b.a.play(g);
@@ -3047,7 +3047,7 @@ fn singe(b: &mut Bot, n: u32) {
         for f in 0..(4.0 + r.f() * 36.0) as u32 {
             let t = std::time::Instant::now();
             b.tick(&mut i);
-            if f % 9 == 0 {
+            if f.is_multiple_of(9) {
                 i.look = (r.f() * 160.0 - 80.0, r.f() * 90.0 - 45.0);
             }
             if frames > 200 {

@@ -946,7 +946,7 @@ impl Bot {
         let f = self.a.tick(&mut self.r, i, 1.0 / 60.0, self.w, self.h);
         self.k += 1;
         // `skim` ou pas de carte graphique : tout est simulé, une image dessinée sur vingt
-        if !(self.skim || self.r.logiciel) || self.k % 20 == 0 {
+        if !(self.skim || self.r.logiciel) || self.k.is_multiple_of(20) {
             self.r.draw(&f, self.w, self.h, None);
             self.a.garder_vue(&self.r);
         }

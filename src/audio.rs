@@ -1370,10 +1370,10 @@ impl Mixer {
             &NIGHT
         };
         let bar = self.step % 16;
-        if self.step % 32 == 0 {
+        if self.step.is_multiple_of(32) {
             self.chord = (self.chord + 1 + (self.r.f() < 0.25) as usize) % 4;
         }
-        if self.step % 64 == 0 {
+        if self.step.is_multiple_of(64) {
             // nouveau motif, variante de l'ancien
             for i in 0..8 {
                 if self.r.f() < 0.45 {
@@ -1387,7 +1387,7 @@ impl Mixer {
             self.motif[0] = self.r.int(1, 4);
         }
         let ch = set[self.chord];
-        if self.step % 32 == 0 {
+        if self.step.is_multiple_of(32) {
             let l = 9.5;
             self.notes.push(Note {
                 f: midi(ch[0] as f32 + if ch[0] < 36 { 12.0 } else { 0.0 }),
@@ -1417,7 +1417,7 @@ impl Mixer {
         } else {
             0.6
         };
-        if bar % 2 == 0 {
+        if bar.is_multiple_of(2) {
             let k = self.motif[(bar / 2) as usize];
             if k >= 0 && self.r.f() < dens {
                 let oct = if self.r.f() < 0.22 { 12.0 } else { 0.0 };
@@ -1448,7 +1448,7 @@ impl Mixer {
             });
         }
         self.step += 1;
-        if self.step % 384 == 0 {
+        if self.step.is_multiple_of(384) {
             self.rest = 35.0 + 50.0 * self.r.f();
         }
     }
