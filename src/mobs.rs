@@ -1403,9 +1403,11 @@ impl Game {
             }
             if hostile_ground(s)
                 && night > 0.6
+                && !self.meta.paisible
                 && !self.warded(at)
                 && self.count(|k| k == RODEUR || k == SOUFFLEUR)
                     < (3 + env::day(self.time) as usize).min(9)
+                        + if self.meta.difficile { 2 } else { 0 }
                 && !first
                 && !self.meta.creative
                 && self.safe_light(at) < 5.0

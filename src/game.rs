@@ -78,6 +78,41 @@ pub struct Meta {
     pub optiques: Vec<[i32; 3]>,
     pub equerres: Vec<[i32; 3]>,
     pub braises: Vec<([i32; 3], f32)>,
+    /// balises personnelles posées sur la carte (position, nom)
+    #[serde(default)]
+    pub balises: Vec<([i32; 3], String)>,
+    /// cadres photo placés dans le monde (position, fichier de la photo)
+    #[serde(default)]
+    pub cadres: Vec<([i32; 3], String)>,
+    /// mélodie du composeur de carillons (16 temps, 255 = silence)
+    #[serde(default)]
+    pub melodie: Vec<u8>,
+    #[serde(default)]
+    pub timbre_melodie: u8,
+    /// options de monde choisies à la création
+    #[serde(default)]
+    pub paisible: bool,
+    #[serde(default)]
+    pub difficile: bool,
+    /// 0 = marée normale, 1 = douce, 2 = absente
+    #[serde(default)]
+    pub encre: u8,
+    #[serde(default)]
+    pub jour_court: bool,
+    #[serde(default)]
+    pub mort_definitive: bool,
+    #[serde(default)]
+    pub sans_ruines: bool,
+}
+/// Options choisies dans l'écran « Nouveau monde ».
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct OptionsMonde {
+    pub paisible: bool,
+    pub difficile: bool,
+    pub encre: u8,
+    pub jour_court: bool,
+    pub mort_definitive: bool,
+    pub sans_ruines: bool,
 }
 /// Bête paisible conservée avec le monde.
 #[derive(Serialize, Deserialize, Clone)]
@@ -133,6 +168,16 @@ impl Default for Meta {
             celestes: vec![],
             troc: vec![],
             braises: vec![],
+            balises: vec![],
+            cadres: vec![],
+            melodie: vec![],
+            timbre_melodie: 0,
+            paisible: false,
+            difficile: false,
+            encre: 0,
+            jour_court: false,
+            mort_definitive: false,
+            sans_ruines: false,
         }
     }
 }
@@ -228,6 +273,10 @@ pub struct Game {
     pub shoot_t: f32,
     /// étape tout juste franchie, et durée d'affichage restante
     pub fait: Option<(usize, f32)>,
+    /// lecture du composeur de carillons
+    pub melodie_jouant: bool,
+    pub melo_t: f32,
+    pub melo_i: usize,
     pub sky: crate::meteo::Meteo,
 }
 
@@ -322,6 +371,15 @@ fn list_worlds_dans(dossier: &std::path::Path) -> Vec<(PathBuf, Meta)> {
 
 impl Game {
     pub fn create(name: &str, seed: &str, creative: bool, radius: i32) -> Game {
+        Game::create_opts(name, seed, creative, radius, OptionsMonde::default())
+    }
+    pub fn create_opts(
+        name: &str,
+        seed: &str,
+        creative: bool,
+        radius: i32,
+        o: OptionsMonde,
+    ) -> Game {
         let seed = match seed.trim() {
             "" => {
                 std::time::SystemTime::now()
@@ -349,6 +407,12 @@ impl Game {
             name: name.into(),
             seed,
             creative,
+            paisible: o.paisible,
+            difficile: o.difficile,
+            encre: o.encre.min(2),
+            jour_court: o.jour_court,
+            mort_definitive: o.mort_definitive,
+            sans_ruines: o.sans_ruines,
             ..Default::default()
         };
         let mut g = Game::open(Some(dir), meta, radius);
@@ -356,7 +420,10 @@ impl Game {
         g
     }
     pub fn open(dir: Option<PathBuf>, mut meta: Meta, radius: i32) -> Game {
-        let world = World::new(meta.seed, Store::new(dir.clone()), radius);
+        if meta.paisible {
+            meta.mobs.retain(|s| !crate::mobs::hostile(s.k));
+        }
+        let world = World::new_mode(meta.seed, Store::new(dir.clone()), radius, meta.sans_ruines);
         if meta.fresh {
             let (x, z) = world.gen.spawn();
             let h = world.gen.surf(x, z).h;
@@ -454,6 +521,9 @@ impl Game {
             nefs: meta.nefs.iter().map(crate::nef::Nef::load).collect(),
             outside: false,
             fait: None,
+            melodie_jouant: false,
+            melo_t: 0.0,
+            melo_i: 0,
             levi: None,
             levi_day: 0,
             levi_wait: 0.0,
@@ -603,7 +673,8 @@ impl Game {
             }
         }
         if !self.freeze_time {
-            self.time += dt as f64;
+            let duree = if self.meta.jour_court { 0.72 } else { 1.0 };
+            self.time += dt as f64 * duree;
         }
         self.meta.played += dt as f64;
         self.autosave += dt;
@@ -788,6 +859,7 @@ impl Game {
         self.truelle_step(dt);
         self.optique_step(dt);
         self.chant_step(dt);
+        self.melodie_step(dt);
         self.hameaux_step(dt);
         self.feuilles(dt);
         self.particles(dt);

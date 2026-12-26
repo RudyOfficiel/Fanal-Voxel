@@ -9,6 +9,7 @@ use crate::items;
 use crate::ruins::{self, Lieu};
 use crate::survie::Sfx;
 use crate::ui::*;
+use winit::keyboard::KeyCode as K;
 
 pub const CASE: i32 = 64;
 /// (titre, explication)
@@ -48,6 +49,10 @@ pub const MER: u32 = 32;
 pub const PORTE_AZUR: u32 = 64;
 pub const REFLET: u32 = 128;
 pub const CHANT: u32 = 256;
+
+fn clip(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
 
 impl Game {
     pub fn flag(&mut self, f: u32) {
@@ -89,7 +94,11 @@ impl Game {
     pub fn carnet_step(&mut self) {
         let (x, z) = (self.pl.pos.x.floor() as i32, self.pl.pos.z.floor() as i32);
         self.reveal(x, z, 2);
-        for (p, k) in ruins::lieux(&self.world.gen, x, z) {
+        for (p, k) in if self.meta.sans_ruines {
+            vec![]
+        } else {
+            ruins::lieux(&self.world.gen, x, z)
+        } {
             let d = (p[0] as f64 - self.pl.pos.x).hypot(p[2] as f64 - self.pl.pos.z);
             let r = if k == Lieu::Hameau { 30.0 } else { 16.0 };
             if d < r
@@ -165,23 +174,294 @@ impl BagUi {
         let (x0, y0) = (((ui.w - pw) / 2.0).floor(), ((ui.h - ph) / 2.0).floor());
         ui.panel(x0, y0, pw, ph);
         ui.text(x0 + 12.0, y0 + 10.0, "CARNET DU VEILLEUR", BRASS);
-        for (i, t) in ["Étapes", "Carte"].iter().enumerate() {
+        for (i, t) in ["Étapes", "Carte", "Album", "Chant"].iter().enumerate() {
             if ui.button(
-                x0 + pw - 122.0 + i as f32 * 56.0,
+                x0 + pw - 198.0 + i as f32 * 48.0,
                 y0 + 6.0,
-                52.0,
+                44.0,
                 14.0,
                 t,
                 self.page != i as u8,
             ) {
                 self.page = i as u8;
+                self.carnet_msg.clear();
             }
         }
-        if self.page == 0 {
-            self.etapes(ui, g, x0, y0, pw)
-        } else {
-            self.carte(ui, g, inp, x0, y0, pw, ph)
+        match self.page {
+            0 => self.etapes(ui, g, x0, y0, pw),
+            1 => self.carte(ui, g, inp, x0, y0, pw, ph),
+            2 => self.album_page(ui, g, x0, y0, pw, ph),
+            _ => self.melodie_page(ui, g, inp, x0, y0, pw, ph),
         }
+    }
+    /// Charge la photo courante de l'album dans un coin libre de l'atlas (256x144).
+    pub fn album_preparer(&mut self, r: &crate::render::Renderer) {
+        let list = crate::album::liste();
+        if list.is_empty() {
+            self.album_vu = None;
+            return;
+        }
+        self.album_i = self.album_i.min(list.len() - 1);
+        let p = &list[self.album_i];
+        if self.album_vu.as_ref() == Some(p) {
+            return;
+        }
+        let px = match crate::render::load_png(p) {
+            Some((w, h, px)) if w > 0 && h > 0 => crate::render::reduire(w, h, &px, 256, 144),
+            _ => (0..144u32)
+                .flat_map(|y| {
+                    (0..256u32).flat_map(move |_| {
+                        let t = y as f32 / 144.0;
+                        [
+                            (26.0 + 46.0 * t) as u8,
+                            (34.0 + 36.0 * t) as u8,
+                            (62.0 + 30.0 * t) as u8,
+                            255,
+                        ]
+                    })
+                })
+                .collect(),
+        };
+        r.ui_patch(0, crate::ui::ATLAS - 2 * 144, 256, 144, &px);
+        self.album_vu = Some(p.clone());
+    }
+    fn album_page(&mut self, ui: &mut Ui, g: &mut Game, x0: f32, y0: f32, pw: f32, ph: f32) {
+        let list = crate::album::liste();
+        if list.is_empty() {
+            ui.center(
+                x0 + pw / 2.0,
+                y0 + 88.0,
+                "Aucune photo pour l'instant.",
+                CREAM,
+            );
+            ui.center(
+                x0 + pw / 2.0,
+                y0 + 106.0,
+                "En jeu, F2 enregistre une photo dans mondes/photos.",
+                DIM,
+            );
+            return;
+        }
+        self.album_i = self.album_i.min(list.len() - 1);
+        let p = list[self.album_i].clone();
+        let (iw, ih) = (224.0, 126.0);
+        let ix = x0 + ((pw - iw) / 2.0).floor();
+        let iy = y0 + 30.0;
+        ui.rect(ix - 2.0, iy - 2.0, iw + 4.0, ih + 4.0, hex(0xb98a4a, 1.0));
+        ui.rect(ix - 1.0, iy - 1.0, iw + 2.0, ih + 2.0, hex(0x10162a, 1.0));
+        let vy = crate::ui::ATLAS - 2 * 144;
+        ui.quad(
+            [ix, iy, iw, ih],
+            [0.0, vy as f32, 256.0, 144.0],
+            [[1.0; 4]; 2],
+        );
+        let nom = p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        ui.text(
+            x0 + 12.0,
+            y0 + 163.0,
+            &format!("{} / {} · {}", self.album_i + 1, list.len(), nom),
+            DIM,
+        );
+        if ui.button(x0 + 12.0, y0 + 178.0, 26.0, 16.0, "‹", list.len() > 1) {
+            self.album_i = (self.album_i + list.len() - 1) % list.len();
+            self.carnet_msg.clear();
+        }
+        if ui.button(x0 + 42.0, y0 + 178.0, 26.0, 16.0, "›", list.len() > 1) {
+            self.album_i = (self.album_i + 1) % list.len();
+            self.carnet_msg.clear();
+        }
+        if ui.button(x0 + 84.0, y0 + 178.0, 74.0, 16.0, "Encadrer", true) {
+            self.carnet_msg = match g.encadrer_photo(&p) {
+                Ok(_) => "Photo encadrée dans le monde.".into(),
+                Err(e) => e,
+            };
+        }
+        if ui.button(x0 + 164.0, y0 + 178.0, 76.0, 16.0, "Supprimer", true) {
+            if crate::album::supprimer(&p) {
+                self.carnet_msg = "Photo supprimée.".into();
+                self.album_vu = None;
+                let n = crate::album::liste().len();
+                if n == 0 {
+                    self.album_i = 0;
+                } else {
+                    self.album_i = self.album_i.min(n - 1);
+                }
+            } else {
+                self.carnet_msg = "Suppression impossible.".into();
+            }
+        }
+        if !self.carnet_msg.is_empty() {
+            let c = if self.carnet_msg.contains("impossible")
+                || self.carnet_msg.starts_with("Il faut")
+            {
+                hex(0xe08a6a, 1.0)
+            } else {
+                TEAL
+            };
+            ui.text(x0 + 246.0, y0 + 163.0, &clip(&self.carnet_msg, 24), c);
+        }
+        ui.text(
+            x0 + 12.0,
+            y0 + ph - 16.0,
+            "F2 en jeu enregistre une photo · Échap ferme le carnet",
+            DIM,
+        );
+    }
+    fn melodie_page(
+        &mut self,
+        ui: &mut Ui,
+        g: &mut Game,
+        _inp: &Input,
+        x0: f32,
+        y0: f32,
+        _pw: f32,
+        ph: f32,
+    ) {
+        g.melodie_init();
+        let court = |n: u8| -> String {
+            if n >= crate::chant::NOTES {
+                "·".into()
+            } else {
+                format!("{}", n + 1)
+            }
+        };
+        ui.text(
+            x0 + 12.0,
+            y0 + 30.0,
+            "Seize temps · un clic : note suivante, clic droit : silence",
+            DIM,
+        );
+        self.chant_sel = self.chant_sel.min(crate::chant::MELODIE_PAS - 1);
+        for i in 0..crate::chant::MELODIE_PAS {
+            let x = x0 + 12.0 + i as f32 * 21.0;
+            let y = y0 + 44.0;
+            let n = g
+                .meta
+                .melodie
+                .get(i)
+                .copied()
+                .unwrap_or(crate::chant::MELODIE_SILENCE);
+            let hov = ui.over(x, y, 19.0, 19.0);
+            ui.rect(
+                x,
+                y,
+                19.0,
+                19.0,
+                if hov {
+                    hex(0x3b4a6e, 0.98)
+                } else if n < crate::chant::NOTES {
+                    hex(0x33415f, 0.95)
+                } else {
+                    hex(0x1f2840, 0.85)
+                },
+            );
+            ui.frame(
+                x,
+                y,
+                19.0,
+                19.0,
+                if i == self.chant_sel { BRASS } else { LINE },
+            );
+            ui.center(
+                x + 9.5,
+                y + 6.0,
+                &court(n),
+                if n < crate::chant::NOTES { CREAM } else { DIM },
+            );
+            if hov && (ui.click || ui.rclick) {
+                let v = if n >= crate::chant::NOTES {
+                    15
+                } else {
+                    n as usize
+                };
+                let nv = if ui.click {
+                    (v + 1) % 16
+                } else {
+                    (v + 15) % 16
+                };
+                g.meta.melodie[i] = if nv == 15 {
+                    crate::chant::MELODIE_SILENCE
+                } else {
+                    nv as u8
+                };
+                self.chant_sel = i;
+            }
+        }
+        let sel = g.meta.melodie[self.chant_sel];
+        let sel_txt = if sel < crate::chant::NOTES {
+            crate::chant::nom(sel)
+        } else {
+            "silence".into()
+        };
+        ui.text(
+            x0 + 12.0,
+            y0 + 68.0,
+            &format!("Temps {} : {}", self.chant_sel + 1, sel_txt),
+            CREAM,
+        );
+        ui.text(x0 + 12.0, y0 + 84.0, "Timbre des vitraux", DIM);
+        for (i, t) in ["Clair", "Garance", "Mousse", "Azur"].iter().enumerate() {
+            let x = x0 + 12.0 + i as f32 * 72.0;
+            if ui.button(x, y0 + 96.0, 68.0, 18.0, t, true) {
+                g.meta.timbre_melodie = i as u8;
+            }
+            if g.meta.timbre_melodie & 3 == i as u8 {
+                ui.frame(x, y0 + 96.0, 68.0, 18.0, BRASS);
+            }
+        }
+        let y = y0 + 122.0;
+        if ui.button(
+            x0 + 12.0,
+            y,
+            72.0,
+            18.0,
+            if g.melodie_jouant {
+                "Arrêter"
+            } else {
+                "Écouter"
+            },
+            true,
+        ) {
+            if g.melodie_jouant {
+                g.melodie_arreter();
+            } else {
+                g.melodie_jouer();
+            }
+        }
+        if ui.button(x0 + 90.0, y, 58.0, 18.0, "Effacer", true) {
+            g.melodie_effacer();
+            self.carnet_msg = "Mélodie effacée.".into();
+        }
+        if ui.button(x0 + 154.0, y, 66.0, 18.0, "Partager", true) {
+            self.carnet_msg = match g.melodie_partager() {
+                Ok(_) => "Mélodie écrite dans mondes/melodie.txt.".into(),
+                Err(e) => e,
+            };
+        }
+        if ui.button(x0 + 226.0, y, 62.0, 18.0, "Charger", true) {
+            self.carnet_msg = match g.melodie_charger() {
+                Ok(()) => "Mélodie chargée.".into(),
+                Err(e) => e,
+            };
+        }
+        ui.text(
+            x0 + 12.0,
+            y0 + 146.0,
+            &format!("Code : {}", clip(&g.melodie_code(), 44)),
+            DIM,
+        );
+        if !self.carnet_msg.is_empty() {
+            ui.text(x0 + 12.0, y0 + 160.0, &clip(&self.carnet_msg, 58), TEAL);
+        }
+        ui.text(
+            x0 + 12.0,
+            y0 + ph - 16.0,
+            "Un temps = 0,32 s · Partager et Charger passent par mondes/melodie.txt",
+            DIM,
+        );
     }
     fn etapes(&mut self, ui: &mut Ui, g: &Game, x0: f32, y0: f32, pw: f32) {
         let next = g.goal();
@@ -266,7 +546,7 @@ impl BagUi {
             x0 + 12.0,
             y0 + 26.0,
             ((pw - 24.0) / px).floor() * px,
-            ((ph - 52.0) / px).floor() * px,
+            ((ph - 68.0) / px).floor() * px,
         );
         self.zoom = (self.zoom - inp.wheel as i32).clamp(0, 3);
         let st = 4 << self.zoom;
@@ -357,6 +637,15 @@ impl BagUi {
             };
             mark(ui, [p[0] as f64, p[2] as f64], c, 1.5, n);
         }
+        for (p, n) in &g.meta.balises {
+            mark(
+                ui,
+                [p[0] as f64, p[2] as f64],
+                hex(0xff8a5a, 1.0),
+                2.0,
+                format!("Balise : {n}"),
+            );
+        }
         for (p, lit) in &g.near_ph {
             if *lit
                 || g.meta.seen.contains(p)
@@ -427,19 +716,114 @@ impl BagUi {
                 );
             }
         }
+        // --- balises : nom, pose à la position du joueur, retrait de la dernière
+        let by = y0 + ph - 42.0;
+        let (bx, bw) = (x0 + 12.0, 146.0);
+        if inp.hit(K::KeyB) {
+            self.balise_focus = true;
+        }
+        let survol = ui.over(bx, by, bw, 16.0);
+        if ui.click && survol {
+            self.balise_focus = true;
+        }
+        if self.balise_focus {
+            for c in inp.text.chars().filter(|c| {
+                !c.is_control()
+                    && (c.is_ascii_alphanumeric() || " -_'.".contains(*c))
+                    && crate::font::glyph(*c).is_some()
+            }) {
+                if self.balise_nom.chars().count() < 20 {
+                    self.balise_nom.push(c);
+                }
+            }
+            if inp.hit(K::Backspace) {
+                self.balise_nom.pop();
+            }
+        }
+        ui.rect(bx, by, bw, 16.0, hex(0x0c1120, 0.95));
+        ui.frame(
+            bx,
+            by,
+            bw,
+            16.0,
+            if self.balise_focus { BRASS } else { LINE },
+        );
+        if self.balise_nom.is_empty() && !self.balise_focus {
+            ui.text(
+                bx + 5.0,
+                by + 4.0,
+                "Nom de la balise (B)",
+                [0.55, 0.60, 0.72, 0.75],
+            );
+        } else {
+            let s = if self.balise_focus && (g.clock * 2.0) as i32 % 2 == 0 {
+                format!("{}_", self.balise_nom)
+            } else {
+                self.balise_nom.clone()
+            };
+            ui.text(bx + 5.0, by + 4.0, &clip(&s, 26), CREAM);
+        }
+        let poser = ui.button(bx + bw + 4.0, by, 44.0, 16.0, "Poser", true)
+            || (self.balise_focus && inp.hit(K::Enter));
+        if poser {
+            let nom = if self.balise_nom.trim().is_empty() {
+                format!("Balise {}", g.meta.balises.len() + 1)
+            } else {
+                self.balise_nom.trim().to_string()
+            };
+            let p = [
+                g.pl.pos.x.floor() as i32,
+                g.pl.pos.y.floor() as i32,
+                g.pl.pos.z.floor() as i32,
+            ];
+            if g.meta.balises.len() < 64 {
+                g.meta.balises.push((p, nom.clone()));
+                self.carnet_msg = format!("Balise « {nom} » posée.");
+            }
+            self.balise_nom.clear();
+            self.balise_focus = false;
+        }
+        if ui.button(
+            bx + bw + 52.0,
+            by,
+            48.0,
+            16.0,
+            "Suppr.",
+            !g.meta.balises.is_empty(),
+        ) && g.meta.balises.pop().is_some()
+        {
+            self.carnet_msg = "Dernière balise retirée.".into();
+        }
+        ui.right(
+            bx + pw - 24.0,
+            by + 4.0,
+            &format!("Balises : {}", g.meta.balises.len()),
+            DIM,
+        );
+        if !self.carnet_msg.is_empty() {
+            ui.text(
+                bx + pw - 24.0 - 80.0,
+                by - 12.0,
+                &clip(&self.carnet_msg, 28),
+                TEAL,
+            );
+        }
         if let Some(t) = tip {
             let m = ui.mouse;
             crate::inv::bubble(ui, m.0 + 8.0, m.1 + 6.0, &[(t, CREAM)]);
         }
         ui.text(
             x0 + 12.0,
-            y0 + ph - 18.0,
-            &format!("Molette : échelle · {} blocs de large", nx * st),
+            y0 + ph - 16.0,
+            &format!(
+                "Molette : échelle · {} blocs de large · B : balise",
+                nx * st
+            ),
             DIM,
         );
         ui.right(
             x0 + pw - 12.0,
-            y0 + ph - 18.0,
+            y0 + ph - 16.0,
             &format!("x {:.0} · z {:.0}", g.pl.pos.x, g.pl.pos.z),
             DIM,
         );

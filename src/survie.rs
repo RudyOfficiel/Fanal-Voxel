@@ -80,6 +80,9 @@ impl Game {
         }
         self.optique_put(p, s);
         self.equerre_put(p, s);
+        if id(s) != CADRE && !self.meta.cadres.is_empty() {
+            self.meta.cadres.retain(|q| q.0 != [p.x, p.y, p.z]);
+        }
         self.world.set(p.x, p.y, p.z, s);
         self.wake(p);
         for d in DIRS {
@@ -438,7 +441,7 @@ impl Game {
         if self.hp <= 0.0 {
             return;
         }
-        self.food_use += dt / 115.0;
+        self.food_use += dt / 115.0 * if self.meta.difficile { 1.3 } else { 1.0 };
         if self.food_use > 1.0 {
             self.food_use -= 1.0;
             self.food = (self.food - 1.0).max(0.0);

@@ -110,6 +110,9 @@ pub fn cap(dx: f32, dz: f32) -> &'static str {
 
 impl Game {
     pub fn hameaux_step(&mut self, dt: f32) {
+        if self.meta.sans_ruines {
+            return;
+        }
         self.ham_t -= dt;
         if self.ham_t > 0.0 {
             return;

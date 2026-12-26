@@ -142,6 +142,13 @@ pub struct App {
     seed: String,
     creative: bool,
     field: u8,
+    /// options du prochain monde
+    monde_paisible: bool,
+    monde_difficile: bool,
+    monde_encre: u8,
+    monde_jour_court: bool,
+    monde_mort_def: bool,
+    monde_sans_ruines: bool,
     pub fps: f32,
     pub t: f32,
     pub apply: bool,
@@ -209,6 +216,12 @@ impl App {
             seed: String::new(),
             creative: false,
             field: 0,
+            monde_paisible: false,
+            monde_difficile: false,
+            monde_encre: 0,
+            monde_jour_court: false,
+            monde_mort_def: false,
+            monde_sans_ruines: false,
             fps: 0.0,
             t: 0.0,
             apply: true,
@@ -495,6 +508,15 @@ impl App {
         r.scale = self.set.scale;
         r.shadows = self.set.shadows;
         self.reseau_evenements();
+        if self.screen == Screen::Play
+            && self.bag.page == 2
+            && self
+                .game
+                .as_ref()
+                .is_some_and(|g| g.open == Some(crate::survie::Open::Book))
+        {
+            self.bag.album_preparer(r);
+        }
         if self.screen == Screen::Loading {
             return self.tick_chargement(r, dt, w, h);
         }
@@ -705,6 +727,7 @@ impl App {
         let mut ui = Ui::new(&atlas, w, h, inp.mouse, self.set.menu);
         ui.click = inp.lmb_p;
         ui.rclick = inp.rmb_p;
+        let mut sortie_mort = false;
         match self.screen.clone() {
             Screen::Play => {
                 if let Some(p) = &self.photo {
@@ -718,9 +741,13 @@ impl App {
                     self.bag.show(&mut ui, g, inp, o);
                 }
                 if g.hp <= 0.0 && death(&mut ui, g) {
-                    g.respawn();
+                    if g.meta.mort_definitive {
+                        sortie_mort = true;
+                    } else {
+                        g.respawn();
+                    }
                 }
-                self.want_grab = g.open.is_none() && g.hp > 0.0;
+                self.want_grab = g.open.is_none() && g.hp > 0.0 && !sortie_mort;
             }
             s => {
                 if s == Screen::Pause && self.hud {
@@ -728,6 +755,9 @@ impl App {
                 }
                 self.menus(&mut ui, inp, s);
             }
+        }
+        if sortie_mort {
+            self.leave();
         }
         if self.screen == Screen::Play {
             self.synchroniser_invite();
@@ -977,8 +1007,8 @@ impl App {
             }
             Screen::Create => {
                 ui.rect(0.0, 0.0, w, h, hex(0x0a0f1e, 0.45));
-                let (pw, x, y) = (260.0, cx - 130.0, h / 2.0 - 92.0);
-                ui.panel(x, y, pw, 184.0);
+                let (pw, x, y) = (340.0, (cx - 170.0).floor(), ((h - 288.0) / 2.0).floor());
+                ui.panel(x, y, pw, 288.0);
                 ui.center(cx, y + 9.0, "NOUVEAU MONDE", BRASS);
                 if inp.hit(K::Tab) {
                     self.field ^= 1;
@@ -1027,7 +1057,7 @@ impl App {
                     };
                     ui.text(x + 19.0, fy + 16.0, &s, CREAM);
                 }
-                let my = y + 102.0;
+                let my = y + 104.0;
                 for (k, (t, d)) in [
                     ("Survie", "Mains vides. La nuit monte."),
                     ("Créatif", "Tous les blocs, et le vol."),
@@ -1035,20 +1065,79 @@ impl App {
                 .into_iter()
                 .enumerate()
                 {
-                    let bx = x + 14.0 + k as f32 * 118.0;
+                    let bx = x + 14.0 + k as f32 * 158.0;
                     let on = self.creative == (k == 1);
-                    if ui.button(bx, my, 114.0, 18.0, t, true) {
+                    if ui.button(bx, my, 154.0, 18.0, t, true) {
                         self.creative = k == 1;
                     }
                     if on {
-                        ui.frame(bx, my, 114.0, 18.0, BRASS);
-                        ui.center(cx, my + 24.0, d, DIM);
+                        ui.frame(bx, my, 154.0, 18.0, BRASS);
+                        ui.center(cx, my + 22.0, d, DIM);
                     }
                 }
-                if ui.button(x + 14.0, y + 152.0, 114.0, 20.0, "Retour", true) {
+                // options du monde : deux colonnes de cases à bascule
+                let bw = 154.0;
+                let (b1, b2) = (x + 14.0, x + 172.0);
+                let case = |ui: &mut Ui, bx: f32, by: f32, t: &str, on: bool| -> bool {
+                    let clic = ui.button(bx, by, bw, 18.0, t, true);
+                    if on {
+                        ui.frame(bx, by, bw, 18.0, BRASS);
+                    }
+                    clic
+                };
+                let r1 = y + 146.0;
+                if case(
+                    ui,
+                    b1,
+                    r1,
+                    "Paisible (sans bêtes hostiles)",
+                    self.monde_paisible,
+                ) {
+                    self.monde_paisible = !self.monde_paisible;
+                    if self.monde_paisible {
+                        self.monde_difficile = false;
+                    }
+                }
+                if case(
+                    ui,
+                    b2,
+                    r1,
+                    "Difficile (nuit plus dure)",
+                    self.monde_difficile,
+                ) {
+                    self.monde_difficile = !self.monde_difficile;
+                    if self.monde_difficile {
+                        self.monde_paisible = false;
+                    }
+                }
+                let r2 = y + 170.0;
+                if case(ui, b1, r2, "Marée d'encre douce", self.monde_encre == 1) {
+                    self.monde_encre = if self.monde_encre == 1 { 0 } else { 1 };
+                }
+                if case(ui, b2, r2, "Sans marée d'encre", self.monde_encre == 2) {
+                    self.monde_encre = if self.monde_encre == 2 { 0 } else { 2 };
+                }
+                let r3 = y + 194.0;
+                if case(ui, b1, r3, "Journées plus courtes", self.monde_jour_court) {
+                    self.monde_jour_court = !self.monde_jour_court;
+                }
+                if case(ui, b2, r3, "Mort définitive", self.monde_mort_def) {
+                    self.monde_mort_def = !self.monde_mort_def;
+                }
+                let r4 = y + 218.0;
+                if case(ui, b1, r4, "Sans ruines ni phares", self.monde_sans_ruines) {
+                    self.monde_sans_ruines = !self.monde_sans_ruines;
+                }
+                ui.text(
+                    x + 14.0,
+                    y + 242.0,
+                    "Défaut : survie, encre normale, ruines et phares.",
+                    DIM,
+                );
+                if ui.button(x + 14.0, y + 258.0, 150.0, 20.0, "Retour", true) {
                     self.screen = Screen::Title;
                 }
-                if ui.button(x + 132.0, y + 152.0, 114.0, 20.0, "Créer", true) || inp.hit(K::Enter)
+                if ui.button(x + 176.0, y + 258.0, 150.0, 20.0, "Créer", true) || inp.hit(K::Enter)
                 {
                     let n = if self.name.trim().is_empty() {
                         self.idee.clone()
@@ -1056,7 +1145,8 @@ impl App {
                         self.name.trim().to_string()
                     };
                     let graine = self.seed.clone();
-                    self.lancer_creation(&n, &graine, self.creative);
+                    let o = self.options_monde();
+                    self.lancer_creation_opts(&n, &graine, self.creative, o);
                 }
             }
             Screen::Settings => {
@@ -1521,6 +1611,22 @@ impl App {
         self.name.clear();
         self.seed.clear();
         self.field = 0;
+        self.monde_paisible = false;
+        self.monde_difficile = false;
+        self.monde_encre = 0;
+        self.monde_jour_court = false;
+        self.monde_mort_def = false;
+        self.monde_sans_ruines = false;
+    }
+    pub fn options_monde(&self) -> crate::game::OptionsMonde {
+        crate::game::OptionsMonde {
+            paisible: self.monde_paisible,
+            difficile: self.monde_difficile,
+            encre: self.monde_encre,
+            jour_court: self.monde_jour_court,
+            mort_definitive: self.monde_mort_def,
+            sans_ruines: self.monde_sans_ruines,
+        }
     }
     /// Nom de monde proposé, différent à chaque fois.
     fn proposer(&mut self) {
@@ -1547,9 +1653,19 @@ impl App {
     }
     /// Ouvre l'écran de chargement d'un nouveau monde (bouton « Créer »).
     pub fn lancer_creation(&mut self, nom: &str, graine: &str, creatif: bool) {
+        let o = crate::game::OptionsMonde::default();
+        self.lancer_creation_opts(nom, graine, creatif, o);
+    }
+    pub fn lancer_creation_opts(
+        &mut self,
+        nom: &str,
+        graine: &str,
+        creatif: bool,
+        o: crate::game::OptionsMonde,
+    ) {
         self.photo = None;
         self.vue = false;
-        let g = Game::create(nom, graine, creatif, self.set.radius);
+        let g = Game::create_opts(nom, graine, creatif, self.set.radius, o);
         self.game = Some(g);
         self.chargement = Some(Chargement::monde(But::Creation, nom));
         self.screen = Screen::Loading;
@@ -2657,13 +2773,25 @@ fn death(ui: &mut Ui, g: &Game) -> bool {
         true,
     );
     ui.center(cx, h * 0.3 + 28.0, g.death, DIM);
+    let fin = g.meta.mort_definitive;
     ui.center(
         cx,
         h * 0.3 + 41.0,
-        "Vos affaires vous attendent là où vous êtes tombé.",
+        if fin {
+            "La mort est définitive dans ce monde."
+        } else {
+            "Vos affaires vous attendent là où vous êtes tombé."
+        },
         DIM,
     );
-    ui.button(cx - 60.0, h * 0.6, 120.0, 20.0, "Rallumer", true)
+    ui.button(
+        cx - 60.0,
+        h * 0.6,
+        120.0,
+        20.0,
+        if fin { "Retour au menu" } else { "Rallumer" },
+        true,
+    )
 }
 pub fn hotbar(ui: &mut Ui, g: &Game, cx: f32, y: f32) {
     let x0 = cx - 9.0 * 20.0 / 2.0;

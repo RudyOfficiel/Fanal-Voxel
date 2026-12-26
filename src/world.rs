@@ -143,13 +143,13 @@ impl Drop for World {
 }
 
 impl World {
-    pub fn new(seed: u32, store: Store, radius: i32) -> World {
+    pub fn new_mode(seed: u32, store: Store, radius: i32, sans_ruines: bool) -> World {
         let q = Arc::new(Queue {
             heap: Mutex::new((BinaryHeap::new(), false)),
             cv: Condvar::new(),
         });
         let (tx, rx) = channel();
-        let gen = Gen { seed };
+        let gen = Gen { seed, sans_ruines };
         let store = Arc::new(store);
         let n = std::thread::available_parallelism()
             .map_or(4, |n| n.get())

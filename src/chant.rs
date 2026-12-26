@@ -13,6 +13,10 @@ use rustc_hash::FxHashMap;
 /// Cases parcourues par seconde.
 pub const CADENCE: f64 = 6.0;
 pub const NOTES: u8 = 15;
+/// Composeur de carillons : seize temps, pas de 0,32 s, 255 = silence.
+pub const MELODIE_PAS: usize = 16;
+pub const MELODIE_SILENCE: u8 = 255;
+pub const MELODIE_CADENCE: f32 = 0.32;
 /// Gamme majeure, en demi-tons depuis le ré.
 pub const GAMME: [i32; 15] = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24];
 const NOMS: [&str; 7] = ["ré", "mi", "fa dièse", "sol", "la", "si", "do dièse"];
@@ -83,6 +87,106 @@ impl Game {
             self.sonner(p, n, c);
             self.flag(crate::carnet::CHANT);
         }
+    }
+    /// Prépare la grille de seize temps du composeur.
+    pub fn melodie_init(&mut self) {
+        if self.meta.melodie.len() != MELODIE_PAS {
+            self.meta.melodie.resize(MELODIE_PAS, MELODIE_SILENCE);
+        }
+    }
+    fn melodie_note(&mut self, i: usize) {
+        let n = self.meta.melodie.get(i).copied().unwrap_or(MELODIE_SILENCE);
+        if n < NOTES {
+            self.sound(
+                Sfx::Note(n, self.meta.timbre_melodie & 3),
+                Some(self.pl.pos + DVec3::Y * 1.2),
+                0.95,
+            );
+            self.chant.vif = 4.0;
+        }
+    }
+    /// Rejoue la grille depuis le premier temps.
+    pub fn melodie_jouer(&mut self) {
+        self.melodie_init();
+        self.melodie_jouant = true;
+        self.melo_t = 0.0;
+        self.melo_i = 0;
+        self.melodie_note(0);
+    }
+    pub fn melodie_arreter(&mut self) {
+        self.melodie_jouant = false;
+    }
+    pub fn melodie_effacer(&mut self) {
+        self.melodie_arreter();
+        self.meta.melodie = vec![MELODIE_SILENCE; MELODIE_PAS];
+    }
+    /// Avance la lecture ; appelé à chaque image par `Game::update`.
+    pub fn melodie_step(&mut self, dt: f32) {
+        if !self.melodie_jouant {
+            return;
+        }
+        self.melodie_init();
+        self.melo_t += dt.max(0.0);
+        let mut garde = 0;
+        while self.melo_t >= MELODIE_CADENCE && garde < MELODIE_PAS + 1 {
+            self.melo_t -= MELODIE_CADENCE;
+            garde += 1;
+            self.melo_i += 1;
+            if self.melo_i >= MELODIE_PAS {
+                self.melodie_jouant = false;
+                self.melo_i = 0;
+                break;
+            }
+            self.melodie_note(self.melo_i);
+        }
+    }
+    /// Code court et lisible pour partager une mélodie.
+    pub fn melodie_code(&self) -> String {
+        let mut s = format!("FANAL-MEL-1-{}-", self.meta.timbre_melodie & 3);
+        for i in 0..MELODIE_PAS {
+            let n = self.meta.melodie.get(i).copied().unwrap_or(MELODIE_SILENCE);
+            s.push_str(&format!("{:02x}", n));
+        }
+        s
+    }
+    /// Lit un code `FANAL-MEL-1-<timbre>-<16 notes en hexadécimal>`.
+    pub fn melodie_decoder(&mut self, code: &str) -> Result<(), String> {
+        let p: Vec<&str> = code.trim().split('-').collect();
+        if p.len() != 5 || p[0] != "FANAL" || p[1] != "MEL" || p[2] != "1" {
+            return Err("Code de mélodie inconnu.".into());
+        }
+        let timbre: u8 = p[3].parse().map_err(|_| "Timbre invalide.".to_string())?;
+        if timbre > 3 || p[4].len() != MELODIE_PAS * 2 {
+            return Err("Code de mélodie trop court ou invalide.".into());
+        }
+        let mut v = Vec::with_capacity(MELODIE_PAS);
+        for i in 0..MELODIE_PAS {
+            let n = u8::from_str_radix(&p[4][i * 2..i * 2 + 2], 16)
+                .map_err(|_| "Note invalide.".to_string())?;
+            if n >= NOTES && n != MELODIE_SILENCE {
+                return Err("Note hors gamme.".into());
+            }
+            v.push(n);
+        }
+        self.meta.timbre_melodie = timbre;
+        self.meta.melodie = v;
+        Ok(())
+    }
+    /// Écrit la mélodie dans `mondes/melodie.txt` et renvoie son code.
+    pub fn melodie_partager(&mut self) -> Result<String, String> {
+        self.melodie_init();
+        let code = self.melodie_code();
+        let root = crate::save::root();
+        std::fs::create_dir_all(&root).map_err(|e| format!("Dossier impossible : {e}"))?;
+        std::fs::write(root.join("melodie.txt"), &code)
+            .map_err(|e| format!("Écriture impossible : {e}"))?;
+        Ok(code)
+    }
+    pub fn melodie_charger(&mut self) -> Result<(), String> {
+        let root = crate::save::root();
+        let code = std::fs::read_to_string(root.join("melodie.txt"))
+            .map_err(|_| "Aucune mélodie partagée dans mondes/melodie.txt.".to_string())?;
+        self.melodie_decoder(&code)
     }
     /// Fait sonner un carillon : son, étincelles, et les bêtes sautent en mesure.
     pub fn sonner(&mut self, p: IVec3, n: u8, c: u8) {

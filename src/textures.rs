@@ -1609,6 +1609,103 @@ fn paint(t: u16, x: i32, y: i32) -> Px {
                 }
             }
         }
+        tx::CADRE => {
+            // cadre de bois et de laiton autour d'une petite marine de nuit
+            let b = x.min(y).min(31 - x).min(31 - y);
+            if b < 4 {
+                let coin = !(5..=26).contains(&x) && !(5..=26).contains(&y);
+                if coin {
+                    return Px {
+                        s: 0.85,
+                        ..px(
+                            ramp(
+                                &[0x7a5526, 0xb98a3e, 0xe2b862, 0xffe6a8],
+                                0.35 + 0.4 * nz,
+                                x,
+                                y,
+                            ),
+                            0.85,
+                        )
+                    };
+                }
+                return px(
+                    ramp(
+                        &[0x4a2f1f, 0x6d4830, 0x8a6040, 0xa87c55],
+                        0.35 + 0.4 * fb(1340, x, y / 4, 6),
+                        x,
+                        y,
+                    ),
+                    0.5,
+                );
+            }
+            if b == 4 {
+                return px(rgb(0x2a1c14), 0.3);
+            }
+            let dx = x as f32 - 15.5;
+            let dy = y as f32 - 15.5;
+            // lune et étoiles
+            if (dx - 6.0).powi(2) + (dy + 6.0).powi(2) < 9.0 {
+                return Px {
+                    e: 0.35,
+                    ..px(rgb(0xfff1c4), 0.3)
+                };
+            }
+            if (x * 7 + y * 13) % 31 == 0 && y < 14 {
+                return Px {
+                    e: 0.25,
+                    ..px(rgb(0xdfe8ff), 0.3)
+                };
+            }
+            // mer et reflets
+            if y > 19 {
+                return px(
+                    ramp(
+                        &[0x0d2038, 0x163a52, 0x2b6a7a, 0x7fc6c2],
+                        0.25 + 0.35 * fb(1341, x, y, 4) + 0.25 * (dx / 14.0).abs(),
+                        x,
+                        y,
+                    ),
+                    0.5,
+                );
+            }
+            // colline et phare
+            let colline = 21.0 - 3.0 * ((dx + 10.0) / 10.0).sin();
+            if y as f32 > colline {
+                return px(
+                    ramp(&[0x152135, 0x22324a, 0x3a4e62], 0.3 + 0.3 * nz, x, y),
+                    0.5,
+                );
+            }
+            if dx > -9.0 && dx < -4.0 && y > 8 {
+                return px(
+                    ramp(
+                        &[0xe8e2d2, 0xf6efe2],
+                        if (y / 3) % 2 == 0 { 0.7 } else { 0.3 },
+                        x,
+                        y,
+                    ),
+                    0.5,
+                );
+            }
+            if dx > -9.5 && dx < -3.5 && (5..=8).contains(&y) {
+                return Px {
+                    e: 0.7,
+                    ..px(rgb(0xffd76a), 0.3)
+                };
+            }
+            Px {
+                s: 0.5,
+                ..px(
+                    ramp(
+                        &[0x0f1b38, 0x1b2c58, 0x2e4a7a, 0x587ba8],
+                        0.3 + 0.3 * nz,
+                        x,
+                        y,
+                    ),
+                    0.4,
+                )
+            }
+        }
         tx::CORAIL_R..=tx::CORAIL_A => {
             // polypes serrés : un anneau clair, un cœur qui luit
             let (a, b, id) = vor(1201 + t as u32, x, y, 7);

@@ -346,6 +346,24 @@ pub fn recipes() -> &'static [Recipe] {
             &[(Bois, 2), (I(L_CUIVRE), 1)],
         );
         r(
+            b::CADRE as u16,
+            1,
+            true,
+            0,
+            &[(Bois, 2), (I(b::VERRE as u16), 1)],
+        );
+        r(
+            b::FOYER as u16,
+            1,
+            true,
+            2,
+            &[
+                (I(b::BRIQUE_ROCHE as u16), 8),
+                (I(ECLAT), 2),
+                (I(b::LENTILLE as u16), 1),
+            ],
+        );
+        r(
             b::EQUERRE as u16,
             1,
             true,
@@ -739,18 +757,9 @@ pub fn rayon(i: u16) -> usize {
     }
 }
 pub fn all() -> Vec<u16> {
-    let mut v: Vec<u16> = (1..=b::CARILLON as u16)
+    let mut v: Vec<u16> = (1..=b::CADRE as u16)
         .filter(|i| {
-            ![
-                b::RAYON,
-                b::EAU,
-                b::BLE,
-                b::LABOUR,
-                b::SOCLE,
-                b::FOYER,
-                b::BRAISE,
-            ]
-            .contains(&(*i as u8))
+            ![b::RAYON, b::EAU, b::BLE, b::LABOUR, b::SOCLE, b::BRAISE].contains(&(*i as u8))
         })
         .collect();
     v.extend(BATON..=CELESTE);

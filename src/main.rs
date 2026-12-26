@@ -3,6 +3,7 @@
 // Sans la fonctionnalité `robot`, les outils de test ne sont pas compilés : les fonctions et les
 // champs qui ne servent qu'à eux semblent alors morts. On les garde sans bruit dans ce cas seulement.
 #![cfg_attr(not(feature = "robot"), allow(dead_code))]
+mod album;
 mod app;
 mod audio;
 mod barque;

@@ -86,10 +86,23 @@ impl Game {
     }
     fn ph_now(&mut self) {
         let (x, z) = (self.pl.pos.x as i32, self.pl.pos.z as i32);
-        let mut v: Vec<_> = ruins::phares(&self.world.gen, x, z, 1100)
-            .into_iter()
-            .map(|p| (p, self.meta.phares.contains(&p)))
-            .collect();
+        let mut v: Vec<_> = if self.meta.sans_ruines {
+            vec![]
+        } else {
+            ruins::phares(&self.world.gen, x, z, 1100)
+                .into_iter()
+                .map(|p| (p, self.meta.phares.contains(&p)))
+                .collect()
+        };
+        // phares bâtis par le joueur : un foyer allumé devient un vrai point de voyage
+        for q in &self.meta.phares {
+            if !v.iter().any(|(p, _)| p == q)
+                && (q[0] - x).abs() <= 1100
+                && (q[2] - z).abs() <= 1100
+            {
+                v.push((*q, true));
+            }
+        }
         v.sort_by_key(|p| (p.0[0] - x).pow(2) + (p.0[2] - z).pow(2));
         self.near_ph = v;
     }
@@ -136,7 +149,12 @@ impl Game {
         self.ph_now();
         self.tips();
         // découverte
-        if let Some((p, lit)) = self.near_ph.first().copied() {
+        if let Some((p, lit)) = self
+            .near_ph
+            .first()
+            .copied()
+            .filter(|_| !self.meta.sans_ruines)
+        {
             let d = (p[0] as f64 - self.pl.pos.x).hypot(p[2] as f64 - self.pl.pos.z);
             if d < 26.0 && !lit && !self.meta.seen.contains(&p) {
                 self.meta.seen.push(p);

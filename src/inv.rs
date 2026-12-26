@@ -6,6 +6,7 @@ use crate::input::Input;
 use crate::items::{self, Ing, Stack};
 use crate::survie::*;
 use crate::ui::*;
+use std::path::PathBuf;
 use winit::keyboard::KeyCode as K;
 
 #[derive(Default)]
@@ -17,6 +18,16 @@ pub struct BagUi {
     pub page: u8,
     pub zoom: i32,
     pub tiles: rustc_hash::FxHashMap<(i32, i32, i32), [u8; 3]>,
+    /// album photo : index courant et dernière image envoyée à l'atlas
+    pub album_i: usize,
+    pub album_vu: Option<PathBuf>,
+    /// balises de carte : nom en cours de saisie et champ actif
+    pub balise_nom: String,
+    pub balise_focus: bool,
+    /// temps sélectionné dans le composeur de carillons
+    pub chant_sel: usize,
+    /// message court du carnet (album, balises, mélodie)
+    pub carnet_msg: String,
 }
 /// Où cliquer pour ranger vite.
 #[derive(Clone, Copy, PartialEq)]
@@ -32,6 +43,7 @@ impl BagUi {
     pub fn close(&mut self, g: &mut Game) {
         let left = items::give(&mut g.inv, std::mem::take(&mut self.hand));
         g.throw(left);
+        g.melodie_arreter();
         g.open = None;
     }
     fn cell(g: &mut Game, z: Zone, open: Open) -> Option<&mut Stack> {
@@ -764,6 +776,8 @@ pub fn hint(i: u16) -> Option<&'static str> {
         items::TRUELLE => "Clic droit : prolonge toute la face. Accroupi : une rangée.",
         x if x == LENTILLE as u16 => "Projette la lumière reçue dans son dos.",
         x if x == CARILLON as u16 => "Sonne quand un rayon le traverse. Clic droit : note.",
+        x if x == CADRE as u16 => "Album (carnet) : encadre une photo sur le mur visé.",
+        x if x == FOYER as u16 => "Clic droit avec 4 éclats : éveille un phare qui repousse l'encre et devient un point de voyage.",
         x if x == EQUERRE as u16 => "Reflète ce qu'on bâtit. Clic droit : tourner.",
         x if x == MIROIR as u16 => "Coude un rayon. Clic droit : le tourner.",
         x if x == VITRAIL_R as u16 => "Un rayon qui le traverse brûle les bêtes.",

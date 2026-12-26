@@ -48,6 +48,8 @@ pub struct Surf {
 #[derive(Clone, Copy)]
 pub struct Gen {
     pub seed: u32,
+    /// monde sans phares, hameaux, caveaux, temples ni épaves
+    pub sans_ruines: bool,
 }
 
 pub fn seed_from(s: &str) -> u32 {
@@ -430,7 +432,9 @@ impl Gen {
         }
         self.ores(cx, cz, &mut b);
         self.decor(cx, cz, &mut b, &surf);
-        crate::ruins::place(self, cx, cz, &mut b);
+        if !self.sans_ruines {
+            crate::ruins::place(self, cx, cz, &mut b);
+        }
 
         let mut tint = Vec::with_capacity(64);
         for j in 0..8 {
@@ -517,7 +521,11 @@ impl Gen {
                     }
                 }
                 let y = s.h.round() as i32 + 1;
-                if y <= SEA || y > 200 || self.entrance(x, z) || crate::ruins::bare(self, x, z) {
+                if y <= SEA
+                    || y > 200
+                    || self.entrance(x, z)
+                    || (!self.sans_ruines && crate::ruins::bare(self, x, z))
+                {
                     continue;
                 }
                 let slope = (self.surf(x + 2, z).h - s.h)

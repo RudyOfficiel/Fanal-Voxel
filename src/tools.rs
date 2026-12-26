@@ -185,6 +185,7 @@ pub fn run(args: &[String]) -> i32 {
             seed: o
                 .get("--graine")
                 .map_or(1, |s| s.parse().unwrap_or_else(|_| seed_from(s))),
+            sans_ruines: false,
         };
         println!("départ {:?}", g.spawn());
         println!("premier phare {:?}", crate::ruins::first(&g));
@@ -202,6 +203,7 @@ pub fn run(args: &[String]) -> i32 {
             seed: o
                 .get("--graine")
                 .map_or(1, |s| s.parse().unwrap_or_else(|_| seed_from(s))),
+            sans_ruines: false,
         };
         let mut seen: Vec<Biome> = vec![];
         for r in 1..400i32 {
@@ -232,6 +234,7 @@ pub fn run(args: &[String]) -> i32 {
             seed: o
                 .get("--graine")
                 .map_or(1, |s| s.parse().unwrap_or_else(|_| seed_from(s))),
+            sans_ruines: false,
         };
         let n = 1000i32;
         let rows: Vec<Vec<u8>> = std::thread::scope(|sc| {

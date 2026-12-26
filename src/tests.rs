@@ -33,6 +33,7 @@ pub fn run(b: &mut Bot, name: &str) {
         "hameau" => hameau(b),
         "mer" => mer(b),
         "photo" => photo(b),
+        "contenu" => contenu(b),
         "equerre" => equerre(b),
         "chant" => chant(b),
         "gobe" => gobe(b),
@@ -5219,6 +5220,352 @@ fn chargement(b: &mut Bot) {
 }
 fn c_of(p: IVec3) -> DVec3 {
     c(p)
+}
+
+/// Étape 3 : options de monde, album photo et cadre, balises de carte, composeur, phare bâti.
+fn contenu(b: &mut Bot) {
+    use crate::game::{Beast, Meta, OptionsMonde};
+    use crate::items;
+    use crate::survie::Open;
+    // --- options de monde dans l'écran « Nouveau monde »
+    b.a.screen = Screen::Create;
+    // panneau 340x288 centré : x=150, y=36 ; cases 154x18 en deux colonnes
+    b.click_ui(241.0, 191.0); // Paisible
+    b.click_ui(399.0, 191.0); // Difficile (annule Paisible)
+    b.click_ui(241.0, 191.0); // Paisible (annule Difficile)
+    b.click_ui(399.0, 215.0); // Sans encre
+    b.click_ui(241.0, 239.0); // Journées plus courtes
+    b.click_ui(399.0, 239.0); // Mort définitive
+    b.click_ui(241.0, 263.0); // Sans ruines
+    let o = b.a.options_monde();
+    let attendu = OptionsMonde {
+        paisible: true,
+        difficile: false,
+        encre: 2,
+        jour_court: true,
+        mort_definitive: true,
+        sans_ruines: true,
+    };
+    b.check(
+        &format!("l'écran « Nouveau monde » coche les options ({o:?})"),
+        o == attendu,
+    );
+    b.a.screen = Screen::Title;
+
+    let g = Game::create_opts("Essai contenu", "fanal", false, 5, o);
+    let champs_ok = g.meta.paisible
+        && !g.meta.difficile
+        && g.meta.encre == 2
+        && g.meta.jour_court
+        && g.meta.mort_definitive
+        && g.meta.sans_ruines
+        && g.world.gen.sans_ruines;
+    b.check("un monde créé garde ses options", champs_ok);
+    b.a.play(g);
+    b.g().no_spawn = true;
+    b.load();
+    let (sans_ruines, ph_vides, ink_zero) = {
+        let g = b.g();
+        (
+            g.meta.sans_ruines,
+            g.near_ph.is_empty(),
+            g.ink() == (0.0, 0.0),
+        )
+    };
+    b.check(
+        "sans ruines : aucun phare généré ; sans encre : la marée est nulle",
+        sans_ruines && ph_vides && ink_zero,
+    );
+    // paisible : les bêtes hostiles enregistrées sont retirées à l'ouverture
+    let mut pm = Meta {
+        paisible: true,
+        seed: 1,
+        ..Default::default()
+    };
+    pm.mobs.push(Beast {
+        k: crate::mobs::RODEUR,
+        var: 0,
+        p: [0.0, 120.0, 0.0],
+        hp: 5.0,
+        tame: false,
+        seed: 0.0,
+    });
+    let gp = Game::open(None, pm, 1);
+    b.check(
+        "paisible : une bête hostile enregistrée ne survit pas à l'ouverture",
+        gp.mobs.is_empty(),
+    );
+    drop(gp);
+    // journées plus courtes : le temps avance 0,72 fois plus vite
+    {
+        let g = b.g();
+        g.freeze_time = false;
+        g.time = 0.0;
+        g.autosave = 0.0;
+        g.update(None, 0.5, 0.0);
+    }
+    let t_court = b.g().time;
+    b.check(
+        &format!("journées plus courtes : 0,5 s réelle donne {t_court:.3} s de jeu"),
+        (t_court - 0.36).abs() < 0.02,
+    );
+    // encre douce et difficile : comparaison à la même heure de nuit
+    let mut g0 = Game::create_opts("Essai normal", "fanal", false, 2, OptionsMonde::default());
+    let mut g1 = Game::create_opts(
+        "Essai doux",
+        "fanal",
+        false,
+        2,
+        OptionsMonde {
+            encre: 1,
+            ..Default::default()
+        },
+    );
+    let mut g2 = Game::create_opts(
+        "Essai dur",
+        "fanal",
+        false,
+        2,
+        OptionsMonde {
+            difficile: true,
+            ..Default::default()
+        },
+    );
+    let nuit = env_time(1, 21.0);
+    for g in [&mut g0, &mut g1, &mut g2] {
+        g.time = nuit;
+    }
+    let ((l0, d0), (_, d1), (l2, d2)) = (g0.ink(), g1.ink(), g2.ink());
+    b.check(
+        &format!("encre douce plus faible ({d1:.2} < {d0:.2}) et difficile plus haute ({l2:.1} > {l0:.1})"),
+        d1 < d0 && l2 > l0 && d2 >= d0,
+    );
+    drop((g0, g1, g2));
+    // mort définitive : le bouton de la mort rend au menu au lieu de ranimer
+    b.g().hurt(100.0, None, "Essai de mort définitive.");
+    let mort = b.g().hp <= 0.0;
+    b.click_ui(320.0, 226.0);
+    let retour = b.a.screen == Screen::Title;
+    b.check(
+        "mort définitive : le joueur ne se réveille pas, il revient au menu",
+        mort && retour,
+    );
+
+    // --- album photo, cadre dans le monde, puis balises et composeur
+    let g = Game::create("Essai contenu suite", "fanal", false, 5);
+    b.a.play(g);
+    b.g().no_spawn = true;
+    b.load();
+    b.a.bag.page = 0;
+    b.a.bag.album_i = 0;
+    b.a.bag.album_vu = None;
+    b.a.bag.balise_nom.clear();
+    b.a.bag.balise_focus = false;
+    b.a.bag.carnet_msg.clear();
+    let p = arena(b, 10);
+    let dossier = crate::album::dossier();
+    let _ = std::fs::create_dir_all(&dossier);
+    let px = vec![180u8; 8 * 8 * 4];
+    let ph1 = dossier.join("fanal_100.png");
+    let ph2 = dossier.join("fanal_200.png");
+    let _ = crate::render::save_png(&ph1, 8, 8, &px);
+    let _ = crate::render::save_png(&ph2, 8, 8, &px);
+    let liste = crate::album::liste();
+    b.check(
+        &format!(
+            "l'album liste les photos de la plus récente à la plus ancienne ({})",
+            liste.len()
+        ),
+        liste.len() == 2 && liste[0] == ph2 && liste[1] == ph1,
+    );
+    b.press(K::KeyJ);
+    let ouvert = b.g().open == Some(Open::Book);
+    b.a.bag.page = 2;
+    b.hold(&[], 0.1);
+    let vu = b.a.bag.album_vu.clone();
+    b.check(
+        "l'onglet Album du carnet charge la photo la plus récente",
+        ouvert && vu.as_deref() == Some(ph2.as_path()),
+    );
+    b.click_ui(336.0, 258.0); // Supprimer
+    let apres_suppr = crate::album::liste();
+    b.check(
+        "« Supprimer » efface la photo choisie",
+        !ph2.exists() && apres_suppr.len() == 1 && apres_suppr[0] == ph1,
+    );
+    b.g().inv[0] = Stack::new(CADRE as u16, 1);
+    let mur = p + IVec3::new(1, 2, -3);
+    b.g().put(mur, BRIQUE_ROCHE as u16);
+    b.look_at(c(mur));
+    b.hold(&[], 0.05);
+    b.click_ui(255.0, 258.0); // Encadrer
+    let q = mur + IVec3::new(0, 0, 1);
+    let (pose, cadres, reste_cadre) = {
+        let g = b.g();
+        (
+            id(g.world.get(q.x, q.y, q.z)) == CADRE,
+            g.meta.cadres.clone(),
+            items::count(&g.inv, &|i| i == CADRE as u16),
+        )
+    };
+    b.check(
+        &format!("« Encadrer » pose un cadre photo sur le mur visé ({cadres:?})"),
+        pose && cadres.len() == 1
+            && cadres[0].0 == [q.x, q.y, q.z]
+            && cadres[0].1 == "fanal_100.png"
+            && reste_cadre == 0,
+    );
+    b.g().save();
+    let json =
+        b.a.game
+            .as_ref()
+            .and_then(|g| g.dir.clone())
+            .and_then(|d| std::fs::read_to_string(d.join("monde.json")).ok())
+            .unwrap_or_default();
+    b.check(
+        "le cadre et la photo sont enregistrés dans le monde",
+        json.contains("cadres") && json.contains("fanal_100.png"),
+    );
+    // balises de carte
+    b.press(K::Escape);
+    b.press(K::KeyJ);
+    b.a.bag.page = 1;
+    b.a.bag.balise_nom = "Camp".into();
+    b.hold(&[], 0.05);
+    b.click_ui(318.0, 253.0); // Poser
+    let b1 = b.g().meta.balises.clone();
+    b.a.bag.balise_nom.clear();
+    b.hold(&[], 0.02);
+    b.click_ui(318.0, 253.0); // Poser avec un nom vide
+    let b2 = b.g().meta.balises.clone();
+    b.click_ui(368.0, 253.0); // Suppr.
+    let b3 = b.g().meta.balises.clone();
+    let tuiles = b.a.bag.tiles.len();
+    b.check(
+        &format!(
+            "la carte pose, nomme et retire des balises ({} tuiles, {})",
+            tuiles,
+            b3.len()
+        ),
+        b1.len() == 1
+            && b1[0].1 == "Camp"
+            && b1[0].0[0] == p.x
+            && b2.len() == 2
+            && b2[1].1 == "Balise 2"
+            && b3.len() == 1
+            && b3[0].1 == "Camp"
+            && tuiles > 1000,
+    );
+    // composeur de carillons
+    b.press(K::Escape);
+    b.press(K::KeyJ);
+    b.a.bag.page = 3;
+    b.hold(&[], 0.05);
+    {
+        let g = b.g();
+        g.melodie_init();
+        g.meta.melodie = vec![crate::chant::MELODIE_SILENCE; crate::chant::MELODIE_PAS];
+        g.meta.melodie[0] = 0;
+        g.meta.melodie[1] = 4;
+        g.meta.melodie[2] = 9;
+        g.meta.timbre_melodie = 2;
+    }
+    let code = b.g().melodie_code();
+    b.g().melodie_effacer();
+    let ok_dec = b.g().melodie_decoder(&code).is_ok();
+    let ok_part = b.g().melodie_partager().is_ok();
+    let fichier_mel = crate::save::root().join("melodie.txt").is_file();
+    b.g().melodie_effacer();
+    let ok_charg = b.g().melodie_charger().is_ok();
+    let (mel_ok, timbre_ok) = (b.g().meta.melodie.clone(), b.g().meta.timbre_melodie);
+    b.check(
+        &format!("la mélodie se partage et se recharge ({code})"),
+        ok_dec
+            && ok_part
+            && fichier_mel
+            && ok_charg
+            && mel_ok.len() == 16
+            && mel_ok[0] == 0
+            && mel_ok[1] == 4
+            && mel_ok[2] == 9
+            && timbre_ok == 2,
+    );
+    b.g().sfx.clear();
+    b.g().melodie_jouer();
+    let first = b.g().melodie_jouant;
+    for _ in 0..20 {
+        b.g().melodie_step(0.4);
+    }
+    let (notes, fini) = {
+        let g = b.g();
+        (
+            g.sfx
+                .iter()
+                .filter(|s| matches!(s.0, crate::survie::Sfx::Note(..)))
+                .count(),
+            !g.melodie_jouant,
+        )
+    };
+    b.check(
+        &format!("la mélodie se rejoue puis s'arrête au bout de seize temps ({notes} notes)"),
+        first && fini && notes == 3,
+    );
+    b.g().meta.melodie[0] = crate::chant::MELODIE_SILENCE;
+    b.a.bag.chant_sel = 0;
+    b.hold(&[], 0.02);
+    b.click_ui(155.0, 126.0); // première case de la grille
+    let n0 = b.g().meta.melodie[0];
+    b.click_ui(182.0, 204.0); // Écouter
+    let joue = b.g().melodie_jouant;
+    b.click_ui(182.0, 204.0); // Arrêter
+    let arrete = !b.g().melodie_jouant;
+    b.check(
+        &format!("le composeur s'utilise à la souris (case 1 → note {n0}, lecture puis arrêt)"),
+        n0 == 0 && joue && arrete,
+    );
+    b.press(K::Escape);
+    let ferme = b.g().open.is_none() && !b.g().melodie_jouant;
+    b.check("Échap ferme le composeur et arrête la lecture", ferme);
+    // phare constructible : foyer artisanable et allumage par clic droit
+    let recette = items::recipes()
+        .iter()
+        .any(|r| r.out.id == FOYER as u16 && r.bench);
+    let tous = items::all();
+    b.check(
+        "le cadre photo et le foyer de phare sont artisanables et au catalogue",
+        recette && tous.contains(&(FOYER as u16)) && tous.contains(&(CADRE as u16)),
+    );
+    let f = p + IVec3::new(-3, 1, -3);
+    b.g().put(f, state(FOYER, 0));
+    b.g().inv[0] = Stack::new(items::ECLAT, 4);
+    let avant = b.g().meta.phares.len();
+    b.g().kindle(f, state(FOYER, 0));
+    let base = [f.x, f.y - crate::ruins::HAUT - 1, f.z];
+    let (allume, phares, garde, point, voyage_ok) = {
+        let g = b.g();
+        (
+            {
+                let s = g.world.get(f.x, f.y, f.z);
+                id(s) == FOYER && meta(s) & 1 == 1
+            },
+            g.meta.phares.clone(),
+            g.warded(f.as_dvec3()),
+            g.near_ph.iter().any(|(q, lit)| *lit && *q == base),
+            crate::ruins::foyer(base) == [f.x, f.y, f.z],
+        )
+    };
+    b.check(
+        &format!(
+            "un foyer bâti s'éveille, repousse l'encre et devient un point de voyage ({phares:?})"
+        ),
+        allume
+            && phares.len() == avant + 1
+            && phares.contains(&base)
+            && garde
+            && point
+            && voyage_ok,
+    );
+    let _ = b.g();
 }
 fn env_time(day: u32, h: f64) -> f64 {
     (day as f64 - 1.0 + h / 24.0) * crate::env::DAY

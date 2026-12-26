@@ -74,9 +74,18 @@ impl Meteo {
 impl Game {
     /// Marée d'encre telle que la vivent les terres : la pluie la lave, chaque phare éveillé l'affaiblit.
     pub fn ink(&self) -> (f32, f32) {
+        if self.meta.encre == 2 {
+            return (0.0, 0.0);
+        }
         let (l, d) = env::ink(self.time);
+        let (l, d) = if self.meta.encre == 1 {
+            (64.0 + (l - 64.0) * 0.45, d * 0.55)
+        } else {
+            (l, d)
+        };
         let down = 5.0 * self.sky.rain + (self.meta.phares.len() as f32 * 0.8).min(9.0);
-        (l - down * d, d * (1.0 - 0.35 * self.sky.rain))
+        let monte = if self.meta.difficile { 4.0 * d } else { 0.0 };
+        (l - down * d + monte, d * (1.0 - 0.35 * self.sky.rain))
     }
     pub fn wx(&self) -> Vec4 {
         let bow = (self.sky.wet * 1.6 - self.sky.veil() * 2.2).clamp(0.0, 1.0);

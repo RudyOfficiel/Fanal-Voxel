@@ -74,6 +74,8 @@ Deux modes existent :
 
 Le choix du mode ne change pas le monde : seul le comportement du joueur diffère. Un monde créé en Survie n'est pas « bloqué » par cette étiquette, mais son équilibre est pensé pour la Survie.
 
+L'écran propose aussi des **options de monde** (cases à bascule sur deux colonnes), fixées à la création et enregistrées dans le monde : **Paisible** (aucune bête hostile), **Difficile** (faim plus rapide, encre plus haute, davantage de bêtes), **Marée d'encre douce** ou **Sans marée d'encre**, **Journées plus courtes** (le temps avance 0,72 fois plus vite), **Mort définitive** (le bouton de la mort rend au menu au lieu de ranimer) et **Sans ruines ni phares** (monde vierge, sans vestiges, hameaux ni phares générés). Paisible et Difficile s'excluent ; tout est désactivé par défaut.
+
 ### L'écran de chargement
 
 ![Écran de chargement au lancement](captures/v1.0.7-chargement.png)
@@ -102,7 +104,7 @@ Le champ de vision et la sensibilité de la souris sont réglables, ainsi que la
 | Clic du milieu | prendre en main le bloc visé |
 | 1 à 9, molette | choisir un objet |
 | E | sac et artisanat |
-| J | carnet des étapes et carte |
+| J | carnet : étapes, carte, album, chant |
 | R | forme du bloc : dalle, escalier, pente, pilier… |
 | L | allumer ou éteindre le fanal porté |
 | U | annuler la dernière pose (reflets et truelle compris) |
@@ -182,6 +184,18 @@ Un hameau rallumé se **rebâtit** : de jour, ses habitants remettent une pierre
 La lanterne céleste se fabrique aussi (une torche, deux fibres, un bâton : deux lanternes). Clic droit : elle monte à 46 blocs et veille dix minutes, visible de très loin, de quoi retrouver un refuge. Sous un plafond, elle s'y arrête, éclaire et tient l'encre à distance.
 
 Le **carnet du veilleur** (**J**) sert de fil rouge : quatorze étapes, du premier arbre aux trois phares, et une carte qui se dessine là où vous passez, avec les phares, hameaux, caveaux, épaves et nefs découverts. Il évite de donner un objectif unique : le joueur choisit ce qu'il veut explorer, mais le carnet garde une trace de ses découvertes.
+
+### Le carnet : album, balises et carillons
+
+Le carnet a quatre onglets : **Étapes**, **Carte**, **Album** et **Chant**.
+
+- **Album** : liste les photos PNG de `mondes/photos` (de la plus récente à la plus ancienne), affiche un aperçu 224×126 et permet de naviguer (‹ ›), de **Supprimer** la photo ou de l'**Encadrer** dans le monde. « Encadrer » vise un mur ou le sol à moins de 6 blocs, consomme un bloc **Cadre photo** (établi : 2 planches, 1 verre) et pose le cadre ; le nom de la photo est conservé avec le cadre dans `monde.json`. Le cadre affiche pour l'instant la même marine de nuit : projeter l'image choisie sur le bloc reste à faire.
+- **Carte** : en plus des lieux découverts, elle affiche les **balises** (points orange). **B** active le champ de nom, **Poser** (ou Entrée) ajoute une balise à la position du joueur, **Suppr.** retire la dernière (64 balises au plus).
+- **Chant** : un **composeur de carillons** de seize temps (0,32 s par temps). Un clic sur une case passe à la note suivante, un clic droit au silence ; quatre timbres (Clair, Garance, Mousse, Azur). **Écouter** rejoue la grille avec les sons du carillon, **Effacer** la vide ; **Partager** écrit le code `FANAL-MEL-1-<timbre>-<16 notes>` dans `mondes/melodie.txt` et **Charger** le relit.
+
+### Bâtir son propre phare
+
+Le **foyer** se fabrique à l'établi (8 briques de roche, 2 éclats de luminite, 1 lentille) ou se prend au catalogue créatif. Posé comme un bloc, un clic droit avec 4 éclats de luminite l'éveille : il repousse l'encre à 96 blocs, devient un point de voyage et s'ajoute aux phares allumés. C'est au joueur de bâtir sa tour, ses vitraux et sa lentille autour.
 
 ## Sous terre
 
@@ -267,11 +281,11 @@ Sous `cmd.exe`, remplacez la première ligne par `set FANAL_MONDES=%TEMP%\mondes
 
 Chaque scénario affiche ses vérifications (`[ok]` ou `[ÉCHEC]`), puis `N vérifications, M échec(s)`, et rend le code de sortie 0 si tout passe.
 
-Scénarios disponibles pour `--test` : `base`, `survie`, `betes`, `phare`, `nef`, `temps`, `carnet`, `levi`, `partie`, `grotte`, `batir`, `rayon`, `hameau`, `mer`, `photo`, `equerre`, `chant`, `gobe`, `celeste`, `anciens`, `credits`, `coop`, `multi`, `chargement`, `touches`, `vitrail`, et `singe` suivi d'un nombre (`singe1`, `singe42`…) pour un singe au clavier qui joue au hasard, voyage, sauvegarde et reprend.
+Scénarios disponibles pour `--test` : `base`, `survie`, `betes`, `phare`, `nef`, `temps`, `carnet`, `levi`, `partie`, `grotte`, `batir`, `rayon`, `hameau`, `mer`, `photo`, `equerre`, `chant`, `gobe`, `celeste`, `anciens`, `credits`, `coop`, `multi`, `contenu`, `chargement`, `touches`, `vitrail`, et `singe` suivi d'un nombre (`singe1`, `singe42`…) pour un singe au clavier qui joue au hasard, voyage, sauvegarde et reprend.
 
 Autres outils de la compilation `robot` : `--fenetre` (essai automatique en vraie fenêtre), `--perf` (durées d'image et mémoire), `--capture fichier.png` (image reproductible), `--menu fichier.png --ecran titre|creer|reglages|commandes|credits|multijoueur|heberger|rejoindre|mondes` (capture d'un menu), `--chargement fichier.png` (aperçu d'un écran de chargement : `--genre demarrage|creation|ouverture`, `--nom`, `--avancement`, `--temps`), `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`. La CI de PR (`.github/workflows/ci.yml`) vérifie le formatage, Clippy et les tests sans GPU sous Linux et Windows ; la CI de publication (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
 
-Pour en savoir plus : [docs/TESTS.md](docs/TESTS.md) décrit le harnais, les 26 scénarios, les options et les bonnes pratiques ; [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) donne les conventions de code et la liste des vérifications avant envoi.
+Pour en savoir plus : [docs/TESTS.md](docs/TESTS.md) décrit le harnais, les 27 scénarios, les options et les bonnes pratiques ; [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) donne les conventions de code et la liste des vérifications avant envoi.
 
 ### Comprendre le code
 
@@ -289,7 +303,8 @@ Contenu :
 
 - un sous-dossier par monde, avec `monde.json` (état, inventaire, position), sa copie de secours `monde.json.bak` et `regions\r.X.Z.fnl` (colonnes modifiées, compressées) ;
 - `reglages.json` (réglages et touches) ;
-- `photos\` (images enregistrées avec **F2** ou en mode photo) ;
+- `photos\` (images enregistrées avec **F2** ou en mode photo, consultables dans l'onglet Album du carnet) ;
+- `melodie.txt` (dernière mélodie partagée par le composeur de carillons) ;
 - `plantage.log` (dernier plantage, erreur de démarrage ou incident de sauvegarde, écrit à côté des mondes).
 
 Si un enregistrement échoue (disque plein, dossier en lecture seule), le jeu le signale à l'écran et dans `plantage.log`. Un fichier de région abîmé est mis de côté en `.corrompu` ; un `monde.json` abîmé est restauré depuis `monde.json.bak`. Un monde dont le `monde.json` est illisible sans copie de secours est ignoré et signalé, plutôt que d'effacer des constructions en silence.
@@ -299,7 +314,7 @@ Pour repartir de zéro : fermez le jeu et supprimez ce dossier (ou videz le doss
 ## Documentation et limites connues
 
 - [Architecture](docs/ARCHITECTURE.md) — modules, monde voxel, rendu, sauvegarde, boucle de jeu et état du multijoueur.
-- [Tests et robot](docs/TESTS.md) — harnais `robot`, les 26 scénarios, outils en ligne de commande.
+- [Tests et robot](docs/TESTS.md) — harnais `robot`, les 27 scénarios, outils en ligne de commande.
 - [Contribuer](docs/CONTRIBUTING.md) — conventions de code, vérifications avant envoi, commits.
 - [TODO](docs/TODO.md) — feuille de route et défauts connus, par priorité.
 - [Glossaire](docs/GLOSSAIRE.md) — termes du jeu et du code.
@@ -315,6 +330,7 @@ Pour repartir de zéro : fermez le jeu et supprimez ce dossier (ou videz le doss
 - Les rayons suivent les axes et ne traversent pas l'eau ; un miroir montre le ciel, pas la scène.
 - Les habitants rebâtissent depuis la façade et ne dorment pas ; une lanterne céleste ne compose pas la pierre de veille.
 - Les boutons de la souris ne se réassignent pas. L'annulation (**U**) oublie les gestes à la fermeture du monde.
+- Les options de monde sont choisies à la création et ne se modifient plus ensuite. Le bloc Cadre photo garde le nom de la photo dans le monde mais affiche encore la même marine de nuit ; projeter l'image choisie sur le bloc reste à faire. La mélodie du composeur est une grille personnelle de seize temps, distincte des carillons posés dans le monde.
 - Le multijoueur est limité au réseau local (2 à 4 joueurs) : pas de jeu en ligne. Les avatars, les blocs, les créatures, les conteneurs, les néfs, les carillons, les chantiers et la progression des hameaux sont synchronisés, et le bouton « Chercher » détecte les hôtes (scénario `multi`).
 - Testé sur une seule machine : Windows 11, GeForce RTX 4060. Les essais automatisés tournent aussi sous Linux avec llvmpipe (Vulkan logiciel). En cas de perte de la carte graphique, le jeu affiche un message, sauvegarde la partie et se ferme proprement ; il ne recrée pas encore le moteur de rendu à chaud.
 

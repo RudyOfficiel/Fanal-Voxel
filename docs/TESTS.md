@@ -97,9 +97,9 @@ Ils sont déclarés dans les modules concernés et exécutés par `cargo test --
 
 La liste exacte se vérifie avec `cargo test --locked -- --list`.
 
-## Les 26 scénarios nommés
+## Les 27 scénarios nommés
 
-Pour lister les vérifications d'une famille, le nom du scénario se passe après `--test`. Le « singe » (`singe`, suivi d'un nombre) n'est pas compté dans les 26 : c'est un essai aléatoire.
+Pour lister les vérifications d'une famille, le nom du scénario se passe après `--test`. Le « singe » (`singe`, suivi d'un nombre) n'est pas compté dans les 27 : c'est un essai aléatoire.
 
 | Scénario | Ce qu'il vérifie | Dernier relevé connu |
 |---|---|---|
@@ -125,7 +125,8 @@ Pour lister les vérifications d'une famille, le nom du scénario se passe aprè
 | `anciens` | vestiges des Veilleurs (caveaux, autels, épaves) et leurs trésors | 2/2 |
 | `credits` | écran de crédits : ouverture depuis le menu et la pause, noms, outils, mention, retour | 7/7 |
 | `coop` | séparation de deux joueurs (`Joueur`), accès par `joueurs[i]`, sauvegarde de l'hôte, écrans Multijoueur, Héberger et Rejoindre, retours, annulation | 20/20 |
-| `multi` | réseau local à deux robots sur `127.0.0.1` : écrans Héberger et Rejoindre, saisie d'adresse, accueil TCP, autorité de l'hôte, pas fixe, entrées UDP, regard et pose de l'invité, blocs de l'hôte, sauvegarde de l'hôte seul, départ de l'invité, hébergement par l'interface | 33/33 |
+| `contenu` | étape 3 : options de monde dans l'écran de création et leurs effets, album photo (liste, aperçu, suppression, encadrement), balises de carte, composeur de carillons, phare bâti | 19/19 |
+| `multi` | réseau local à deux robots sur `127.0.0.1` : écrans Héberger et Rejoindre, saisie d'adresse, accueil TCP, autorité de l'hôte, pas fixe, entrées UDP, regard et pose de l'invité, blocs de l'hôte, sauvegarde de l'hôte seul, départ de l'invité, hébergement par l'interface | 44/44 |
 | `chargement` | écran de chargement : progression, création, ouverture, sortie vers le jeu | 10/10 |
 | `touches` | lecture des touches par position, réassignation, échange quand la touche est déjà prise | — |
 | `vitrail` | vitraux : garance brûle, mousse fait pousser, azur porte, couleurs au sol | — |
@@ -183,6 +184,20 @@ Le scénario `multi` (44 vérifications) teste le **réseau local réel** avec d
 
 C'est le scénario qui autorise l'activation du bouton **Créer un serveur** : il doit passer avant de livrer l'étape 2. Il vérifie aussi la synchronisation complète de l'étape 2 (conteneurs, créatures, néfs, carillons, chantiers, progression, découverte).
 
+## Scénario `contenu` (étape 3)
+
+Le scénario `contenu` (19 vérifications) couvre les cinq ajouts de l'étape 3 :
+
+1. les cases de l'écran « Nouveau monde » sont cliquables et composent un `OptionsMonde` cohérent (Paisible et Difficile s'excluent, Encre douce / Sans encre, Journées plus courtes, Mort définitive, Sans ruines) ;
+2. un monde créé avec ces options les garde dans `Meta` et `World.gen` ; sans ruines, aucun phare n'est placé et `near_ph` reste vide ; sans encre, `ink()` vaut `(0, 0)` ;
+3. à l'ouverture d'un monde paisible, une bête hostile enregistrée dans `Meta` est retirée ;
+4. avec des journées courtes, 0,5 s réelle fait avancer le temps de 0,36 s (facteur 0,72) ; l'encre douce est plus basse et l'encre difficile plus haute que l'encre normale à la même heure de nuit ;
+5. en mort définitive, le bouton de l'écran de mort ramène au menu au lieu de ranimer le joueur ;
+6. l'album liste les PNG de `mondes/photos` du plus récent au plus ancien, l'onglet Album charge la photo dans l'atlas, « Supprimer » efface le fichier, « Encadrer » consomme un bloc Cadre photo, pose `CADRE` sur le mur visé et enregistre le nom de la photo dans `monde.json` ;
+7. la carte pose une balise nommée, en pose une seconde avec un nom vide (« Balise 2 ») et retire la dernière ; les tuiles de la carte sont remplies ;
+8. le composeur encode et décode une mélodie (`FANAL-MEL-1-…`), l'écrit dans `mondes/melodie.txt`, la recharge, la rejoue en émettant les notes attendues puis s'arrête après seize temps ; un clic change la première note et les boutons « Écouter » / « Arrêter » pilotent la lecture ; Échap ferme le carnet et arrête le son ;
+9. le cadre photo et le foyer sont artisanables et au catalogue ; un foyer posé et allumé avec 4 éclats s'éveille, ajoute son phare à `meta.phares`, protège la zone (`warded`) et devient un point de voyage.
+
 ## Outils en ligne de commande (`src/tools.rs`)
 
 Tous ces outils ne sont compilés qu'avec `--features robot`. Toute option inconnue affiche l'aide et rend le code 2.
@@ -213,7 +228,7 @@ Les captures de la version 1.0.7 dans `captures/` ont été produites avec ces c
 - **`.github/workflows/ci.yml`** (pull requests, push sur `main`, lancement manuel) : sous Ubuntu, `cargo fmt --all --check`, `cargo clippy --locked -- -D warnings` avec et sans la fonctionnalité `robot`, puis `cargo test --locked` ; sous Windows, `cargo test --locked --release` (qui refait les essais de sauvegarde répétés) et `cargo build --release --locked`.
 - **`.github/workflows/paquets.yml`** (tags `v*` ou lancement manuel) : construit avec `robot`, exécute le scénario `nef`, vérifie que le repère du robot n'est pas dans l'exécutable sans `robot`, construit l'installateur Inno Setup, installe réellement le paquet et lance le jeu 45 s, puis publie la release.
 
-Les scénarios autres que `nef` ne tournent pas automatiquement dans la CI de publication : ils sont lancés à la main avant une version (voir la section « Vérifications » de [CONTRIBUTING.md](CONTRIBUTING.md)). C'est un choix de coût : faire tourner 26 scénarios rendrait chaque publication beaucoup plus longue ; `nef` sert de test de fumée du moteur complet et de la sauvegarde.
+Les scénarios autres que `nef` ne tournent pas automatiquement dans la CI de publication : ils sont lancés à la main avant une version (voir la section « Vérifications » de [CONTRIBUTING.md](CONTRIBUTING.md)). C'est un choix de coût : faire tourner 27 scénarios rendrait chaque publication beaucoup plus longue ; `nef` sert de test de fumée du moteur complet et de la sauvegarde.
 
 ## Bonnes pratiques
 
