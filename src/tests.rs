@@ -38,6 +38,7 @@ pub fn run(b: &mut Bot, name: &str) {
         "celeste" => celeste(b),
         "anciens" => anciens(b),
         "credits" => credits(b),
+        "coop" => coop(b),
         "chargement" => chargement(b),
         "touches" => touches(b),
         "vitrail" => vitrail(b),
@@ -1542,6 +1543,237 @@ fn touches(b: &mut Bot) {
     b.check("« Par défaut » rend les touches d'origine", n == 0);
     crate::touches::publier(&[]);
 }
+/// Deux joueurs sur la même machine : état séparé, monde partagé, solo intact.
+fn coop(b: &mut Bot) {
+    // entrée « Multijoueur » dans le menu titre, sous « Nouveau monde »
+    b.hold(&[], 0.1);
+    let y_menu = 128.0 + if list_worlds().is_empty() { 0.0 } else { 24.0 };
+    b.click_ui(320.0, y_menu + 24.0 + 10.0);
+    let f = b.a.tick(&mut b.r, &Input::default(), 1.0 / 60.0, b.w, b.h);
+    let sommets = f.ui.len();
+    b.r.draw(&f, b.w, b.h, None);
+    let multi =
+        b.a.screen == Screen::Multiplayer && b.a.game.as_ref().is_some_and(|g| g.dir.is_none());
+    b.check(
+        &format!("« Multijoueur » ouvre l'écran d'attente ({sommets} sommets), sans monde solo"),
+        multi && sommets > 100,
+    );
+    b.press(K::Escape);
+    b.check(
+        "Échap depuis « Multijoueur » ramène au menu titre",
+        b.a.screen == Screen::Title,
+    );
+    b.click_ui(320.0, y_menu + 24.0 + 10.0);
+    let h = b.h as f32;
+    let ph = 126.0_f32.min(h - 18.0);
+    let y_retour = ((h - ph) / 2.0).round() + ph - 28.0 + 9.0;
+    b.click_ui(320.0, y_retour);
+    b.check(
+        "« Retour » depuis « Multijoueur » ramène au menu titre",
+        b.a.screen == Screen::Title,
+    );
+    let mut g = Game::create("Essai coop", "fanal", false, 5);
+    g.meta.tips = 6;
+    g.no_spawn = true;
+    g.mobs.clear();
+    g.freeze_time = true;
+    g.time = env_time(1, 12.0);
+    b.a.play(g);
+    b.load();
+    b.g().inv[0] = Stack::new(PL_AUBIER as u16, 7);
+    arena(b, 10);
+    b.g().pl.yaw = 0.0;
+    b.g().pl.pitch = 0.0;
+    let z0 = b.g().pl.pos.z;
+    b.hold(&[K::KeyW], 0.5);
+    let dz = b.g().pl.pos.z - z0;
+    let (n, local) = {
+        let g = b.g();
+        (g.joueurs.len(), g.local)
+    };
+    b.check(
+        &format!("solo : {n} joueur, il avance de {:.2} blocs", -dz),
+        n == 1 && local == 0 && dz < -1.0,
+    );
+    let p = arena(b, 10);
+    let i = b.g().ajouter_joueur();
+    let (n, local, ecart) = {
+        let g = b.g();
+        (
+            g.joueurs.len(),
+            g.local,
+            (g.joueurs[1].pl.pos - g.joueurs[0].pl.pos).length(),
+        )
+    };
+    b.check(
+        &format!("un deuxième joueur rejoint la partie (n° {i}, à {ecart:.1} blocs)"),
+        i == 1 && n == 2 && local == 0 && ecart > 1.0,
+    );
+    b.g().joueur_mut(1).inv[0] = Stack::new(TORCHE as u16, 3);
+    let separes = {
+        let g = b.g();
+        let (j0, j1) = (g.joueur(0), g.joueur(1));
+        j0.inv[0].id == PL_AUBIER as u16
+            && j0.inv[0].n == 7
+            && j1.inv[0].id == TORCHE as u16
+            && j1.inv[0].n == 3
+    };
+    b.check("les sacs des deux joueurs sont séparés", separes);
+
+    // le joueur 1 prend la main : il bouge seul
+    b.g().local = 1;
+    b.g().joueur_mut(1).pl.yaw = 0.0;
+    b.g().joueur_mut(1).pl.pitch = 0.0;
+    let (p0, p1) = (b.g().joueurs[0].pl.pos, b.g().joueurs[1].pl.pos);
+    b.hold(&[K::KeyW], 0.5);
+    let (q0, q1) = (b.g().joueurs[0].pl.pos, b.g().joueurs[1].pl.pos);
+    b.check(
+        &format!(
+            "joueur 1 : il avance de {:.2} blocs, le joueur 0 reste en place",
+            -(q1.z - p1.z)
+        ),
+        q1.z - p1.z < -1.0 && (q0 - p0).length() < 0.001,
+    );
+    // la main et le sac du joueur 1 sont à lui
+    b.g().joueur_mut(1).inv[1] = Stack::new(PL_AUBIER as u16, 5);
+    b.press(K::Digit2);
+    let main = {
+        let g = b.g();
+        g.joueurs[1].sel == 1 && g.joueurs[0].sel == 0
+    };
+    b.check("la case tenue change chez le joueur 1 seulement", main);
+    // santé : seul le joueur touché perd des points
+    b.g().hurt(3.0, None, "Essai coop.");
+    let (hp0, hp1) = (b.g().joueurs[0].hp, b.g().joueurs[1].hp);
+    b.check(
+        &format!("un coup baisse la santé du joueur 1 seul ({hp0:.0} et {hp1:.0})"),
+        hp0 == 20.0 && hp1 == 17.0,
+    );
+    // faim : elle baisse chez le joueur 1 seul
+    b.g().joueur_mut(1).food_use = 0.999;
+    let (food0, food1) = (b.g().joueurs[0].food, b.g().joueurs[1].food);
+    b.hold(&[], 0.5);
+    let (f0, f1) = (b.g().joueurs[0].food, b.g().joueurs[1].food);
+    b.check(
+        &format!("la faim du joueur 1 baisse seule ({food0:.0} → {f0:.0}, {food1:.0} → {f1:.0})"),
+        f0 == food0 && f1 < food1,
+    );
+    // monde partagé : le joueur 1 pose une planche
+    let f = p + IVec3::new(2, -1, 0);
+    let dessus = f + IVec3::Y;
+    b.look_at(c(f) + DVec3::new(0.0, 0.5, 0.2));
+    b.hold(&[], 0.05);
+    b.mouse(false, 0.03);
+    let s = b.g().world.get(dessus.x, dessus.y, dessus.z);
+    let (n1, n0) = (b.g().joueurs[1].inv[1].n, b.g().joueurs[0].inv[1].n);
+    b.check(
+        &format!(
+            "le joueur 1 pose une planche dans le monde partagé (reste {n1} chez lui, {n0} chez le joueur 0)"
+        ),
+        id(s) == PL_AUBIER && n1 == 4 && n0 == 0,
+    );
+    // la pose laisse un geste annulable chez le joueur 1 seul
+    let gestes = {
+        let g = b.g();
+        let (j0, j1) = (g.joueur(0), g.joueur(1));
+        (
+            j0.gestes.len(),
+            j1.gestes.len(),
+            j1.gestes.first().map_or(0, |x| x.len()),
+        )
+    };
+    b.check(
+        &format!(
+            "la pose est notée dans les gestes du joueur 1 seul ({} et {} gestes)",
+            gestes.0, gestes.1
+        ),
+        gestes.0 == 0 && gestes.1 == 1 && gestes.2 == 1,
+    );
+    // minage, truelle, optique, chant et plan restent propres à chaque joueur
+    let outils = {
+        let g = b.g();
+        g.joueur_mut(1).breaking = Some((dessus, 0.5));
+        g.joueur_mut(1).truelle.plan.push(dessus);
+        g.joueur_mut(1).optique.rais.insert([0, 0, 0], vec![]);
+        g.joueur_mut(1).chant.boucles.insert([0, 0, 0], 4);
+        g.joueur_mut(1).plan.1.push((dessus, 0, 0));
+        let ok = {
+            let (j0, j1) = (g.joueur(0), g.joueur(1));
+            j0.breaking.is_none()
+                && j0.truelle.plan.is_empty()
+                && j0.optique.rais.is_empty()
+                && j0.chant.boucles.is_empty()
+                && j0.plan.1.is_empty()
+                && j1.breaking.is_some()
+                && j1.truelle.plan.len() == 1
+                && j1.optique.rais.len() == 1
+                && j1.chant.boucles.len() == 1
+                && j1.plan.1.len() == 1
+        };
+        let j1 = g.joueur_mut(1);
+        j1.breaking = None;
+        j1.truelle.plan.clear();
+        j1.optique.rais.clear();
+        j1.chant.boucles.clear();
+        j1.plan.1.clear();
+        ok
+    };
+    b.check(
+        "minage, truelle, optique, chant et plan sont propres au joueur 1",
+        outils,
+    );
+    // le joueur 0 reprend la main et bouge seul à son tour
+    b.g().local = 0;
+    let (p0, p1) = (b.g().joueurs[0].pl.pos, b.g().joueurs[1].pl.pos);
+    b.g().joueur_mut(0).pl.yaw = std::f32::consts::PI;
+    b.g().joueur_mut(0).pl.pitch = 0.0;
+    b.hold(&[K::KeyW], 0.5);
+    let (q0, q1) = (b.g().joueurs[0].pl.pos, b.g().joueurs[1].pl.pos);
+    b.check(
+        &format!(
+            "joueur 0 : il avance de {:.2} blocs, le joueur 1 reste en place",
+            q0.z - p0.z
+        ),
+        q0.z - p0.z > 1.0 && (q1 - p1).length() < 0.001,
+    );
+    let s = b.g().world.get(dessus.x, dessus.y, dessus.z);
+    b.check(
+        "le joueur 0 voit la planche posée par le joueur 1",
+        id(s) == PL_AUBIER,
+    );
+
+    // sauvegarde et rechargement : l'hôte est seul dans le format solo
+    b.g().save();
+    let (dir, mt) = list_worlds()
+        .into_iter()
+        .find(|w| w.1.name == "Essai coop")
+        .expect("monde listé");
+    let g = Game::open(Some(dir), mt, 5);
+    b.a.play(g);
+    b.load();
+    let (n, local, inv, sel, hp) = {
+        let g = b.g();
+        (
+            g.joueurs.len(),
+            g.local,
+            g.joueurs[0].inv[0],
+            g.joueurs[0].sel,
+            g.joueurs[0].hp,
+        )
+    };
+    b.check(
+        &format!(
+            "sauvegarde puis rechargement : {n} joueur, sac du joueur 0 intact ({} planches), case {sel}",
+            inv.n
+        ),
+        n == 1
+            && local == 0
+            && inv.id == PL_AUBIER as u16
+            && inv.n == 7
+            && sel == 0
+            && hp == 20.0,
+    );
+}
 /// Écran de crédits : accès depuis le titre et la pause, retours, textes.
 fn credits(b: &mut Bot) {
     let lignes: Vec<&str> = crate::credits::SECTIONS
@@ -1557,7 +1789,7 @@ fn credits(b: &mut Bot) {
     // --- depuis le menu titre
     b.hold(&[], 0.1);
     let titre = b.a.screen == Screen::Title;
-    let y_titre = 128.0 + if list_worlds().is_empty() { 0.0 } else { 24.0 } + 72.0 + 10.0;
+    let y_titre = 128.0 + if list_worlds().is_empty() { 0.0 } else { 24.0 } + 96.0 + 10.0;
     b.click_ui(320.0, y_titre);
     let ouvert = b.a.screen == Screen::Credits;
     let f = b.a.tick(&mut b.r, &Input::default(), 1.0 / 60.0, b.w, b.h);

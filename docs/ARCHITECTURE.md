@@ -4,7 +4,7 @@ Ce document décrit comment le jeu est construit : boucle principale, modules, m
 
 ## Vue d'ensemble
 
-- **Un seul binaire Rust** : la crate `fanal` (édition 2021), ~35 900 lignes dans `src/` (dont 4 130 de tests), 42 fichiers `.rs` et 8 shaders WGSL.
+- **Un seul binaire Rust** : la crate `fanal` (édition 2021), ~36 600 lignes dans `src/` (dont 4 440 de tests), 44 fichiers `.rs` et 8 shaders WGSL.
 - **Bibliothèques** : `wgpu` 24 (rendu Vulkan / DirectX 12), `winit` 0.30 (fenêtre et entrées), `glam` (mathématiques), `cpal` (sortie audio), `serde` / `serde_json` (sauvegarde), `flate2` (compression des régions), `png` (captures), `rustc-hash`, `pollster`, `bytemuck`.
 - **Aucun contenu externe** : textures, police, sons, modèles de créatures, icônes et interface sont générés par le code au démarrage.
 - **Cible** : Windows 10/11 64 bits (Vulkan ou DirectX 12). La CI et l'installateur ne construisent que pour Windows. Linux compile pour le développement (`libasound2-dev` requis) ; macOS n'est plus pris en charge.
@@ -25,7 +25,7 @@ src/main.rs (Main, Win) ──► src/input.rs (Input)
        │               ├─ mode photo
        │               ├─ src/audio.rs (sons demandés par la partie)
        │               └─ si une partie est en cours :
-       │                    src/game.rs : Game (règles, monde, joueur, entités…)
+       │                    src/game.rs : Game (règles, monde, joueurs, entités…)
        │                        ├─ src/world.rs : colonnes, lumière, tâches de fond
        │                        ├─ src/mesh.rs  : maillage → Renderer::upload
        │                        └─ Game::frame() → Frame (caméra, ciel, entités, UI)
@@ -56,13 +56,14 @@ Le harnais de test (`--features robot`) appelle exactement `App::tick` et `Rende
 
 ## Application et écrans (`src/app.rs`)
 
-- `Screen` : `Title`, `Worlds`, `Create`, `Settings`, `Keys` (liste des commandes), `Play`, `Pause`, `Loading`.
+- `Screen` : `Title`, `Worlds`, `Create`, `Settings`, `Keys` (liste des commandes), `Credits`, `Multiplayer`, `Play`, `Pause`, `Loading`.
 - `Settings` : champ de vision, sensibilité, rayon de chargement (`radius`, 11 par défaut), taille de l'interface (`scale`), synchro verticale, ombres, plein écran, volumes, musique, balancement de la vue, touches réassignées. Lus et écrits dans `mondes/reglages.json` (`Settings::load`, `Settings::store`).
 - `App` tient aussi : l'écran courant, la partie en cours (`Option<Game>`), l'atlas de l'interface, le mode photo (`Photo`), les vignettes de mondes, l'état de la capture (`shot`), la file des sons à jouer.
 - `panorama()` crée un petit `World` pour l'arrière-plan du menu titre.
 - `App::new_en_chargement` (lancement réel, appelé par `src/main.rs`) affiche d'abord `Screen::Loading` : la banque de sons est synthétisée dans un fil (`banque`), le panorama du menu se charge derrière l'écran, puis le fondu de sortie passe à `Title`. `App::new` reste synchrone pour les outils et les scénarios du robot.
 - `App::finish()` (appelé à la sortie, y compris Cmd+Q) enregistre la partie.
 - `Screen::Credits` affiche l'écran de crédits, dont tous les textes sont dans `src/credits.rs` (titre, rubriques, mention) ; il s'ouvre depuis le menu titre et depuis la pause. « Retour » ou Échap revient à l'écran d'origine ; ouvert depuis la pause, le monde reste figé.
+- `Screen::Multiplayer` s'ouvre par le bouton « Multijoueur » du menu titre, sous « Nouveau monde ». Il montre « Créer un serveur » (désactivé pour l'instant), « Bientôt disponible. » et « Retour » ; Échap ou « Retour » ramène au menu titre. Aucun monde solo n'est créé ni modifié ; la création de serveur viendra à l'étape suivante.
 - Le rendu de l'interface (menus, HUD, sac, carnet, troc…) produit des sommets `UV` 2D ajoutés à la `Frame` ; ils sont dessinés par le shader `ui.wgsl` avec l'atlas `ui.rs` (police + icônes + vignettes).
 
 ### Écrans de chargement (`src/chargement.rs`)
@@ -75,8 +76,9 @@ Le harnais de test (`--features robot`) appelle exactement `App::tick` et `Rende
 ## Une partie : `Game` et `Meta` (`src/game.rs`)
 
 - **`Meta`** (`src/game.rs:22`) : tout ce qui est sauvegardé dans `monde.json` — nom, graine, mode créatif, heure, position, orientation, inventaire, mains, point de réapparition, vie, faim, objets au sol, coffres, fourneaux, phares et lieux découverts, néfs, bêtes, Léviathan, hameaux rallumés, lanternes célestes, chantiers, trocs, étapes du carnet, carte… Les champs récents portent `#[serde(default)]` pour relire les anciens mondes.
-- **`Game`** (`src/game.rs:107-215`) : l'état vivant d'une partie (monde, joueur, inventaire, entités, particules, effets, sons, ciel, interface ouverte…). Environ 90 champs, presque tous `pub`.
-- `Game::create` crée un monde neuf, `Game::open` ouvre un monde existant, `Game::save` remplit `Meta` puis écrit `monde.json` (fichier `.tmp`, `sync_all`, puis remplacement par `save::remplacer`), `Game::frame` construit la `Frame`.
+- **`Game`** (`src/game.rs:107-215`) : l'état vivant d'une partie (monde, `joueurs`, entités, particules, effets, sons, ciel, interface locale…). Une soixantaine de champs, presque tous `pub`.
+- **Joueurs (`src/joueur.rs`)** : `Joueur` rassemble tout l'état propre à un joueur — avatar `pl`, sac `inv`, case tenue `sel`, équipement `equipped`, santé, faim, souffle, encre, main, panneau ouvert, barque ou nef, mort, minage en cours `breaking`, truelle, optique, chant, plan du hameau et gestes annulables `gestes`. `Game` tient la liste `joueurs: Vec<Joueur>` (le premier est l'hôte) et le numéro `local` du joueur contrôlé par cette machine. Tant que le jeu reste solo, `Game` implémente `Deref` et `DerefMut` vers `joueurs[local]` : `g.pl`, `g.inv`, `g.hp`… désignent donc le joueur actif sans changer le code existant. Le code multi-joueurs passe par `g.joueurs[i]`, `g.ajouter_joueur()`, `g.joueur(i)` ou `g.joueur_mut(i)`.
+- `Game::create` crée un monde neuf, `Game::open` ouvre un monde existant, `Game::save` remplit `Meta` avec l'état du joueur 0 (l'hôte, format solo actuel) puis écrit `monde.json` (fichier `.tmp`, `sync_all`, puis remplacement par `save::remplacer`), `Game::frame` construit la `Frame`.
 - **Le comportement est réparti par domaine** : plusieurs modules ajoutent des méthodes à `Game` (`impl Game` dans `survie.rs`, `mobs.rs`, `nef.rs`, `leviathan.rs`, `optique.rs`, `chant.rs`, `equerre.rs`, `gobe.rs`, `barque.rs`, `phares.rs`, `hameaux.rs`, `truelle.rs`, `retour.rs`, `carnet.rs`, `inv.rs`, `celeste.rs`, `ruins.rs`…). C'est le point à surveiller avant d'ajouter une fonctionnalité : tout le monde peut toucher tout l'état (voir [TODO.md](TODO.md)).
 
 ## Le monde voxel (`src/world.rs`, `src/gen.rs`, `src/mesh.rs`)
@@ -203,7 +205,7 @@ Deux images au plus peuvent être en vol (`en_vol` ≤ 2) : au-delà, le fil pri
 - `src/main.rs` ne compile `mod tests;` et `mod tools;` qu'avec la fonctionnalité `robot` (`Cargo.toml`). Le jeu livré ne les contient pas ; la CI vérifie que le texte repère du robot est absent de l'exécutable publié.
 - `src/tools.rs` analyse la ligne de commande (`--test`, `--capture`, `--perf`, `--fenetre`, `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`, `--menu`, `--chargement`…). Toute option inconnue rend le code 2.
 - Tests unitaires sans GPU : `#[cfg(test)]` dans `src/save.rs` (format strict, quarantaine `.corrompu`, colonne retirée et disque réécrit, remplacement atomique répété), `src/game.rs` (`list_worlds_dans` : monde sain, monde restauré depuis `.bak`, monde illisible ignoré, journal), `src/chargement.rs` (barre monotone, durées minimales et tenue, textes et genre) et `src/credits.rs` (noms et outils cités). `cargo test --locked`.
-- `src/tests.rs` contient le robot (`Bot`) et 24 scénarios nommés plus le « singe » aléatoire. `FANAL_MONDES` est obligatoire : le robot refuse de tourner sans dossier jetable.
+- `src/tests.rs` contient le robot (`Bot`) et 25 scénarios nommés plus le « singe » aléatoire. `FANAL_MONDES` est obligatoire : le robot refuse de tourner sans dossier jetable.
 - Détails, liste des scénarios et options : [TESTS.md](TESTS.md).
 
 ## Construction et intégration continue

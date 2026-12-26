@@ -41,14 +41,17 @@ pub fn boucle(n: usize) -> usize {
 impl Game {
     /// Repère les rayons qui portent des carillons.
     pub fn chant_liste(&mut self) {
-        self.chant.boucles.clear();
-        for (k, v) in &self.optique.rais {
+        let j = &mut self.joueurs[self.local];
+        j.chant.boucles.clear();
+        let mut boucles = vec![];
+        for (k, v) in &j.optique.rais {
             if v.iter()
                 .any(|q| !q.m && id(self.world.get(q.p.x, q.p.y, q.p.z)) == CARILLON)
             {
-                self.chant.boucles.insert(*k, boucle(v.len()));
+                boucles.push((*k, boucle(v.len())));
             }
         }
+        j.chant.boucles.extend(boucles);
     }
     pub fn chant_step(&mut self, dt: f32) {
         self.chant.vif = (self.chant.vif - dt).max(0.0);

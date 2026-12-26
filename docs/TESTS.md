@@ -51,7 +51,7 @@ Onze tests, dans `src/save.rs`, `src/game.rs`, `src/chargement.rs` et `src/credi
 
 `FANAL_ARENE_ESSAI=1` (PowerShell : `$env:FANAL_ARENE_ESSAI = "1"`) réduit les réserves GPU initiales des arènes à 64 entrées : chaque scène déclenche alors leur croissance par copie côté carte. Un échec d'allocation s'afficherait par une ligne `rendu : …` et un toast « Rendu : … » ; un scénario réussi sans ligne `rendu :` prouve que la croissance a fonctionné. Testé sous Linux avec llvmpipe (Vulkan logiciel, processeur) : `--test base` et `--test nef` passent, sans incident.
 
-## Les 24 scénarios nommés
+## Les 25 scénarios nommés
 
 | Nom | Ce qu'il vérifie (aperçu) |
 |---|---|
@@ -77,6 +77,7 @@ Onze tests, dans `src/save.rs`, `src/game.rs`, `src/chargement.rs` et `src/credi
 | `anciens` | Relit tous les mondes créés dans `FANAL_MONDES`, vérifie position, inventaire, jour, blocs façonnés, et l'absence d'écart après réécriture. |
 | `touches` | Réassignation des commandes : tout remettre en place ne laisse rien, après sept changements chaque action a sa touche, clic puis touche change une commande. |
 | `credits` | Écran de crédits : les textes citent RudyOfficiel, nait-mp4, FreeBuff et Claude ; « Crédits » du menu titre ouvre l'écran, Échap y revient ; « Crédits » de la pause, Échap, bouton « Retour », puis « Reprendre ». |
+| `coop` | Bouton « Multijoueur » du menu titre (écran d'attente, Échap et « Retour », aucun monde solo créé) ; puis deux joueurs sur la même machine : solo intact (un joueur, marche), ajout d'un deuxième joueur, sacs, main, santé et faim séparés, outils séparés (gestes, minage, truelle, optique, chant, plan), monde partagé (planche posée par le joueur 1 vue par le joueur 0), puis sauvegarde et rechargement de l'hôte seul. |
 | `vitrail` | Pose et rotation du miroir, rayon coudé, second miroir vers le ciel, vitrail garance qui teint le rayon et brûle une bête. |
 | `chargement` | Écrans de chargement : lancement réel (barre monotone jusqu'à 100 %, étapes, tenue, fondu) vers la scène du menu, création d'un monde, « Échap », « Sauvegarder et quitter » puis « Reprendre » depuis le titre (écran de chargement d'ouverture, joueur replacé). |
 | `singe` + nombre | `singe1`, `singe42`… : 45 s de gestes aléatoires (touches, clics, molette), voyages, sauvegardes, reprises, morts ; rien ne doit planter. |
@@ -92,7 +93,7 @@ Toutes les options se donnent au binaire compilé avec `robot` ; une option inco
 | `--fenetre` | Essai automatique en vraie fenêtre : crée un monde à 2 s, marche, prend une capture à 11 s, quitte à 11,5 s. |
 | `--perf` | Parcourt le monde en vol à pleine vitesse ; imprime les centiles des durées d'image, du processeur et de l'envoi de dessin, et la mémoire privée (Windows). |
 | `--capture <fichier.png>` | Fabrique une image reproductible d'une scène (`--graine`, `--heure`, `--pos`, `--regard`, `--size`, `--hud`, `--survie`…). |
-| `--menu <fichier.png>` | Capture un écran de menu (`--ecran titre\|creer\|reglages\|commandes\|credits\|mondes`). |
+| `--menu <fichier.png>` | Capture un écran de menu (`--ecran titre\|creer\|reglages\|commandes\|credits\|multijoueur\|mondes`). |
 | `--chargement <fichier.png>` | Capture un écran de chargement (`--genre demarrage\|creation\|ouverture`, `--nom`, `--avancement`, `--temps`, `--size`). |
 | `--sons <dossier>` | Écrit les sons synthétisés en WAV (vérification de niveau). |
 | `--icones <fichier.png>` | Écrit l'atlas de l'interface. |

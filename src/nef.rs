@@ -703,6 +703,7 @@ impl Game {
             self.say("Pas assez de place pour virer.");
             return;
         }
+        let old_pos = self.pl.pos;
         let n = &mut self.nefs[i];
         t.vel = n.vel;
         t.prev = n.prev;
@@ -713,7 +714,7 @@ impl Game {
         t.furnaces = n.furnaces.iter().map(|(p, v)| (sp(p), v.clone())).collect();
         // le pilote tourne avec le pont
         let c = n.pos + DVec3::new(0.5, 0.0, 0.5);
-        let r = self.pl.pos - c;
+        let r = old_pos - c;
         *n = t;
         self.pl.pos = c + DVec3::new(-r.z, r.y, r.x);
         self.pl.prev = self.pl.pos;

@@ -344,13 +344,14 @@ impl Game {
             self.death = why;
             self.deaths += 1;
             let at = self.pl.pos + DVec3::Y * 0.6;
-            for s in self
+            let j = &mut self.joueurs[self.local];
+            let taken: Vec<_> = j
                 .inv
                 .iter_mut()
-                .chain(self.equipped.iter_mut())
+                .chain(j.equipped.iter_mut())
                 .map(std::mem::take)
-                .collect::<Vec<_>>()
-            {
+                .collect();
+            for s in taken {
                 self.spill(at, s);
             }
         }
@@ -687,14 +688,16 @@ impl Game {
     }
     pub fn spend(&mut self) {
         if !self.meta.creative {
-            self.inv[self.sel].take(1);
+            let sel = self.sel;
+            self.inv[sel].take(1);
         }
     }
     pub fn wear(&mut self, n: u16) {
         if self.meta.creative {
             return;
         }
-        let s = &mut self.inv[self.sel];
+        let sel = self.sel;
+        let s = &mut self.inv[sel];
         let m = items::durability(s.id);
         if m > 0 {
             s.d += n;

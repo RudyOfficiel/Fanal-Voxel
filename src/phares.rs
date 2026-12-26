@@ -210,8 +210,9 @@ impl Game {
         self.hop = 1.0;
         self.sound(Sfx::Phase, None, 1.0);
         self.mobs.retain(|m| m.tame);
+        let pos = self.pl.pos;
         for m in &mut self.mobs {
-            m.p = self.pl.pos;
+            m.p = pos;
             m.prev = m.p;
         }
         self.ph_now();

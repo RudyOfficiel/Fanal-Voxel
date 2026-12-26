@@ -131,7 +131,7 @@ Sous `cmd.exe`, remplacez la première ligne par `set FANAL_MONDES=%TEMP%\mondes
 
 Chaque scénario affiche ses vérifications (`[ok]` ou `[ÉCHEC]`), puis `N vérifications, M échec(s)`, et rend le code de sortie 0 si tout passe.
 
-Scénarios disponibles pour `--test` : `base`, `survie`, `betes`, `phare`, `nef`, `temps`, `carnet`, `levi`, `partie`, `grotte`, `batir`, `rayon`, `hameau`, `mer`, `photo`, `equerre`, `chant`, `gobe`, `celeste`, `anciens`, `credits`, `chargement`, `touches`, `vitrail`, et `singe` suivi d'un nombre (`singe1`, `singe42`…) pour un singe au clavier qui joue au hasard, voyage, sauvegarde et reprend.
+Scénarios disponibles pour `--test` : `base`, `survie`, `betes`, `phare`, `nef`, `temps`, `carnet`, `levi`, `partie`, `grotte`, `batir`, `rayon`, `hameau`, `mer`, `photo`, `equerre`, `chant`, `gobe`, `celeste`, `anciens`, `credits`, `coop`, `chargement`, `touches`, `vitrail`, et `singe` suivi d'un nombre (`singe1`, `singe42`…) pour un singe au clavier qui joue au hasard, voyage, sauvegarde et reprend.
 
 Autres outils de la compilation `robot` : `--fenetre` (essai automatique en vraie fenêtre), `--perf` (durées d'image et mémoire), `--capture fichier.png` (image reproductible), `--chargement fichier.png` (aperçu d'un écran de chargement : `--genre demarrage|creation|ouverture`, `--nom`, `--avancement`, `--temps`), `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`. La CI de PR (`.github/workflows/ci.yml`) vérifie le formatage, Clippy et les tests sans GPU sous Linux et Windows ; la CI de publication (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
 
@@ -157,7 +157,7 @@ Pour repartir de zéro : fermez le jeu et supprimez ce dossier (ou videz le doss
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md) — modules, monde voxel, rendu, sauvegarde, boucle de jeu.
-- [Tests et robot](docs/TESTS.md) — harnais `robot`, les 24 scénarios, outils en ligne de commande.
+- [Tests et robot](docs/TESTS.md) — harnais `robot`, les 25 scénarios, outils en ligne de commande.
 - [Contribuer](docs/CONTRIBUTING.md) — conventions de code, vérifications avant envoi, commits.
 - [TODO](docs/TODO.md) — feuille de route et défauts connus, par priorité.
 - [Glossaire](docs/GLOSSAIRE.md) — termes du jeu et du code.
@@ -169,6 +169,6 @@ Pour repartir de zéro : fermez le jeu et supprimez ce dossier (ou videz le doss
 - Les rayons suivent les axes et ne traversent pas l'eau ; un miroir montre le ciel, pas la scène.
 - Les habitants rebâtissent depuis la façade et ne dorment pas ; une lanterne céleste ne compose pas la pierre de veille.
 - Les boutons de la souris ne se réassignent pas. L'annulation (U) oublie les gestes à la fermeture du monde.
-- Testé sur une seule machine : Windows 11, GeForce RTX 4060. Pas de multijoueur.
+- Testé sur une seule machine : Windows 11, GeForce RTX 4060. Pas encore de multijoueur jouable : le menu titre a une entrée « Multijoueur » (écran d'attente, création de serveur à venir) et la partie reste solo ; scénario `coop`.
 
 Ce que chaque version a apporté : [VERSIONS.md](VERSIONS.md).

@@ -22,6 +22,7 @@ mod hameaux;
 mod input;
 mod inv;
 mod items;
+mod joueur;
 mod leviathan;
 mod mesh;
 mod meteo;

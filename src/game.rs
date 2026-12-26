@@ -4,6 +4,7 @@ use crate::env;
 use crate::gen::{seed_from, CS, H};
 use crate::input::Input;
 use crate::items::{self, Stack};
+use crate::joueur::Joueur;
 use crate::models;
 use crate::noise::Rng;
 use crate::player::*;
@@ -146,79 +147,44 @@ pub struct Game {
     pub meta: Meta,
     pub dir: Option<PathBuf>,
     pub world: World,
-    pub pl: Player,
+    /// joueurs de la partie ; le premier est l'hôte
+    pub joueurs: Vec<Joueur>,
+    /// joueur contrôlé sur cette machine
+    pub local: usize,
     pub time: f64,
     pub clock: f32,
-    pub inv: Vec<Stack>,
-    pub sel: usize,
-    pub shape: u8,
     pub rng: Rng,
     acc: f32,
     pub alpha: f32,
     pub parts: Vec<Particle>,
-    pub breaking: Option<(IVec3, f32)>,
-    pub truelle: crate::truelle::Truelle,
-    pub optique: crate::optique::Optique,
-    pub chant: crate::chant::Chant,
-    /// dernière note réglée, reprise à la pose suivante
-    pub note: u8,
-    pub gestes: Vec<crate::retour::Geste>,
     /// œil du mode photo : position, cap, site
     pub oeil: Option<(DVec3, f32, f32)>,
     pub barques: Vec<crate::barque::Barque>,
-    pub bord: Option<usize>,
     pub ham_t: f32,
-    /// plan du chantier en cours
-    pub plan: ([i32; 3], Vec<(IVec3, State, State)>),
     /// dernier hameau observé et ses lampadaires allumés
     pub ham_n: ([i32; 3], u8),
     pub mot: u32,
-    cool: f32,
-    pub swing: f32,
-    pub equip: f32,
-    last_item: u16,
-    pub aim: Option<Hit>,
     pub lamps: FxHashMap<(i32, i32, usize), Vec<[i32; 3]>>,
     pub near_lamps: Vec<Vec4>,
     lamp_t: f32,
     pub expo: f32,
     /// ouverture sur le ciel, adoucie : règle la brume des grottes
     pub open_s: f32,
-    pub burn_t: f32,
     pub autosave: f32,
     pub toast: Vec<(String, f32)>,
-    pub fov_kick: f32,
     /// la vue suit le pas et les chocs
     pub balance: bool,
     pub ready: bool,
     pub freeze_time: bool,
-    pub shape_t: f32,
     pub sfx: Vec<(Sfx, Option<DVec3>, f32)>,
     pub flow: FxHashSet<IVec3>,
     pub drops: Vec<Drop>,
     pub picked: Vec<(Stack, f32)>,
     pub chests: FxHashMap<(i32, i32, i32), Vec<Stack>>,
     pub furnaces: FxHashMap<(i32, i32, i32), Furnace>,
-    pub hp: f32,
-    pub food: f32,
-    pub food_use: f32,
-    pub regen: f32,
-    pub air: f32,
-    pub ink_t: f32,
-    pub inv_t: f32,
-    pub flash: f32,
-    pub kick: f32,
-    pub equipped: [Stack; 2],
-    pub lit: bool,
-    pub open: Option<Open>,
-    pub sleeping: Option<f32>,
-    pub eating: f32,
     pub decay: Vec<IVec3>,
-    pub death: &'static str,
-    pub deaths: u32,
     pub dusk_day: u32,
     tick_t: f32,
-    dig_t: f32,
     flow_t: f32,
     pub mobs: Vec<crate::mobs::Mob>,
     pub shots: Vec<crate::mobs::Shot>,
@@ -226,14 +192,11 @@ pub struct Game {
     pub spawn_t: f32,
     pub no_spawn: bool,
     pub seeded: bool,
-    pub hit_t: f32,
     pub quake: f32,
     /// Phares des environs : base, allumé.
     pub near_ph: Vec<([i32; 3], bool)>,
     ph_t: f32,
-    pub hop: f32,
     pub nefs: Vec<crate::nef::Nef>,
-    pub helm: Option<usize>,
     pub outside: bool,
     pub levi: Option<crate::leviathan::Levi>,
     pub levi_day: u32,
@@ -243,8 +206,6 @@ pub struct Game {
     pub aube: bool,
     pub darts: Vec<crate::mobs::Shot>,
     pub shoot_t: f32,
-    /// coup porté, pour le réticule
-    pub mark: f32,
     /// étape tout juste franchie, et durée d'affichage restante
     pub fait: Option<(usize, f32)>,
     pub sky: crate::meteo::Meteo,
@@ -402,84 +363,46 @@ impl Game {
                 meta.inv[i] = Stack::new(b as u16, 64);
             }
         }
-        let mut pl = Player::new(DVec3::from(meta.pos));
-        pl.yaw = meta.yaw;
-        pl.pitch = meta.pitch;
-        pl.can_fly = meta.creative;
+        let joueur = Joueur::depuis_meta(&meta);
         Game {
             time: meta.time,
-            inv: meta.inv.clone(),
-            sel: meta.sel.min(8),
             rng: Rng::new(meta.seed as u64 ^ 0x5EED),
             dir,
             world,
-            pl,
+            joueurs: vec![joueur],
+            local: 0,
             clock: 0.0,
-            shape: 0,
             acc: 0.0,
             alpha: 0.0,
             parts: vec![],
-            breaking: None,
-            truelle: Default::default(),
-            optique: Default::default(),
-            chant: Default::default(),
-            note: 7,
-            gestes: vec![],
             barques: meta
                 .barques
                 .iter()
                 .map(|b| crate::barque::Barque::new(DVec3::from(b.0), b.1))
                 .collect(),
             oeil: None,
-            bord: None,
             ham_t: 0.0,
-            plan: Default::default(),
             ham_n: ([0; 3], 9),
             mot: 0,
-            cool: 0.0,
-            swing: 0.0,
-            equip: 0.0,
-            last_item: 0,
-            aim: None,
             lamps: Default::default(),
             near_lamps: vec![],
             lamp_t: 0.0,
             expo: 1.0,
             open_s: 1.0,
-            burn_t: 0.0,
             autosave: 0.0,
             toast: vec![],
-            fov_kick: 0.0,
             balance: true,
             ready: false,
             freeze_time: false,
-            shape_t: 0.0,
             sfx: vec![],
             flow: Default::default(),
             drops: meta.drops.clone(),
             picked: vec![],
             chests: meta.chests.iter().cloned().collect(),
             furnaces: meta.furnaces.iter().cloned().collect(),
-            hp: if meta.hp <= 0.0 { 20.0 } else { meta.hp },
-            food: meta.food,
-            food_use: 0.0,
-            regen: 0.0,
-            air: 12.0,
-            ink_t: 0.0,
-            inv_t: 0.0,
-            flash: 0.0,
-            kick: 0.0,
-            equipped: meta.equipped,
-            lit: meta.lit,
-            open: None,
-            sleeping: None,
-            eating: 0.0,
             decay: vec![],
-            death: "",
-            deaths: meta.deaths,
             dusk_day: meta.dusk_day,
             tick_t: 0.0,
-            dig_t: 0.0,
             flow_t: 0.0,
             mobs: meta
                 .mobs
@@ -497,13 +420,10 @@ impl Game {
             spawn_t: 0.0,
             no_spawn: false,
             seeded: !meta.mobs.is_empty(),
-            hit_t: 9.0,
             quake: 0.0,
             near_ph: vec![],
             ph_t: 0.0,
-            hop: 0.0,
             nefs: meta.nefs.iter().map(crate::nef::Nef::load).collect(),
-            helm: None,
             outside: false,
             fait: None,
             levi: None,
@@ -513,27 +433,28 @@ impl Game {
             aube: false,
             darts: vec![],
             shoot_t: 0.0,
-            mark: 0.0,
             sky: Default::default(),
             meta,
         }
     }
     pub fn save(&mut self) {
         self.meta.time = self.time;
-        self.meta.pos = self.pl.pos.into();
-        self.meta.yaw = self.pl.yaw;
-        self.meta.pitch = self.pl.pitch;
-        self.meta.inv = self.inv.clone();
-        self.meta.sel = self.sel;
-        self.meta.hp = self.hp;
-        self.meta.food = self.food;
-        self.meta.equipped = self.equipped;
-        self.meta.lit = self.lit;
+        // l'hôte (joueur 0) est enregistré dans le format solo actuel
+        let j = &self.joueurs[0];
+        self.meta.pos = j.pl.pos.into();
+        self.meta.yaw = j.pl.yaw;
+        self.meta.pitch = j.pl.pitch;
+        self.meta.inv = j.inv.clone();
+        self.meta.sel = j.sel;
+        self.meta.hp = j.hp;
+        self.meta.food = j.food;
+        self.meta.equipped = j.equipped;
+        self.meta.lit = j.lit;
         self.meta.drops = self.drops.clone();
         self.meta.chests = self.chests.iter().map(|(k, v)| (*k, v.clone())).collect();
         self.meta.furnaces = self.furnaces.iter().map(|(k, v)| (*k, v.clone())).collect();
         self.meta.dusk_day = self.dusk_day;
-        self.meta.deaths = self.deaths;
+        self.meta.deaths = j.deaths;
         self.meta.barques = self.barques.iter().map(|b| (b.p.into(), b.yaw)).collect();
         self.meta.nefs = self.nefs.iter().map(|n| n.store()).collect();
         self.meta.mobs = self
@@ -552,7 +473,7 @@ impl Game {
                 seed: m.seed,
             })
             .collect();
-        if self.hp <= 0.0 {
+        if j.hp <= 0.0 {
             // mort au moment de quitter : on reprendra au point de retour
             self.meta.pos = self.meta.spawn;
         }
@@ -713,7 +634,8 @@ impl Game {
             }
         }
         if inp.hit(K::KeyG) {
-            let s = self.inv[self.sel].take(if inp.down(K::ControlLeft) { 64 } else { 1 });
+            let sel = self.sel;
+            let s = self.inv[sel].take(if inp.down(K::ControlLeft) { 64 } else { 1 });
             self.throw(s);
         }
         self.shape_t -= dt;
@@ -757,7 +679,10 @@ impl Game {
                     self.flag(crate::carnet::PORTE_AZUR);
                 }
                 if self.bord.is_none() {
-                    self.pl.step(&self.world, &own, &g, &near, DVec3::ZERO);
+                    let (joueurs, world) = (&mut self.joueurs, &self.world);
+                    joueurs[self.local]
+                        .pl
+                        .step(world, &own, &g, &near, DVec3::ZERO);
                 }
                 self.pl.prev = p0;
             }
@@ -779,7 +704,8 @@ impl Game {
             self.phares_step();
             self.carnet_step();
         }
-        if let (Some(f), None) = (&mut self.fait, self.open) {
+        let open = self.open;
+        if let (Some(f), None) = (&mut self.fait, open) {
             f.1 -= dt;
             if f.1 <= 0.0 {
                 self.fait = None;
@@ -890,7 +816,8 @@ impl Game {
                         if k < 9 {
                             self.sel = k;
                         } else {
-                            self.inv.swap(self.sel, k);
+                            let sel = self.sel;
+                            self.inv.swap(sel, k);
                         }
                     }
                 } else if let Some(k) =
@@ -898,7 +825,8 @@ impl Game {
                 {
                     self.sel = k;
                 } else {
-                    self.inv[self.sel] = Stack::new(i, 64);
+                    let sel = self.sel;
+                    self.inv[sel] = Stack::new(i, 64);
                 }
             }
         }

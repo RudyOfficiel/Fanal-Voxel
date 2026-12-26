@@ -77,6 +77,8 @@ pub enum Screen {
     Keys,
     /// écran de crédits
     Credits,
+    /// écran d'attente du multijoueur (création de serveur à venir)
+    Multiplayer,
     Play,
     Pause,
     /// écran de chargement (lancement, création, ouverture d'un monde)
@@ -303,11 +305,13 @@ impl App {
     /// Une image complète : logique puis description du rendu.
     /// Transmet les bruitages en attente et le décor sonore.
     fn sounds(&mut self, dt: f32) {
-        let menu = matches!(self.screen, Screen::Title | Screen::Worlds | Screen::Create)
-            || (matches!(
-                self.screen,
-                Screen::Settings | Screen::Keys | Screen::Credits
-            ) && self.back == Screen::Title)
+        let menu = matches!(
+            self.screen,
+            Screen::Title | Screen::Worlds | Screen::Create | Screen::Multiplayer
+        ) || (matches!(
+            self.screen,
+            Screen::Settings | Screen::Keys | Screen::Credits
+        ) && self.back == Screen::Title)
             || (self.screen == Screen::Loading
                 && matches!(
                     self.chargement.as_ref().map(|c| c.but),
@@ -364,11 +368,13 @@ impl App {
             return self.tick_chargement(r, dt, w, h);
         }
         let playing = self.screen == Screen::Play;
-        let menu_bg = matches!(self.screen, Screen::Title | Screen::Worlds | Screen::Create)
-            || (matches!(
-                self.screen,
-                Screen::Settings | Screen::Keys | Screen::Credits
-            ) && self.back == Screen::Title);
+        let menu_bg = matches!(
+            self.screen,
+            Screen::Title | Screen::Worlds | Screen::Create | Screen::Multiplayer
+        ) || (matches!(
+            self.screen,
+            Screen::Settings | Screen::Keys | Screen::Credits
+        ) && self.back == Screen::Title);
         if self.photo.is_some() && (!playing || self.game.as_ref().is_none_or(|g| g.hp <= 0.0)) {
             self.photo_fin();
         }
@@ -431,7 +437,9 @@ impl App {
                     }
                 }
                 Screen::Credits => self.screen = self.back.clone(),
-                Screen::Worlds | Screen::Create => self.screen = Screen::Title,
+                Screen::Worlds | Screen::Create | Screen::Multiplayer => {
+                    self.screen = Screen::Title
+                }
                 Screen::Title | Screen::Loading => {}
             }
         }
@@ -664,18 +672,21 @@ impl App {
                 if ui.button(x, y, bw, 20.0, "Nouveau monde", true) {
                     self.open_create();
                 }
-                if ui.button(x, y + 24.0, bw, 20.0, "Mondes", !self.worlds.is_empty()) {
+                if ui.button(x, y + 24.0, bw, 20.0, "Multijoueur", true) {
+                    self.screen = Screen::Multiplayer;
+                }
+                if ui.button(x, y + 48.0, bw, 20.0, "Mondes", !self.worlds.is_empty()) {
                     self.screen = Screen::Worlds;
                     self.scroll = 0;
                 }
-                if ui.button(x, y + 48.0, 73.0, 20.0, "Réglages", true) {
+                if ui.button(x, y + 72.0, 73.0, 20.0, "Réglages", true) {
                     self.back = Screen::Title;
                     self.screen = Screen::Settings;
                 }
-                if ui.button(x + 77.0, y + 48.0, 73.0, 20.0, "Quitter", true) {
+                if ui.button(x + 77.0, y + 72.0, 73.0, 20.0, "Quitter", true) {
                     self.quit = true;
                 }
-                if ui.button(x, y + 72.0, bw, 20.0, crate::credits::BOUTON, true) {
+                if ui.button(x, y + 96.0, bw, 20.0, crate::credits::BOUTON, true) {
                     self.back = Screen::Title;
                     self.screen = Screen::Credits;
                 }
@@ -1107,6 +1118,19 @@ impl App {
                     true,
                 ) {
                     self.screen = self.back.clone();
+                }
+            }
+            Screen::Multiplayer => {
+                ui.rect(0.0, 0.0, w, h, hex(0x0a0f1e, 0.45));
+                let (pw, ph) = (280.0_f32.min(w - 28.0), 126.0_f32.min(h - 18.0));
+                let (x, y) = ((cx - pw / 2.0).round(), ((h - ph) / 2.0).round());
+                ui.panel(x, y, pw, ph);
+                ui.center(cx, y + 9.0, "MULTIJOUEUR", BRASS);
+                ui.button(cx - 70.0, y + 28.0, 140.0, 20.0, "Créer un serveur", false);
+                ui.center(cx, y + 60.0, "Bientôt disponible.", DIM);
+                ui.center(cx, y + 72.0, "Le monde solo reste solo.", DIM);
+                if ui.button(cx - 55.0, y + ph - 28.0, 110.0, 18.0, "Retour", true) {
+                    self.screen = Screen::Title;
                 }
             }
             Screen::Pause => {
