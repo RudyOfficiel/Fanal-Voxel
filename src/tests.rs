@@ -1,6 +1,7 @@
 //! Scénarios de test joués par le robot, dans un dossier de mondes jetable.
-use crate::app::Screen;
+use crate::app::{App, Screen};
 use crate::blocks::*;
+use crate::chargement::{But, Phase};
 use crate::game::{list_worlds, Game};
 use crate::input::Input;
 use crate::items::Stack;
@@ -36,6 +37,7 @@ pub fn run(b: &mut Bot, name: &str) {
         "gobe" => gobe(b),
         "celeste" => celeste(b),
         "anciens" => anciens(b),
+        "chargement" => chargement(b),
         "touches" => touches(b),
         "vitrail" => vitrail(b),
         n if n.starts_with("singe") => singe(b, n[5..].parse().unwrap_or(1)),
@@ -3786,9 +3788,13 @@ fn partie(b: &mut Bot) {
         vue.is_some_and(|v| (v.0, v.1) == (256, 144)) && nuance > 40,
     );
     b.click_ui(320.0, 138.0);
-    b.hold(&[], 0.1);
-    let again = b.a.screen == Screen::Play && b.g().meta.name == "Partie complete";
-    b.check("« Reprendre » rouvre le monde", again);
+    let ecran = b.a.screen == Screen::Loading;
+    let (_, fini, _, _, _, _) = attendre_fin(b, 30.0);
+    let again = ecran && fini && b.a.screen == Screen::Play && b.g().meta.name == "Partie complete";
+    b.check(
+        "« Reprendre » passe par le chargement puis rouvre le monde",
+        again,
+    );
     if !again {
         return;
     }
@@ -3976,6 +3982,152 @@ fn carnet(b: &mut Bot) {
         mt.vu.len() == v && mt.goals == g0 && g0.count_ones() >= 3,
     );
     b.a.play(Game::open(Some(dir), mt, 5));
+}
+/// Fait défiler les images jusqu'à la fin de l'écran de chargement. Renvoie ce qui a été vu :
+/// barre monotone, écran fini, pourcentage maximal, messages distincts, tenue, fondu de sortie.
+fn attendre_fin(b: &mut Bot, limite: f32) -> (bool, bool, u32, Vec<&'static str>, bool, bool) {
+    let (mut mono, mut last, mut maxi) = (true, 0u32, 0u32);
+    let mut msgs: Vec<&'static str> = Vec::new();
+    let (mut tenue, mut sortie) = (false, false);
+    let mut t = 0.0f32;
+    while b.a.screen == Screen::Loading && t < limite {
+        if let Some(c) = b.a.chargement.as_ref() {
+            let p = c.pourcent();
+            mono &= p >= last;
+            last = p;
+            maxi = maxi.max(p);
+            let m = c.message();
+            if !msgs.contains(&m) {
+                msgs.push(m);
+            }
+            tenue |= c.phase == Phase::Tenue;
+            sortie |= c.phase == Phase::Sortie;
+        }
+        b.tick(&mut Input::default());
+        // la boucle de test irait 60 fois plus vite que le temps réel : on laisse la carte souffler
+        if b.r.logiciel {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        t += 1.0 / 60.0;
+    }
+    (
+        mono,
+        b.a.screen != Screen::Loading,
+        maxi,
+        msgs,
+        tenue,
+        sortie,
+    )
+}
+/// Écrans de chargement : lancement vers la scène du menu, création, ouverture d'un monde.
+fn chargement(b: &mut Bot) {
+    // --- lancement réel du jeu : l'écran s'affiche tout de suite
+    b.a = App::new_en_chargement(&mut b.r, false);
+    let but = b.a.chargement.as_ref().map(|c| c.but);
+    let nom = b.a.chargement.as_ref().map(|c| c.nom.clone());
+    b.check(
+        "au lancement, l'écran de chargement s'affiche tout de suite",
+        b.a.screen == Screen::Loading
+            && but == Some(But::Demarrage)
+            && nom.is_some_and(|n| n.is_empty()),
+    );
+    let f = b.a.tick(&mut b.r, &Input::default(), 1.0 / 60.0, b.w, b.h);
+    let sommets = f.ui.len();
+    b.r.draw(&f, b.w, b.h, None);
+    b.check(
+        &format!("la scène de chargement dessine le phare et la barre ({sommets} sommets)"),
+        sommets > 300,
+    );
+    let (mono, fini, maxi, msgs, tenue, sortie) = attendre_fin(b, 30.0);
+    b.check(
+        &format!(
+            "lancement : barre monotone jusqu'à {maxi} %, {} étapes, tenue {tenue}, fondu {sortie}",
+            msgs.len()
+        ),
+        mono && fini && maxi == 100 && msgs.len() >= 3 && tenue && sortie,
+    );
+    let decor =
+        b.a.game
+            .as_ref()
+            .is_some_and(|g| g.ready && g.world.charge >= 0.999);
+    b.check(
+        "lancement : l'écran s'efface sur la scène du menu, décor prêt",
+        b.a.screen == Screen::Title && b.a.chargement.is_none() && decor,
+    );
+    if b.a.screen != Screen::Title {
+        return;
+    }
+    // --- création d'un monde
+    b.a.lancer_creation("Essai chargement", "fanal", true);
+    let but = b.a.chargement.as_ref().map(|c| c.but);
+    let nom = b.a.chargement.as_ref().map(|c| c.nom.clone());
+    b.check(
+        "« Créer » ouvre l'écran de chargement du nouveau monde",
+        b.a.screen == Screen::Loading
+            && but == Some(But::Creation)
+            && nom.as_deref() == Some("Essai chargement"),
+    );
+    let (mono, fini, maxi, msgs, tenue, sortie) = attendre_fin(b, 30.0);
+    let pret = b.a.screen == Screen::Play
+        && b.a
+            .game
+            .as_ref()
+            .is_some_and(|g| g.ready && g.meta.name == "Essai chargement");
+    b.check(
+        &format!(
+            "création : barre monotone jusqu'à {maxi} %, {} étapes, tenue {tenue}, fondu {sortie}, monde prêt",
+            msgs.len()
+        ),
+        mono && fini && maxi == 100 && msgs.len() >= 2 && tenue && sortie && pret,
+    );
+    if !pret {
+        return;
+    }
+    // --- sauvegarde par le menu, puis « Reprendre » depuis le titre
+    let (pos, graine, charge) = {
+        let g = b.g();
+        (g.pl.pos, g.meta.seed, g.world.charge)
+    };
+    b.press(K::Escape);
+    b.click_ui(320.0, 180.0 - 72.0 + 112.0);
+    b.hold(&[], 0.2);
+    let liste = list_worlds().iter().any(|w| w.1.name == "Essai chargement");
+    b.check(
+        "« Sauvegarder et quitter » ramène au titre, le monde est listé",
+        b.a.screen == Screen::Title && liste,
+    );
+    let Some((_, m)) = list_worlds()
+        .into_iter()
+        .find(|w| w.1.name == "Essai chargement")
+    else {
+        b.check("le monde créé est retrouvé sur le disque", false);
+        return;
+    };
+    b.check(
+        "le monde créé est retrouvé sur le disque, complet",
+        m.seed == graine && charge >= 0.999,
+    );
+    b.click_ui(320.0, 138.0);
+    let but = b.a.chargement.as_ref().map(|c| c.but);
+    let nom = b.a.chargement.as_ref().map(|c| c.nom.clone());
+    b.check(
+        "« Reprendre » ouvre l'écran de chargement du monde existant",
+        b.a.screen == Screen::Loading
+            && but == Some(But::Ouverture)
+            && nom.as_deref() == Some("Essai chargement"),
+    );
+    let (mono, fini, maxi, msgs, tenue, sortie) = attendre_fin(b, 30.0);
+    let pret = b.a.screen == Screen::Play
+        && b.a.game.as_ref().is_some_and(|g| {
+            g.ready && g.meta.name == "Essai chargement" && (g.pl.pos - pos).length() < 0.01
+        });
+    b.check(
+        &format!(
+            "ouverture (« Reprendre ») : barre monotone jusqu'à {maxi} %, {} étapes, tenue {tenue}, fondu {sortie}, joueur replacé",
+            msgs.len()
+        ),
+        mono && fini && maxi == 100 && msgs.len() >= 2 && tenue && sortie && pret,
+    );
 }
 fn c_of(p: IVec3) -> DVec3 {
     c(p)

@@ -36,20 +36,21 @@ La CI de PR (`.github/workflows/ci.yml`) exécute `cargo fmt --all --check`, Cli
 cargo test --locked
 ```
 
-Sept tests, dans `src/save.rs` et `src/game.rs` ; aucun adaptateur graphique n'est nécessaire. Ils tournent sous Linux et sous Windows dans la CI de PR. Ce qu'ils couvrent :
+Dix tests, dans `src/save.rs`, `src/game.rs` et `src/chargement.rs` ; aucun adaptateur graphique n'est nécessaire. Ils tournent sous Linux et sous Windows dans la CI de PR. Ce qu'ils couvrent :
 
 - écriture atomique répétée d'un même fichier et remplacement répété d'un fichier existant (le cas de chaque sauvegarde sous Windows) ;
 - aller-retour `Store` sur dix tours (deux régions, écriture, relecture fraîche) ;
 - région abîmée (tronquée, mauvais en-tête, colonne hors région) : mise de côté `.corrompu`, ancien `.corrompu` remplacé proprement ;
 - colonne illisible (zlib invalide, étiquette de section inconnue, flux tronqué, octets en trop) : refus, colonne retirée de la région, fichier réécrit immédiatement sans elle, bonne colonne conservée ;
 - décodage strict : `Uni`, `Dense` avec remplissage nul, refus d'un flux quelconque ;
-- `list_worlds_dans` : monde sain listé, `monde.json` abîmé restauré depuis `monde.json.bak`, monde sans copie ignoré et signalé, journal `plantage.log`.
+- `list_worlds_dans` : monde sain listé, `monde.json` abîmé restauré depuis `monde.json.bak`, monde sans copie ignoré et signalé, journal `plantage.log` ;
+- écrans de chargement (`src/chargement.rs`) : la barre ne recule jamais, ne se remplit ni sans travail ni avant la durée minimale, atteint 100 % puis le fondu se termine ; les textes et le genre suivent le but (lancement, création, ouverture).
 
 ## Éprouver la mémoire vidéo
 
 `FANAL_ARENE_ESSAI=1` (PowerShell : `$env:FANAL_ARENE_ESSAI = "1"`) réduit les réserves GPU initiales des arènes à 64 entrées : chaque scène déclenche alors leur croissance par copie côté carte. Un échec d'allocation s'afficherait par une ligne `rendu : …` et un toast « Rendu : … » ; un scénario réussi sans ligne `rendu :` prouve que la croissance a fonctionné. Testé sous Linux avec llvmpipe (Vulkan logiciel, processeur) : `--test base` et `--test nef` passent, sans incident.
 
-## Les 22 scénarios nommés
+## Les 23 scénarios nommés
 
 | Nom | Ce qu'il vérifie (aperçu) |
 |---|---|
@@ -75,6 +76,7 @@ Sept tests, dans `src/save.rs` et `src/game.rs` ; aucun adaptateur graphique n'e
 | `anciens` | Relit tous les mondes créés dans `FANAL_MONDES`, vérifie position, inventaire, jour, blocs façonnés, et l'absence d'écart après réécriture. |
 | `touches` | Réassignation des commandes : tout remettre en place ne laisse rien, après sept changements chaque action a sa touche, clic puis touche change une commande. |
 | `vitrail` | Pose et rotation du miroir, rayon coudé, second miroir vers le ciel, vitrail garance qui teint le rayon et brûle une bête. |
+| `chargement` | Écrans de chargement : lancement réel (barre monotone jusqu'à 100 %, étapes, tenue, fondu) vers la scène du menu, création d'un monde, « Échap », « Sauvegarder et quitter » puis « Reprendre » depuis le titre (écran de chargement d'ouverture, joueur replacé). |
 | `singe` + nombre | `singe1`, `singe42`… : 45 s de gestes aléatoires (touches, clics, molette), voyages, sauvegardes, reprises, morts ; rien ne doit planter. |
 
 Chaque scénario crée ses propres mondes, sauf `anciens` qui relit tous les mondes présents dans `FANAL_MONDES` : pour le lancer, il faut donc avoir créé des mondes avant (ou lancer la suite dans l'ordre). `nef` est le scénario de fumée autonome utilisé par la CI.
@@ -89,6 +91,7 @@ Toutes les options se donnent au binaire compilé avec `robot` ; une option inco
 | `--perf` | Parcourt le monde en vol à pleine vitesse ; imprime les centiles des durées d'image, du processeur et de l'envoi de dessin, et la mémoire privée (Windows). |
 | `--capture <fichier.png>` | Fabrique une image reproductible d'une scène (`--graine`, `--heure`, `--pos`, `--regard`, `--size`, `--hud`, `--survie`…). |
 | `--menu <fichier.png>` | Capture un écran de menu (`--ecran titre\|creer\|reglages\|commandes\|mondes`). |
+| `--chargement <fichier.png>` | Capture un écran de chargement (`--genre demarrage\|creation\|ouverture`, `--nom`, `--avancement`, `--temps`, `--size`). |
 | `--sons <dossier>` | Écrit les sons synthétisés en WAV (vérification de niveau). |
 | `--icones <fichier.png>` | Écrit l'atlas de l'interface. |
 | `--carte <fichier.png>` | Carte du monde (1 pixel = 4 blocs) pour une graine. |

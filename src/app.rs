@@ -1,5 +1,6 @@
 //! Application : menus, réglages, interface en jeu ; indépendante de la fenêtre.
 use crate::blocks::*;
+use crate::chargement::{But, Chargement, Phase};
 use crate::env;
 use crate::game::{list_worlds, Game, Meta};
 use crate::input::Input;
@@ -76,6 +77,8 @@ pub enum Screen {
     Keys,
     Play,
     Pause,
+    /// écran de chargement (lancement, création, ouverture d'un monde)
+    Loading,
 }
 /// Mode photo : l'œil quitte le corps, le monde retient son souffle.
 pub struct Photo {
@@ -132,15 +135,20 @@ pub struct App {
     pub audio: crate::audio::Audio,
     mood: crate::audio::Mood,
     mood_t: f32,
+    /// écran de chargement en cours (lancement, création, ouverture)
+    pub chargement: Option<Chargement>,
+    /// banque de sons synthétisée de côté au lancement
+    banque: Option<std::sync::mpsc::Receiver<crate::audio::Bank>>,
+    son: bool,
 }
 
 impl App {
-    pub fn new(r: &mut Renderer, sound: bool) -> App {
+    fn coquille(r: &mut Renderer, set: Settings, audio: crate::audio::Audio) -> App {
         let mut atlas = Atlas::new();
         build_items(r, &mut atlas);
         r.set_ui_atlas(ATLAS, &atlas.px);
-        let set = Settings::load();
-        let mut a = App {
+        let worlds = list_worlds();
+        App {
             photo: None,
             saisie: None,
             idee: String::new(),
@@ -156,7 +164,7 @@ impl App {
             shot: false,
             vue: false,
             vues: Default::default(),
-            worlds: list_worlds(),
+            worlds,
             scroll: 0,
             confirm_del: None,
             name: String::new(),
@@ -167,11 +175,38 @@ impl App {
             t: 0.0,
             apply: true,
             bag: Default::default(),
-            audio: crate::audio::Audio::new(sound),
+            audio,
             mood: Default::default(),
             mood_t: 0.0,
-        };
+            chargement: None,
+            banque: None,
+            son: false,
+        }
+    }
+    /// Application prête d'emblée (outils de test et scénarios du robot) : la scène du
+    /// menu et le son sont construits tout de suite, sans écran de chargement.
+    pub fn new(r: &mut Renderer, sound: bool) -> App {
+        let set = Settings::load();
+        let audio = crate::audio::Audio::new(sound);
+        let mut a = App::coquille(r, set, audio);
         a.panorama();
+        a.proposer();
+        a
+    }
+    /// Lancement réel du jeu : l'écran de chargement s'affiche tout de suite ; la banque
+    /// de sons est synthétisée de côté et le décor du menu se charge derrière l'écran.
+    pub fn new_en_chargement(r: &mut Renderer, sound: bool) -> App {
+        let set = Settings::load();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::audio::bank());
+        });
+        let mut a = App::coquille(r, set, crate::audio::Audio::muet());
+        a.banque = Some(rx);
+        a.son = sound;
+        a.panorama();
+        a.chargement = Some(Chargement::demarrage());
+        a.screen = Screen::Loading;
         a.proposer();
         a
     }
@@ -189,6 +224,7 @@ impl App {
         g.pl.pitch = -0.08;
         g.freeze_time = true;
         self.game = Some(g);
+        self.chargement = None;
         self.screen = Screen::Title;
     }
     /// Garde l'image qui vient d'être dessinée comme vignette du monde ouvert.
@@ -249,6 +285,7 @@ impl App {
     }
     pub fn play(&mut self, g: Game) {
         self.game = Some(g);
+        self.chargement = None;
         self.screen = Screen::Play;
         self.want_grab = true;
     }
@@ -266,7 +303,12 @@ impl App {
     fn sounds(&mut self, dt: f32) {
         let menu = matches!(self.screen, Screen::Title | Screen::Worlds | Screen::Create)
             || (matches!(self.screen, Screen::Settings | Screen::Keys)
-                && self.back == Screen::Title);
+                && self.back == Screen::Title)
+            || (self.screen == Screen::Loading
+                && matches!(
+                    self.chargement.as_ref().map(|c| c.but),
+                    Some(But::Demarrage)
+                ));
         if let Some(g) = &mut self.game {
             let (s, c) = g.pl.yaw.sin_cos();
             let e = g.pl.eye(1.0);
@@ -314,6 +356,9 @@ impl App {
         self.sounds(dt);
         r.scale = self.set.scale;
         r.shadows = self.set.shadows;
+        if self.screen == Screen::Loading {
+            return self.tick_chargement(r, dt, w, h);
+        }
         let playing = self.screen == Screen::Play;
         let menu_bg = matches!(self.screen, Screen::Title | Screen::Worlds | Screen::Create)
             || (matches!(self.screen, Screen::Settings | Screen::Keys)
@@ -380,7 +425,7 @@ impl App {
                     }
                 }
                 Screen::Worlds | Screen::Create => self.screen = Screen::Title,
-                Screen::Title => {}
+                Screen::Title | Screen::Loading => {}
             }
         }
         if inp.hit(K::F1) {
@@ -775,8 +820,8 @@ impl App {
                     } else {
                         self.name.trim().to_string()
                     };
-                    let g = Game::create(&n, &self.seed, self.creative, self.set.radius);
-                    self.play(g);
+                    let graine = self.seed.clone();
+                    self.lancer_creation(&n, &graine, self.creative);
                 }
             }
             Screen::Settings => {
@@ -1020,7 +1065,7 @@ impl App {
                     self.leave();
                 }
             }
-            Screen::Play => {}
+            Screen::Play | Screen::Loading => {}
         }
     }
     fn open_create(&mut self) {
@@ -1051,8 +1096,144 @@ impl App {
         );
     }
     fn load(&mut self, p: PathBuf, m: Meta) {
+        self.lancer_ouverture(p, m);
+    }
+    /// Ouvre l'écran de chargement d'un nouveau monde (bouton « Créer »).
+    pub fn lancer_creation(&mut self, nom: &str, graine: &str, creatif: bool) {
+        self.photo = None;
+        self.vue = false;
+        let g = Game::create(nom, graine, creatif, self.set.radius);
+        self.game = Some(g);
+        self.chargement = Some(Chargement::monde(But::Creation, nom));
+        self.screen = Screen::Loading;
+        self.want_grab = false;
+        self.back = Screen::Title;
+    }
+    /// Ouvre l'écran de chargement d'un monde existant (bouton « Jouer » ou « Reprendre »).
+    pub fn lancer_ouverture(&mut self, p: PathBuf, m: Meta) {
+        let nom = m.name.clone();
+        self.photo = None;
+        self.vue = false;
         let g = Game::open(Some(p), m, self.set.radius);
-        self.play(g);
+        self.game = Some(g);
+        self.chargement = Some(Chargement::monde(But::Ouverture, &nom));
+        self.screen = Screen::Loading;
+        self.want_grab = false;
+    }
+    /// Un pas de l'écran de chargement : fait avancer le vrai travail (colonnes du monde,
+    /// banque de sons), puis dessine l'écran. Pendant le fondu de sortie, le menu ou la
+    /// partie est dessiné dessous et apparaît peu à peu.
+    fn tick_chargement(&mut self, r: &mut Renderer, dt: f32, w: u32, h: u32) -> Frame {
+        if let Some(rx) = &self.banque {
+            match rx.try_recv() {
+                Ok(b) => {
+                    self.audio.installer(b, self.son);
+                    self.banque = None;
+                    if let Some(c) = &mut self.chargement {
+                        c.audio_pret = true;
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.banque = None;
+                    if let Some(c) = &mut self.chargement {
+                        c.audio_pret = true;
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        let Some(but) = self.chargement.as_ref().map(|c| c.but) else {
+            self.screen = Screen::Title;
+            return self.tick(r, &Input::default(), 0.0, w, h);
+        };
+        let fini = {
+            let Some(g) = self.game.as_mut() else {
+                unreachable!("un écran de chargement a toujours un monde")
+            };
+            if but == But::Demarrage {
+                g.pl.yaw = 0.6 + self.t * 0.012;
+            }
+            g.update(None, 1.0 / 60.0, 0.0);
+            let charge = g.world.charge;
+            let pret_monde = charge >= 0.999 && g.ready;
+            let audio = self.chargement.as_ref().is_some_and(|c| c.audio_pret);
+            let ch = self.chargement.as_mut().unwrap();
+            if pret_monde {
+                ch.calme += 1;
+            } else {
+                ch.calme = 0;
+            }
+            // quelques images de calme : les derniers envois vers la carte se terminent
+            let monde_pret = pret_monde && ch.calme >= 6;
+            let (travail, pret) = match but {
+                But::Demarrage => (
+                    0.32 * audio as u32 as f32 + 0.68 * charge,
+                    audio && monde_pret,
+                ),
+                _ => (charge, monde_pret),
+            };
+            ch.avancer(dt, travail, pret)
+        };
+        if fini {
+            self.finir_chargement();
+            return self.tick(r, &Input::default(), 0.0, w, h);
+        }
+        let Some(ch) = self.chargement.as_ref() else {
+            unreachable!()
+        };
+        let sortie = ch.phase == Phase::Sortie;
+        let alpha = ch.opacite();
+        let Some(g) = self.game.as_mut() else {
+            unreachable!()
+        };
+        let fov = if but == But::Demarrage {
+            62.0
+        } else {
+            self.set.fov
+        };
+        let mut f = g.frame(r, fov, sortie && but != But::Demarrage);
+        if but == But::Demarrage {
+            f.view_ents.clear();
+            f.parts.clear();
+        }
+        let atlas = self.atlas.clone();
+        let mut ui = Ui::new(&atlas, w, h, (-1.0, -1.0), self.set.menu);
+        ui.click = false;
+        if sortie {
+            if but == But::Demarrage {
+                let vide = Input::default();
+                self.menus(&mut ui, &vide, Screen::Title);
+            } else if self.hud {
+                if let Some(g) = self.game.as_ref() {
+                    hud(&mut ui, g, false, self.fps, r);
+                }
+            }
+        }
+        if let Some(ch) = self.chargement.as_ref() {
+            crate::chargement::dessiner(&mut ui, ch, alpha);
+        }
+        f.ui = ui.v;
+        f
+    }
+    /// Le fondu est fini : on entre dans le menu ou dans la partie.
+    fn finir_chargement(&mut self) {
+        let Some(ch) = self.chargement.take() else {
+            return;
+        };
+        self.want_grab = false;
+        match ch.but {
+            But::Demarrage => {
+                self.screen = Screen::Title;
+            }
+            But::Creation | But::Ouverture => {
+                self.screen = Screen::Play;
+                self.hud = true;
+                self.want_grab = self
+                    .game
+                    .as_ref()
+                    .is_some_and(|g| g.open.is_none() && g.hp > 0.0);
+            }
+        }
     }
     pub fn finish(&mut self) {
         if let Some(g) = &mut self.game {
@@ -1073,6 +1254,11 @@ fn clipn(s: &str, n: usize) -> String {
 
 /// Titre dessiné en gros pixels, le second A est une lanterne allumée.
 pub fn logo(ui: &mut Ui, cx: f32, y: f32, t: f32) {
+    logo_a(ui, cx, y, t, 1.0);
+}
+
+/// Même titre, avec une opacité multipliée (fondu de l'écran de chargement).
+pub fn logo_a(ui: &mut Ui, cx: f32, y: f32, t: f32, op: f32) {
     let k = 6.0;
     let word = "FANAL";
     let w = ui.width(word) * k;
@@ -1083,7 +1269,7 @@ pub fn logo(ui: &mut Ui, cx: f32, y: f32, t: f32) {
             for (n, on) in r.iter().enumerate() {
                 let (px, py) = (x + n as f32 * k, y + (j - 3) as f32 * k);
                 if *on {
-                    ui.rect(px + 2.0, py + 2.0, k, k, hex(0x05070d, 0.6));
+                    ui.rect(px + 2.0, py + 2.0, k, k, hex(0x05070d, 0.6 * op));
                 }
             }
         }
@@ -1092,12 +1278,12 @@ pub fn logo(ui: &mut Ui, cx: f32, y: f32, t: f32) {
                 let (px, py) = (x + n as f32 * k, y + (j - 3) as f32 * k);
                 let f = (j - 3) as f32 / 7.0;
                 if *on {
-                    let a = [1.0 - 0.10 * f, 0.95 - 0.23 * f, 0.84 - 0.42 * f, 1.0];
+                    let a = [1.0 - 0.10 * f, 0.95 - 0.23 * f, 0.84 - 0.42 * f, op];
                     ui.rect(px, py, k, k, a);
-                    ui.rect(px, py, k, 1.0, hex(0xffffff, 0.45));
+                    ui.rect(px, py, k, 1.0, hex(0xffffff, 0.45 * op));
                 } else if i == 3 && (1..=2).contains(&(j - 3)) && (1..=3).contains(&n) {
                     let fl = 0.75 + 0.25 * (t * 5.0 + n as f32).sin() * (t * 2.3).cos();
-                    ui.rect(px, py, k, k, [1.0, 0.72, 0.26, fl]);
+                    ui.rect(px, py, k, k, [1.0, 0.72, 0.26, fl * op]);
                 }
             }
         }

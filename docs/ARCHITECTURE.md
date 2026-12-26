@@ -4,7 +4,7 @@ Ce document décrit comment le jeu est construit : boucle principale, modules, m
 
 ## Vue d'ensemble
 
-- **Un seul binaire Rust** : la crate `fanal` (édition 2021), ~20 650 lignes dans `src/` (dont 2 363 de tests), 41 fichiers `.rs` et 8 shaders WGSL.
+- **Un seul binaire Rust** : la crate `fanal` (édition 2021), ~35 900 lignes dans `src/` (dont 4 130 de tests), 42 fichiers `.rs` et 8 shaders WGSL.
 - **Bibliothèques** : `wgpu` 24 (rendu Vulkan / DirectX 12), `winit` 0.30 (fenêtre et entrées), `glam` (mathématiques), `cpal` (sortie audio), `serde` / `serde_json` (sauvegarde), `flate2` (compression des régions), `png` (captures), `rustc-hash`, `pollster`, `bytemuck`.
 - **Aucun contenu externe** : textures, police, sons, modèles de créatures, icônes et interface sont générés par le code au démarrage.
 - **Cible** : Windows 10/11 64 bits (Vulkan ou DirectX 12). La CI et l'installateur ne construisent que pour Windows. Linux compile pour le développement (`libasound2-dev` requis) ; macOS n'est plus pris en charge.
@@ -21,7 +21,7 @@ src/main.rs (Main, Win) ──► src/input.rs (Input)
        │                        │
        │                        ▼
        │             src/app.rs : App::tick
-       │               ├─ écrans (titre, mondes, création, réglages, commandes, pause)
+       │               ├─ écrans (titre, mondes, création, réglages, commandes, pause, chargement)
        │               ├─ mode photo
        │               ├─ src/audio.rs (sons demandés par la partie)
        │               └─ si une partie est en cours :
@@ -56,12 +56,20 @@ Le harnais de test (`--features robot`) appelle exactement `App::tick` et `Rende
 
 ## Application et écrans (`src/app.rs`)
 
-- `Screen` : `Title`, `Worlds`, `Create`, `Settings`, `Keys` (liste des commandes), `Play`, `Pause`.
+- `Screen` : `Title`, `Worlds`, `Create`, `Settings`, `Keys` (liste des commandes), `Play`, `Pause`, `Loading`.
 - `Settings` : champ de vision, sensibilité, rayon de chargement (`radius`, 11 par défaut), taille de l'interface (`scale`), synchro verticale, ombres, plein écran, volumes, musique, balancement de la vue, touches réassignées. Lus et écrits dans `mondes/reglages.json` (`Settings::load`, `Settings::store`).
 - `App` tient aussi : l'écran courant, la partie en cours (`Option<Game>`), l'atlas de l'interface, le mode photo (`Photo`), les vignettes de mondes, l'état de la capture (`shot`), la file des sons à jouer.
 - `panorama()` crée un petit `World` pour l'arrière-plan du menu titre.
+- `App::new_en_chargement` (lancement réel, appelé par `src/main.rs`) affiche d'abord `Screen::Loading` : la banque de sons est synthétisée dans un fil (`banque`), le panorama du menu se charge derrière l'écran, puis le fondu de sortie passe à `Title`. `App::new` reste synchrone pour les outils et les scénarios du robot.
 - `App::finish()` (appelé à la sortie, y compris Cmd+Q) enregistre la partie.
 - Le rendu de l'interface (menus, HUD, sac, carnet, troc…) produit des sommets `UV` 2D ajoutés à la `Frame` ; ils sont dessinés par le shader `ui.wgsl` avec l'atlas `ui.rs` (police + icônes + vignettes).
+
+### Écrans de chargement (`src/chargement.rs`)
+
+- Trois moments : `But::Demarrage` (lancement du `.exe`, arrivée sur la scène du menu), `But::Creation` (nouveau monde) et `But::Ouverture` (monde existant rouvert, bouton « Jouer » ou « Reprendre »).
+- `Chargement` porte la progression réelle (`cible`), la progression affichée lissée (`affiche`), la phase (`Monte`, `Tenue`, `Sortie`), la durée minimale (2,0 s au lancement, 1,4 s pour un monde), la tenue (0,28 s) et le fondu de sortie (0,7 s). `avancer(dt, travail, pret)` fait suivre le vrai travail (banque de sons et colonnes du monde au lancement, `World::charge` pour un monde), sans jamais reculer et en plafonnant la barre sous 100 % tant que tout n'est pas prêt.
+- `dessiner(ui, ch, alpha)` compose la scène de nuit (ciel dégradé, étoiles, lueur et brume à l'horizon, mer, rivage, phare et faisceau, braises), le logo FANAL, le nom du monde, la barre de laiton avec son reflet, le message d'étape, une astuce et le pied de page. `alpha` sert au fondu enchaîné.
+- `App::lancer_creation` et `App::lancer_ouverture` construisent le vrai `Game` puis passent en `Screen::Loading` ; `App::tick_chargement` fait avancer `Game::update` et `Game::frame` (les envois GPU se terminent), exige `charge >= 0,999`, `ready` et quelques images de calme ; `finir_chargement` passe à `Title` ou à `Play`. Pendant la sortie, le menu (lancement) ou le HUD (monde) est dessiné sous l'écran qui s'efface.
 
 ## Une partie : `Game` et `Meta` (`src/game.rs`)
 
@@ -93,6 +101,7 @@ Le harnais de test (`--features robot`) appelle exactement `App::tick` et `Rende
 - Les résultats reviennent par le canal (`Done`) et sont appliqués sur le fil principal, ce qui limite les accès concurrents : la file est un `BinaryHeap` protégé par `Mutex` + `Condvar`, avec une priorité par travail.
 - Les maillages prêts sont placés dans `world.meshes`, vidés par `App::tick`, puis envoyés à `Renderer::upload`.
 - Un compteur `inflight: [usize; 4]` suit les travaux en cours par catégorie (`Gen`, `Light`, `Mesh`, `Far`) ; les tuiles lointaines sont limitées à 6 en vol.
+- `World::charge` (0..1) donne la fraction des colonnes du rayon entièrement prêtes (générées, éclairées, maillées) : c'est l'avancement lu par les écrans de chargement de monde.
 - Quand une colonne sort du rayon de chargement, elle est déchargée et signalée dans `world.unloaded` pour libérer sa géométrie GPU ; `new_tints` fait de même pour les teintes.
 
 ### Maillage (`src/mesh.rs`)
@@ -157,7 +166,7 @@ Deux images au plus peuvent être en vol (`en_vol` ≤ 2) : au-delà, le fil pri
 | Module | Ce qu'il fabrique |
 |---|---|
 | `textures.rs` | Toutes les textures 32×32 (albédo, relief, émission), peintes par code (`paint`, 698 lignes). |
-| `audio.rs` | Banque de bruitages synthétisés au lancement, `Mixer` pour ambiances et musique en direct, sortie `cpal` (f32 ou i16). |
+| `audio.rs` | Banque de bruitages synthétisés au lancement (`Audio::muet` puis `Audio::installer` permettent de la préparer dans un fil derrière l'écran de chargement), `Mixer` pour ambiances et musique en direct, sortie `cpal` (f32 ou i16). |
 | `sculpt.rs`, `models.rs` | Créatures sculptées en voxels de 1/16 de bloc, géométrie des objets (`EV`), icônes et objets tenus dessinés en logiciel. |
 | `font.rs`, `ui.rs` | Police pixel maison (capitales 7 px, accents composés), atlas (police + icônes), primitives de dessin et thème. |
 | `noise.rs` | Bruits procéduraux déterministes (bruit de gradient à hachage entier). |
@@ -191,9 +200,9 @@ Deux images au plus peuvent être en vol (`en_vol` ≤ 2) : au-delà, le fil pri
 ## Tests et outils (`--features robot`)
 
 - `src/main.rs` ne compile `mod tests;` et `mod tools;` qu'avec la fonctionnalité `robot` (`Cargo.toml`). Le jeu livré ne les contient pas ; la CI vérifie que le texte repère du robot est absent de l'exécutable publié.
-- `src/tools.rs` analyse la ligne de commande (`--test`, `--capture`, `--perf`, `--fenetre`, `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`, `--menu`…). Toute option inconnue rend le code 2.
-- Tests unitaires sans GPU : `#[cfg(test)]` dans `src/save.rs` (format strict, quarantaine `.corrompu`, colonne retirée et disque réécrit, remplacement atomique répété) et `src/game.rs` (`list_worlds_dans` : monde sain, monde restauré depuis `.bak`, monde illisible ignoré, journal). `cargo test --locked`.
-- `src/tests.rs` contient le robot (`Bot`) et 22 scénarios nommés plus le « singe » aléatoire. `FANAL_MONDES` est obligatoire : le robot refuse de tourner sans dossier jetable.
+- `src/tools.rs` analyse la ligne de commande (`--test`, `--capture`, `--perf`, `--fenetre`, `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`, `--menu`, `--chargement`…). Toute option inconnue rend le code 2.
+- Tests unitaires sans GPU : `#[cfg(test)]` dans `src/save.rs` (format strict, quarantaine `.corrompu`, colonne retirée et disque réécrit, remplacement atomique répété), `src/game.rs` (`list_worlds_dans` : monde sain, monde restauré depuis `.bak`, monde illisible ignoré, journal) et `src/chargement.rs` (barre monotone, durées minimales et tenue, textes et genre). `cargo test --locked`.
+- `src/tests.rs` contient le robot (`Bot`) et 23 scénarios nommés plus le « singe » aléatoire. `FANAL_MONDES` est obligatoire : le robot refuse de tourner sans dossier jetable.
 - Détails, liste des scénarios et options : [TESTS.md](TESTS.md).
 
 ## Construction et intégration continue
@@ -209,7 +218,7 @@ Deux images au plus peuvent être en vol (`en_vol` ≤ 2) : au-delà, le fil pri
 - Un seul fil pour la logique et le rendu : `Game` et `App` ne sont pas conçus pour être partagés entre fils.
 - Le robot exige un adaptateur graphique (sauf `FANAL_API=logiciel`, DirectX 12 uniquement).
 - Aucune reprise sur perte de périphérique graphique (`DeviceLost`, `OutOfMemory`) : le jeu s'arrête et écrit `plantage.log`.
-- `Game` est un objet central sans frontières de possession ; les tests unitaires ne couvrent que les sauvegardes, le reste passe par des scénarios de bout en bout.
+- `Game` est un objet central sans frontières de possession ; les tests unitaires ne couvrent que les sauvegardes et l'état des écrans de chargement, le reste passe par des scénarios de bout en bout.
 - Le texte du jeu est en français dans le code, sans internationalisation.
 
 Voir [TODO.md](TODO.md) pour la liste priorisée des chantiers et [CONTRIBUTING.md](CONTRIBUTING.md) pour les conventions.

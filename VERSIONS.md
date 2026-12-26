@@ -185,3 +185,9 @@ Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance 
 - **Date** : 26 décembre 2026 (hors défi)
 - **Visible** : rien de nouveau dans le jeu. Le dépôt reçoit la licence MIT et sa documentation (architecture, tests, contribution, glossaire, feuille de route).
 - **Corrigé** : un enregistrement impossible (dossier en lecture seule, disque plein) prévient maintenant le joueur à l'écran et s'inscrit dans `plantage.log`, au lieu de passer inaperçu. Un fichier de région illisible ou tronqué est mis de côté (`r.X.Z.corrompu`) et signalé, au lieu d'effacer les constructions en silence. Un `monde.json` abîmé est restauré depuis la copie de secours `monde.json.bak`, tenue à jour à chaque sauvegarde ; sans copie de secours, le monde est signalé dans le journal au lieu de disparaître sans un mot. Le scénario `hameau` repose le joueur au sol avant de quitter : `anciens` le relit sans écart (place à 0.00 au lieu de 11.00).
+
+## v1.0.5 — Les écrans de chargement
+
+- **Date** : 26 décembre 2026 (hors défi)
+- **Visible** : au lancement du jeu, un écran de chargement précède la scène du menu : nuit étoilée, phare et faisceau, logo FANAL, barre de laiton qui avance au rythme du vrai travail (sons préparés dans un fil, décor du menu chargé), puis fondu enchaîné vers le menu. Le même écran s'affiche à la création d'un monde (avec son nom) et à l'ouverture d'un monde existant, par « Jouer » ou « Reprendre ». La barre ne recule jamais, respecte une durée minimale et marque une courte pause avant le fondu.
+- **Aussi** : la banque de sons est préparée dans un fil pendant l'écran de chargement, sans bloquer le démarrage.

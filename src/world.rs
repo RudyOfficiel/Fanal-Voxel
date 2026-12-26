@@ -126,6 +126,8 @@ pub struct World {
     pub unloaded: Vec<(i32, i32)>,
     pub new_tints: Vec<(i32, i32)>,
     pub ready_radius: f32,
+    /// Fraction des colonnes du rayon entièrement prêtes (0..1), pour l'écran de chargement.
+    pub charge: f32,
 }
 impl Drop for World {
     fn drop(&mut self) {
@@ -170,6 +172,7 @@ impl World {
             unloaded: vec![],
             new_tints: vec![],
             ready_radius: 0.0,
+            charge: 0.0,
         };
         w.set_radius(radius);
         w
@@ -417,6 +420,7 @@ impl World {
             self.unloaded.push(k);
         }
         let mut ready = f32::MAX;
+        let (mut total, mut faits) = (0u32, 0u32);
         let order = std::mem::take(&mut self.order);
         for (n, &(dx, dz)) in order.iter().enumerate() {
             let (x, z) = (cx + dx, cz + dz);
@@ -473,7 +477,8 @@ impl World {
                 }
                 _ => {}
             }
-            if dist <= self.radius as f32 && dist < ready {
+            if dist <= self.radius as f32 {
+                total += 1;
                 let ok = self.cols.get(&(x, z)).is_some_and(|c| {
                     c.stage == Stage::Lit
                         && c.mesh_req
@@ -482,12 +487,19 @@ impl World {
                             .all(|(a, b)| *b > 0 || *a == 0)
                         && (c.dirty == 0 || c.mesh_got != [0; NS])
                 });
-                if !ok {
+                if ok {
+                    faits += 1;
+                } else if dist < ready {
                     ready = dist;
                 }
             }
         }
         self.order = order;
+        self.charge = if total == 0 {
+            1.0
+        } else {
+            faits as f32 / total as f32
+        };
         self.ready_radius = if ready == f32::MAX {
             self.radius as f32 + 0.5
         } else {

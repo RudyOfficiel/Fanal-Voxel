@@ -303,6 +303,39 @@ pub fn run(args: &[String]) -> i32 {
         let _ = save_png(Path::new(p), x, y, &d);
         return 0;
     }
+    if let Some(p) = o.get("--chargement") {
+        use crate::chargement::{But, Chargement};
+        let but = match o.get("--genre") {
+            Some("creation") => But::Creation,
+            Some("ouverture") => But::Ouverture,
+            _ => But::Demarrage,
+        };
+        let nom = o.get("--nom").unwrap_or("Les rives de Fanal");
+        let mut ch = Chargement::neuf(but, nom, 1.0);
+        ch.t = o.nums("--temps").map_or(6.3, |v| v[0] as f32);
+        let av = o.nums("--avancement").map_or(0.62, |v| v[0] as f32);
+        ch.cible = av;
+        ch.affiche = av;
+        ch.audio_pret = true;
+        let mut ui = crate::ui::Ui::new(&a.atlas, w, h, (-1.0, -1.0), 0);
+        let g = a.game.as_mut().unwrap();
+        let mut f = g.frame(&mut r, 62.0, false);
+        f.view_ents.clear();
+        f.parts.clear();
+        crate::chargement::dessiner(&mut ui, &ch, 1.0);
+        f.ui = ui.v;
+        r.draw(&f, w, h, None);
+        r.wait();
+        let (x, y, d) = r.capture();
+        match save_png(Path::new(p), x, y, &d) {
+            Ok(()) => println!("écrit : {p}"),
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        }
+        return 0;
+    }
     if let Some(p) = o.get("--capture") {
         let seed = o.get("--graine").unwrap_or("fanal");
         let seed = seed.parse().unwrap_or_else(|_| seed_from(seed));

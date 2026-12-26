@@ -22,7 +22,7 @@ Merci de vouloir aider ! Ce guide explique comment préparer une modification. P
 | `cargo fmt --all --check` | formatage | passe |
 | `cargo clippy --locked -- -D warnings` | pièges classiques, jeu livré | passe |
 | `cargo clippy --locked --features robot -- -D warnings` | idem avec les outils de test | passe |
-| `cargo test --locked` | tests unitaires sans GPU (sauvegardes) | passe (7 tests) |
+| `cargo test --locked` | tests unitaires sans GPU (sauvegardes, écrans de chargement) | passe (10 tests) |
 | `cargo build --release --locked --features robot` puis `FANAL_MONDES=… fanal.exe --test nef` | scénario de fumée (utilisé par la CI de publication) | passe sous Windows avec carte graphique (ou `FANAL_API=logiciel`) |
 
 - La CI (`.github/workflows/ci.yml`) rejoue formatage, Clippy et tests sans GPU sur chaque pull request et sur `main` : Ubuntu pour le formatage, Clippy et `cargo test`, Windows pour `cargo test --release` (sauvegardes répétées) et `cargo build --release`. Une pull request doit être verte.
@@ -46,7 +46,7 @@ Merci de vouloir aider ! Ce guide explique comment préparer une modification. P
 
 Deux familles de tests :
 
-- **Tests unitaires sans GPU** (`#[cfg(test)]` dans `src/save.rs` et `src/game.rs`) : format des régions, refus des colonnes abîmées, mise de côté `.corrompu`, remplacement atomique répété, copie de secours `monde.json.bak`. Lancez-les avec `cargo test --locked` ; ils tournent aussi sous Windows dans la CI.
+- **Tests unitaires sans GPU** (`#[cfg(test)]` dans `src/save.rs`, `src/game.rs` et `src/chargement.rs`) : format des régions, refus des colonnes abîmées, mise de côté `.corrompu`, remplacement atomique répété, copie de secours `monde.json.bak`, progression et textes des écrans de chargement. Lancez-les avec `cargo test --locked` ; ils tournent aussi sous Windows dans la CI.
 - **Scénarios du robot** (`src/tests.rs`), avec le rendu actif. Pour en ajouter un :
 
 1. écrire une fonction `fn mon_scenario(b: &mut Bot)` qui crée un monde (`Game::create("Essai …", "fanal", …)`), appelle `b.a.play(g)` puis `b.load()` ;

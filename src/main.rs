@@ -10,6 +10,7 @@ mod blocks;
 mod carnet;
 mod celeste;
 mod chant;
+mod chargement;
 mod env;
 mod equerre;
 mod font;
@@ -118,7 +119,7 @@ impl ApplicationHandler for Main {
                 .create_surface(win.clone())
                 .map_err(|e| e.to_string())?;
             let mut r = Renderer::new(&self.inst, Some(&surf))?;
-            let app = App::new(&mut r, true);
+            let app = App::new_en_chargement(&mut r, true);
             let s = win.inner_size();
             Ok(Win {
                 win,

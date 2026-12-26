@@ -135,6 +135,29 @@ impl<'a> Ui<'a> {
     pub fn grad(&mut self, x: f32, y: f32, w: f32, h: f32, a: Col, b: Col) {
         self.quad([x, y, w, h], [1.5, 1.5, 1.0, 1.0], [a, b]);
     }
+    /// Dégradé horizontal (deux couleurs, de gauche à droite).
+    pub fn grad_h(&mut self, x: f32, y: f32, w: f32, h: f32, a: Col, b: Col) {
+        let s = self.s;
+        let q = |x: f32, y: f32, c: Col| UV {
+            p: [(x * s).round(), (y * s).round()],
+            uv: [1.5 / ATLAS as f32, 1.5 / ATLAS as f32],
+            c,
+        };
+        let (x0, y0, x1, y1) = (x, y, x + w, y + h);
+        let k = [q(x0, y0, a), q(x1, y0, b), q(x1, y1, b), q(x0, y1, a)];
+        self.v.extend([k[0], k[1], k[2], k[0], k[2], k[3]]);
+    }
+    /// Quadrilatère libre avec une couleur par coin (faisceaux, dégradés obliques).
+    pub fn poly4(&mut self, p: [(f32, f32); 4], c: [Col; 4]) {
+        let s = self.s;
+        let q = |(x, y): (f32, f32), c: Col| UV {
+            p: [(x * s).round(), (y * s).round()],
+            uv: [1.5 / ATLAS as f32, 1.5 / ATLAS as f32],
+            c,
+        };
+        let k = [q(p[0], c[0]), q(p[1], c[1]), q(p[2], c[2]), q(p[3], c[3])];
+        self.v.extend([k[0], k[1], k[2], k[0], k[2], k[3]]);
+    }
     pub fn frame(&mut self, x: f32, y: f32, w: f32, h: f32, c: Col) {
         self.rect(x, y, w, 1.0, c);
         self.rect(x, y + h - 1.0, w, 1.0, c);

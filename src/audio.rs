@@ -1734,21 +1734,30 @@ impl Mixer {
 }
 
 impl Audio {
-    /// Démarre la sortie ; sans carte son, le jeu reste muet mais fonctionne.
-    pub fn new(real: bool) -> Audio {
-        let bank = bank();
-        let mut a = Audio {
+    /// Coquille silencieuse : la banque sera installée plus tard (écran de chargement).
+    pub fn muet() -> Audio {
+        Audio {
             tx: None,
             _stream: None,
-            bank,
+            bank: Default::default(),
             rng: Rng::new(99),
-        };
+        }
+    }
+    /// Installe une banque déjà synthétisée et ouvre la sortie si demandé.
+    /// Sans carte son, le jeu reste muet mais fonctionne.
+    pub fn installer(&mut self, bank: Bank, real: bool) {
+        self.bank = bank;
         if real {
-            match a.open() {
+            match self.open() {
                 Ok(()) => {}
                 Err(e) => eprintln!("son indisponible : {e}"),
             }
         }
+    }
+    /// Démarre la sortie ; sans carte son, le jeu reste muet mais fonctionne.
+    pub fn new(real: bool) -> Audio {
+        let mut a = Audio::muet();
+        a.installer(bank(), real);
         a
     }
     fn open(&mut self) -> Result<(), Box<dyn std::error::Error>> {

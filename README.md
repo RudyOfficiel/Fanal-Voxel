@@ -112,7 +112,7 @@ Les outils de test n'existent que dans une compilation avec la fonctionnalité `
 
 ### Lancer les tests
 
-Les tests sans carte graphique se lancent avec `cargo test --locked` (sauvegardes : format des régions, refus des colonnes abîmées, remplacement atomique répété, restauration de `monde.json.bak`).
+Les tests sans carte graphique se lancent avec `cargo test --locked` (sauvegardes : format des régions, refus des colonnes abîmées, remplacement atomique répété, restauration de `monde.json.bak` ; écrans de chargement : progression monotone, textes, fondu).
 
 Les autres tests sont des scénarios joués par un robot, à travers les mêmes entrées que le joueur (clavier et souris simulés). Il faut une carte graphique, ou sous Windows `FANAL_API=logiciel` pour forcer DirectX 12 avec l'adaptateur logiciel, et un dossier de mondes jetable.
 
@@ -131,9 +131,9 @@ Sous `cmd.exe`, remplacez la première ligne par `set FANAL_MONDES=%TEMP%\mondes
 
 Chaque scénario affiche ses vérifications (`[ok]` ou `[ÉCHEC]`), puis `N vérifications, M échec(s)`, et rend le code de sortie 0 si tout passe.
 
-Scénarios disponibles pour `--test` : `base`, `survie`, `betes`, `phare`, `nef`, `temps`, `carnet`, `levi`, `partie`, `grotte`, `batir`, `rayon`, `hameau`, `mer`, `photo`, `equerre`, `chant`, `gobe`, `celeste`, `anciens`, `touches`, `vitrail`, et `singe` suivi d'un nombre (`singe1`, `singe42`…) pour un singe au clavier qui joue au hasard, voyage, sauvegarde et reprend.
+Scénarios disponibles pour `--test` : `base`, `survie`, `betes`, `phare`, `nef`, `temps`, `carnet`, `levi`, `partie`, `grotte`, `batir`, `rayon`, `hameau`, `mer`, `photo`, `equerre`, `chant`, `gobe`, `celeste`, `anciens`, `chargement`, `touches`, `vitrail`, et `singe` suivi d'un nombre (`singe1`, `singe42`…) pour un singe au clavier qui joue au hasard, voyage, sauvegarde et reprend.
 
-Autres outils de la compilation `robot` : `--fenetre` (essai automatique en vraie fenêtre), `--perf` (durées d'image et mémoire), `--capture fichier.png` (image reproductible), `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`. La CI de PR (`.github/workflows/ci.yml`) vérifie le formatage, Clippy et les tests sans GPU sous Linux et Windows ; la CI de publication (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
+Autres outils de la compilation `robot` : `--fenetre` (essai automatique en vraie fenêtre), `--perf` (durées d'image et mémoire), `--capture fichier.png` (image reproductible), `--chargement fichier.png` (aperçu d'un écran de chargement : `--genre demarrage|creation|ouverture`, `--nom`, `--avancement`, `--temps`), `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`. La CI de PR (`.github/workflows/ci.yml`) vérifie le formatage, Clippy et les tests sans GPU sous Linux et Windows ; la CI de publication (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
 
 ### Où sont les sauvegardes
 
@@ -157,7 +157,7 @@ Pour repartir de zéro : fermez le jeu et supprimez ce dossier (ou videz le doss
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md) — modules, monde voxel, rendu, sauvegarde, boucle de jeu.
-- [Tests et robot](docs/TESTS.md) — harnais `robot`, les 22 scénarios, outils en ligne de commande.
+- [Tests et robot](docs/TESTS.md) — harnais `robot`, les 23 scénarios, outils en ligne de commande.
 - [Contribuer](docs/CONTRIBUTING.md) — conventions de code, vérifications avant envoi, commits.
 - [TODO](docs/TODO.md) — feuille de route et défauts connus, par priorité.
 - [Glossaire](docs/GLOSSAIRE.md) — termes du jeu et du code.
