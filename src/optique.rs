@@ -297,6 +297,36 @@ impl Game {
         self.chant_liste();
         self.teintes();
     }
+    /// Force le recalcul des rayons au prochain pas (après un changement venu du réseau).
+    pub fn rafraichir_optique(&mut self) {
+        self.optique.t = 0.0;
+    }
+
+    /// Version sans autorité pour l'invité : recalcule les rayons visibles d'après les
+    /// blocs et les appareils reçus de l'hôte, sans modifier le monde ni les bêtes.
+    pub fn optique_invite_step(&mut self, dt: f32) {
+        self.optique.t -= dt;
+        if self.optique.t > 0.0 {
+            return;
+        }
+        self.optique.t = 0.05;
+        let mut rais: FxHashMap<[i32; 3], Vec<Cas>> = Default::default();
+        for k in self.meta.optiques.clone() {
+            let p = IVec3::from(k);
+            if !self.world.loaded(p.x, p.z) || (p.as_dvec3() - self.pl.pos).length() > 110.0 {
+                continue;
+            }
+            let s = self.world.get(p.x, p.y, p.z);
+            if id(s) != LENTILLE || meta(s) & 8 == 0 {
+                continue;
+            }
+            let d = sens(s);
+            rais.insert(k, self.trace(p, d, true));
+        }
+        self.optique.rais = rais;
+        self.chant_liste();
+    }
+
     /// Ce que font les rayons teints : brûler, faire pousser.
     fn teintes(&mut self) {
         let mut chaud: Vec<IVec3> = vec![];

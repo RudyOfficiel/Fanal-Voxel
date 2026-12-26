@@ -172,6 +172,12 @@ pub struct App {
     heberger_apres: Option<u16>,
     /// temps écoulé depuis le dernier envoi d'un état de l'hôte
     net_t: f32,
+    /// dernière référence connue de l'état local de l'invité (reçue de l'hôte ou envoyée)
+    reference_invite: Option<crate::reseau::EtatLocalInvite>,
+    /// numéro croissant des états locaux de l'invité
+    seq_envoi_invite: u32,
+    /// signature de la géométrie des néfs déjà envoyée par l'hôte
+    nefs_envoyees: Vec<u8>,
 }
 
 impl App {
@@ -222,6 +228,9 @@ impl App {
             id_invite: 0,
             heberger_apres: None,
             net_t: 0.0,
+            reference_invite: None,
+            seq_envoi_invite: 0,
+            nefs_envoyees: vec![],
         }
     }
     /// Application prête d'emblée (outils de test et scénarios du robot) : la scène du
@@ -349,6 +358,74 @@ impl App {
         self.heberger_apres = None;
         self.id_invite = 0;
         self.net_t = 0.0;
+        self.reference_invite = None;
+        self.seq_envoi_invite = 0;
+        self.nefs_envoyees.clear();
+    }
+    fn etat_local_invite(g: &Game) -> crate::reseau::EtatLocalInvite {
+        let conteneur = match g.open {
+            Some(crate::survie::Open::Chest(p)) => Some(crate::reseau::ConteneurReseau {
+                pos: p.into(),
+                coffre: Some(
+                    g.chests
+                        .get(&crate::survie::key(p))
+                        .cloned()
+                        .unwrap_or_default(),
+                ),
+                fourneau: None,
+            }),
+            Some(crate::survie::Open::Furnace(p)) => Some(crate::reseau::ConteneurReseau {
+                pos: p.into(),
+                coffre: None,
+                fourneau: Some(
+                    g.furnaces
+                        .get(&crate::survie::key(p))
+                        .cloned()
+                        .unwrap_or_default(),
+                ),
+            }),
+            _ => None,
+        };
+        crate::reseau::EtatLocalInvite {
+            seq: 0,
+            inv: g.inv.clone(),
+            equipped: g.equipped,
+            open: crate::reseau::PanneauReseau::depuis(g.open),
+            conteneur,
+        }
+    }
+    /// Envoie à l'hôte l'état local de l'invité dès qu'il change sous ses propres actions
+    /// (sac, panneau, conteneur). Les changements venus de l'hôte ne sont pas renvoyés.
+    fn synchroniser_invite(&mut self) {
+        let Some(mut etat) = self.game.as_ref().and_then(|g| {
+            (g.role == crate::reseau::RoleJeu::Invite).then(|| Self::etat_local_invite(g))
+        }) else {
+            return;
+        };
+        let change = match &self.reference_invite {
+            Some(prev) => {
+                let mut a = etat.clone();
+                a.seq = prev.seq;
+                a != *prev
+            }
+            None => {
+                // premier état : il reflète déjà l'accueil de l'hôte, inutile de le renvoyer
+                self.reference_invite = Some(etat);
+                return;
+            }
+        };
+        if !change {
+            return;
+        }
+        self.seq_envoi_invite = self.seq_envoi_invite.wrapping_add(1);
+        etat.seq = self.seq_envoi_invite;
+        if let Some(g) = self.game.as_mut() {
+            g.seq_invite_local = etat.seq;
+        }
+        if let Some(Session::Invite(inv)) = self.reseau.as_mut() {
+            inv.envoyer_local(&crate::reseau::MessageInvite::EtatLocal(etat.clone()));
+        }
+        self.reference_invite = Some(etat);
     }
     /// Une image complète : logique puis description du rendu.
     /// Transmet les bruitages en attente et le décor sonore.
@@ -565,8 +642,25 @@ impl App {
                         if blocs.len() == 1 {
                             h.envoyer(None, &crate::reseau::MessageHote::Bloc(blocs[0]));
                         } else {
-                            h.envoyer(None, &crate::reseau::MessageHote::Blocs(blocs));
+                            h.envoyer(None, &crate::reseau::MessageHote::Blocs { blocs });
                         }
+                    }
+                    // géométrie des néfs : renvoyée en TCP seulement quand elle change
+                    let nefs: Vec<crate::nef::NefS> = g.nefs.iter().map(|n| n.store()).collect();
+                    let signature = serde_json::to_vec(
+                        &nefs
+                            .iter()
+                            .map(|s| {
+                                let mut c = s.clone();
+                                c.pos = [0.0; 3];
+                                c
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                    .unwrap_or_default();
+                    if signature != self.nefs_envoyees {
+                        self.nefs_envoyees = signature;
+                        h.envoyer(None, &crate::reseau::MessageHote::Nefs { nefs });
                     }
                     self.net_t += dt;
                     if self.net_t >= 0.033 {
@@ -634,6 +728,9 @@ impl App {
                 }
                 self.menus(&mut ui, inp, s);
             }
+        }
+        if self.screen == Screen::Play {
+            self.synchroniser_invite();
         }
         f.ui = ui.v;
         if self.vue {
@@ -1344,7 +1441,20 @@ impl App {
                     ui.center(cx, y + 84.0, m, hex(0xe08a6a, 1.0));
                 }
                 let occupe = self.reseau.is_some();
-                if ui.button(cx - 80.0, y + 100.0, 160.0, 20.0, "Rejoindre", !occupe)
+                if ui.button(x + 14.0, y + 100.0, 76.0, 20.0, "Chercher", !occupe) {
+                    let trouves = crate::reseau::chercher_hotes(crate::reseau::PORT_DEFAUT);
+                    if let Some(h) = trouves.first() {
+                        self.adresse_invite = h.adresse.clone();
+                        self.multi_msg = Some(if trouves.len() > 1 {
+                            format!("{} hôtes trouvés : {}", trouves.len(), h.nom)
+                        } else {
+                            format!("Hôte trouvé : {}", h.nom)
+                        });
+                    } else {
+                        self.multi_msg = Some("Aucun hôte trouvé sur le réseau local.".into());
+                    }
+                }
+                if ui.button(cx - 45.0, y + 100.0, 90.0, 20.0, "Rejoindre", !occupe)
                     || (inp.hit(K::Enter) && !occupe)
                 {
                     self.tenter_rejoindre();
@@ -1604,7 +1714,8 @@ impl App {
     /// Démarre un serveur local pour un monde déjà chargé. Rend le port d'écoute.
     /// Le port 0 choisit un port libre (utile aux scénarios).
     pub fn heberger(&mut self, mut g: Game, port: u16) -> Result<u16, String> {
-        let h = crate::reseau::Hote::demarrer(port)?;
+        let nom = g.meta.name.clone();
+        let h = crate::reseau::Hote::demarrer_nomme(port, &nom)?;
         let p = h.port;
         let adresse = h.adresse.clone();
         g.role = crate::reseau::RoleJeu::Hote;
@@ -1623,6 +1734,9 @@ impl App {
         self.want_grab = true;
         self.multi_msg = None;
         self.net_t = 0.0;
+        self.reference_invite = None;
+        self.seq_envoi_invite = 0;
+        self.nefs_envoyees.clear();
         Ok(p)
     }
 
@@ -1691,6 +1805,8 @@ impl App {
         }
         self.id_invite = id;
         self.game = Some(g);
+        self.reference_invite = None;
+        self.seq_envoi_invite = 0;
         self.multi_msg = None;
         self.chargement = Some(Chargement::monde(But::Ouverture, &nom));
         self.screen = Screen::Loading;
@@ -1723,6 +1839,9 @@ impl App {
                                     temps: g.time,
                                 };
                                 h.envoyer(Some(id), &msg);
+                                let nefs: Vec<crate::nef::NefS> =
+                                    g.nefs.iter().map(|n| n.store()).collect();
+                                h.envoyer(Some(id), &crate::reseau::MessageHote::Nefs { nefs });
                                 if !h.joueurs.iter().any(|(j, _)| *j == id) {
                                     h.joueurs.push((id, nom.clone()));
                                 }
@@ -1738,6 +1857,17 @@ impl App {
                                 *last = entree;
                             } else {
                                 self.entrees_reseau.push((id as usize, entree));
+                            }
+                        }
+                        crate::reseau::EvtHote::Message { id, msg } => {
+                            if let Some(g) = self.game.as_mut() {
+                                if g.role == crate::reseau::RoleJeu::Hote {
+                                    match msg {
+                                        crate::reseau::MessageInvite::EtatLocal(etat) => {
+                                            g.appliquer_etat_local(id as usize, &etat);
+                                        }
+                                    }
+                                }
                             }
                         }
                         crate::reseau::EvtHote::Deconnexion { id, nom } => {
@@ -1775,11 +1905,21 @@ impl App {
                                 }
                             }
                         }
+                        crate::reseau::EvtInvite::Nefs(v) => {
+                            if let Some(g) = self.game.as_mut() {
+                                g.appliquer_nefs(&v);
+                            }
+                        }
                         crate::reseau::EvtInvite::Etat(e) => {
+                            let mut reference = None;
                             if let Some(g) = self.game.as_mut() {
                                 if g.role == crate::reseau::RoleJeu::Invite {
                                     g.appliquer_etat(&e);
+                                    reference = Some(Self::etat_local_invite(g));
                                 }
+                            }
+                            if let Some(r) = reference {
+                                self.reference_invite = Some(r);
                             }
                         }
                         crate::reseau::EvtInvite::Ferme(raison) => {

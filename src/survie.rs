@@ -42,7 +42,7 @@ pub struct Drop {
     pub s: Stack,
     pub age: f32,
 }
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Furnace {
     /// matière, combustible, résultat

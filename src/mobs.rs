@@ -8,6 +8,7 @@ use crate::items::{self, Stack};
 use crate::models;
 use crate::player::{sweep, Aabb};
 use crate::render::EInst;
+use crate::reseau::MobReseau;
 use crate::survie::Sfx;
 use glam::{DVec3, IVec3, Mat4, Vec3, Vec4};
 use std::f32::consts::{PI, TAU};
@@ -2092,6 +2093,87 @@ pub fn parade(g: &mut Game, kinds: &[u8], pace: f32) {
             }
         }
         g.mobs.push(m);
+    }
+}
+
+fn st_vers_u8(st: St) -> u8 {
+    match st {
+        St::Idle => 0,
+        St::Walk => 1,
+        St::Graze => 2,
+        St::Flee => 3,
+        St::Follow => 4,
+        St::Rise => 5,
+        St::Hunt => 6,
+        St::Strike => 7,
+        St::Back => 8,
+        St::Wind => 9,
+        St::Charge => 10,
+        St::Stun => 11,
+    }
+}
+fn st_depuis_u8(v: u8) -> St {
+    match v {
+        1 => St::Walk,
+        2 => St::Graze,
+        3 => St::Flee,
+        4 => St::Follow,
+        5 => St::Rise,
+        6 => St::Hunt,
+        7 => St::Strike,
+        8 => St::Back,
+        9 => St::Wind,
+        10 => St::Charge,
+        11 => St::Stun,
+        _ => St::Idle,
+    }
+}
+
+impl Mob {
+    /// État compact envoyé aux invités dans les instantanés de l'hôte.
+    pub fn vers_reseau(&self) -> MobReseau {
+        MobReseau {
+            k: self.k,
+            var: self.var,
+            p: self.p.into(),
+            yaw: self.yaw,
+            hp: self.hp,
+            tame: self.tame,
+            seed: self.seed,
+            st: st_vers_u8(self.st),
+            st_t: self.st_t,
+            age: self.age,
+            walk: self.walk,
+            amp: self.amp,
+            hurt: self.hurt,
+            dead: self.dead,
+            size: self.size,
+            wet: self.wet,
+            ground: self.ground,
+            home: self.home,
+        }
+    }
+    /// Reconstitue une créature pour l'affichage chez l'invité (aucune simulation locale).
+    pub fn depuis_reseau(r: &MobReseau, prev: DVec3) -> Mob {
+        let mut m = Mob::new(r.k, DVec3::from(r.p), r.seed);
+        m.var = r.var;
+        m.prev = prev;
+        m.yaw = r.yaw;
+        m.hp = r.hp;
+        m.tame = r.tame;
+        m.st = st_depuis_u8(r.st);
+        m.st_t = r.st_t;
+        m.age = r.age;
+        m.walk = r.walk;
+        m.amp = r.amp;
+        m.ground = r.ground;
+        m.hurt = r.hurt;
+        m.dead = r.dead;
+        m.size = r.size;
+        m.wet = r.wet;
+        m.home = r.home;
+        m.cool = 0.5;
+        m
     }
 }
 #[allow(dead_code)]

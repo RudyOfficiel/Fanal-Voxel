@@ -2191,6 +2191,252 @@ fn multi(b: &mut Bot) {
         b_h == 0 && b_s == 0,
     );
 
+    // --- conteneurs : coffre partagé dans les deux sens
+    let pc = p + IVec3::new(4, 0, 2);
+    {
+        let g = b.g();
+        g.world.set(pc.x, pc.y, pc.z, COFFRE as u16);
+        g.chests
+            .insert((pc.x, pc.y, pc.z), vec![Stack::new(PL_AUBIER as u16, 3)]);
+        g.joueur_mut(1).open = Some(crate::survie::Open::Chest(pc));
+    }
+    duo_vide(b, &mut s, 70);
+    let (coffre_s, open_s, bloc_s) = {
+        let g = s.g();
+        (
+            g.chests
+                .get(&(pc.x, pc.y, pc.z))
+                .and_then(|c| c.first().copied()),
+            g.open,
+            id(g.world.get(pc.x, pc.y, pc.z)),
+        )
+    };
+    b.check(
+        &format!(
+            "l'invité ouvre le coffre de l'hôte et voit ses 3 planches (bloc {bloc_s}, panneau {open_s:?}, pile {coffre_s:?})"
+        ),
+        open_s == Some(crate::survie::Open::Chest(pc))
+            && bloc_s == COFFRE
+            && coffre_s == Some(Stack::new(PL_AUBIER as u16, 3)),
+    );
+    {
+        let g = s.g();
+        if let Some(c) = g.chests.get_mut(&(pc.x, pc.y, pc.z)) {
+            c[0].n = 1;
+        }
+        g.inv[2] = Stack::new(PL_AUBIER as u16, 2);
+    }
+    duo_vide(b, &mut s, 50);
+    let (coffre_h, inv_h) = {
+        let g = b.g();
+        (
+            g.chests.get(&(pc.x, pc.y, pc.z)).map(|c| c[0].n),
+            g.joueurs[1].inv[2],
+        )
+    };
+    b.check(
+        &format!(
+            "le coffre et le sac modifiés par l'invité arrivent chez l'hôte (contenu {coffre_h:?}, sac {inv_h:?})"
+        ),
+        coffre_h == Some(1) && inv_h.id == PL_AUBIER as u16 && inv_h.n == 2,
+    );
+    s.press(K::Escape);
+    duo_vide(b, &mut s, 30);
+    let ferme_ok = s.g().open.is_none() && b.g().joueurs[1].open.is_none();
+    b.check(
+        "Échap ferme le coffre chez l'invité et chez l'hôte",
+        ferme_ok,
+    );
+
+    // --- fourneau : l'hôte cuit, l'invité qui l'a ouvert voit l'avancement
+    let pf = p + IVec3::new(-4, 0, 2);
+    {
+        let g = b.g();
+        g.world.set(pf.x, pf.y, pf.z, FOURNEAU as u16);
+        g.furnaces.insert(
+            (pf.x, pf.y, pf.z),
+            crate::survie::Furnace {
+                s: [
+                    Stack::new(crate::items::CUIVRE_BRUT, 2),
+                    Stack::new(crate::items::HOUILLE, 1),
+                    Stack::default(),
+                ],
+                ..Default::default()
+            },
+        );
+        g.joueur_mut(1).open = Some(crate::survie::Open::Furnace(pf));
+    }
+    duo_vide(b, &mut s, 80);
+    let f_s = s.g().furnaces.get(&(pf.x, pf.y, pf.z)).cloned();
+    let four_ok = f_s
+        .as_ref()
+        .is_some_and(|f| f.burn > 0.0 && f.cook > 0.05 && f.s[0].n == 2);
+    let four_ouvert = s.g().open == Some(crate::survie::Open::Furnace(pf));
+    b.check(
+        &format!(
+            "le fourneau de l'hôte cuit et l'invité voit l'avancement ({:?})",
+            f_s.as_ref().map(|f| (f.burn, f.cook))
+        ),
+        four_ouvert && four_ok,
+    );
+    s.press(K::Escape);
+    duo_vide(b, &mut s, 20);
+
+    // --- créatures : l'hôte simule, l'invité voit la même bête
+    let pm = p + IVec3::new(0, 0, -4);
+    b.g().mobs.push(crate::mobs::Mob::new(
+        crate::mobs::MOUTELLE,
+        DVec3::new(pm.x as f64 + 0.5, pm.y as f64, pm.z as f64 + 0.5),
+        0.37,
+    ));
+    duo_vide(b, &mut s, 45);
+    let (hm, sm) = {
+        let hg = b.g();
+        let sg = s.g();
+        (
+            hg.mobs
+                .iter()
+                .find(|m| m.k == crate::mobs::MOUTELLE)
+                .map(|m| m.p),
+            sg.mobs
+                .iter()
+                .find(|m| m.k == crate::mobs::MOUTELLE)
+                .map(|m| m.p),
+        )
+    };
+    let d_m = hm.zip(sm).map_or(99.0, |(a, b)| (a - b).length());
+    b.check(
+        &format!("l'invité voit la moutelle de l'hôte à {d_m:.2} bloc"),
+        d_m < 1.0,
+    );
+
+    // --- néf : géométrie en TCP, position en UDP
+    let pn = p + IVec3::new(0, 2, 6);
+    let nef_s = crate::nef::NefS {
+        pos: [pn.x as f64, pn.y as f64, pn.z as f64],
+        blocks: vec![
+            ([0, 0, 0], COEUR as u16),
+            ([1, 0, 0], PL_AUBIER as u16),
+            ([-1, 0, 0], PL_AUBIER as u16),
+            ([0, 0, 1], PL_AUBIER as u16),
+            ([0, 0, -1], PL_AUBIER as u16),
+        ],
+        ..Default::default()
+    };
+    b.g().nefs.push(crate::nef::Nef::load(&nef_s));
+    duo_vide(b, &mut s, 90);
+    let pos_h = b.g().nefs.first().map(|n| n.pos);
+    let (pos_s, nef_blocs) = {
+        let g = s.g();
+        (
+            g.nefs.first().map(|n| n.pos),
+            g.nefs.first().map(|n| n.map.len()).unwrap_or(0),
+        )
+    };
+    let nef_ok = pos_h
+        .zip(pos_s)
+        .is_some_and(|(a, b)| (a - b).length() < 0.5)
+        && nef_blocs == nef_s.blocks.len();
+    b.check(
+        &format!("l'invité reçoit la néf de l'hôte ({nef_blocs} blocs, position {pos_s:?})"),
+        nef_ok,
+    );
+    b.g().nefs[0].pos += DVec3::new(0.0, 0.75, 0.0);
+    duo_vide(b, &mut s, 60);
+    let pos_h2 = b.g().nefs.first().map(|n| n.pos).unwrap_or(DVec3::ZERO);
+    let pos_s2 = s.g().nefs.first().map(|n| n.pos);
+    b.check(
+        &format!("la position de la néf se synchronise aussi ({pos_s2:?})"),
+        pos_s2.is_some_and(|p| (p - pos_h2).length() < 0.5),
+    );
+
+    // --- carillons et optique : la lentille allumée et son carillon arrivent chez l'invité
+    let opt = p + IVec3::new(1, 0, -6);
+    let car = opt + IVec3::X * 2;
+    {
+        let g = b.g();
+        g.put(opt - IVec3::X, LANTERNE as u16);
+        g.put(opt, state(LENTILLE, 0));
+        g.put(car, state(CARILLON, 7));
+    }
+    duo_vide(b, &mut s, 90);
+    let (opt_s, boucles_s) = {
+        let g = s.g();
+        (
+            g.meta.optiques.contains(&[opt.x, opt.y, opt.z]),
+            g.chant.boucles.values().filter(|n| **n > 0).count(),
+        )
+    };
+    b.check(
+        &format!("l'invité reçoit la lentille et calcule son carillon ({boucles_s} boucle(s)) d'après le réseau"),
+        opt_s && boucles_s > 0,
+    );
+
+    // --- chantiers et progression des hameaux
+    {
+        let g = b.g();
+        g.meta.goals |= 4;
+        g.meta.flags |= 8;
+        g.meta.chantiers.push(([p.x, p.y, p.z], 2, 0.0));
+        g.meta.habites.push([p.x, p.y, p.z]);
+    }
+    duo_vide(b, &mut s, 40);
+    let (goals_h, flags_h) = (b.g().meta.goals, b.g().meta.flags);
+    let (goals_s, flags_s, ch_s, hab_s) = {
+        let g = s.g();
+        (
+            g.meta.goals,
+            g.meta.flags,
+            g.meta.chantiers.len(),
+            g.meta.habites.len(),
+        )
+    };
+    b.check(
+        &format!("la progression des hameaux arrive chez l'invité (objectifs {goals_s}, drapeaux {flags_s}, {ch_s} chantier(s), {hab_s} hameau(x)) "),
+        goals_s == goals_h && flags_s == flags_h && ch_s == 1 && hab_s == 1,
+    );
+
+    // --- détection automatique de l'hôte
+    let vus = crate::reseau::chercher_hotes(port);
+    let trouve = vus
+        .iter()
+        .any(|h| h.adresse.ends_with(&format!(":{port}")) && h.nom == "Essai multi");
+    b.check(
+        &format!(
+            "la recherche automatique trouve l'hôte « Essai multi » ({} réponse(s))",
+            vus.len()
+        ),
+        trouve,
+    );
+
+    // --- troisième joueur : l'hôte accepte une connexion de plus (n° 2)
+    let mut n_attendu = 2;
+    let mut inv3 = crate::reseau::Invite::connecter(&format!("127.0.0.1:{port}"), "Invité 3").ok();
+    let mut id3 = None;
+    if let Some(inv) = &mut inv3 {
+        for _ in 0..300 {
+            b.tick(&mut Input::default());
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            while let Ok(evt) = inv.evts.try_recv() {
+                if let crate::reseau::EvtInvite::Bienvenue { id, .. } = evt {
+                    id3 = Some(id);
+                }
+            }
+            if id3.is_some() {
+                break;
+            }
+        }
+    }
+    if id3.is_some() {
+        n_attendu = 3;
+    }
+    b.check(
+        &format!("un troisième joueur est accueilli (n° {id3:?})"),
+        id3 == Some(2),
+    );
+    drop(inv3);
+    duo_vide(b, &mut s, 10);
+
     // --- sauvegarde : l'invité ne sauvegarde jamais, l'hôte sauvegarde toujours
     duo_vide(b, &mut s, 15);
     let avant = list_worlds().len();
@@ -2252,7 +2498,7 @@ fn multi(b: &mut Bot) {
         &format!(
             "l'hôte voit le départ de l'invité (absent : {abs}, liste des invités vide : {invites}, {n} joueurs)"
         ),
-        vu && abs && invites && n == 2,
+        vu && abs && invites && n == n_attendu,
     );
     b.click_ui(320.0, 180.0 - 80.0 + 134.0);
     b.check(

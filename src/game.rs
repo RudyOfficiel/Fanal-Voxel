@@ -9,7 +9,10 @@ use crate::models;
 use crate::noise::Rng;
 use crate::player::*;
 use crate::render::{Camera, EInst, Frame, Renderer, EV};
-use crate::reseau::{BlocReseau, EntreeJoueur, EtatJoueur, EtatReseau, RoleJeu};
+use crate::reseau::{
+    BlocReseau, ConteneurReseau, EntreeJoueur, EtatJoueur, EtatLocalInvite, EtatReseau, NefReseau,
+    PanneauReseau, RoleJeu,
+};
 use crate::save::{root, Store};
 use crate::survie::*;
 use crate::world::{li, Stage, World};
@@ -158,6 +161,10 @@ pub struct Game {
     pub absents: Vec<bool>,
     /// dernières entrées reçues des joueurs distants (hôte)
     pub entrees_distantes: Vec<Option<EntreeJoueur>>,
+    /// dernier numéro d'état local appliqué pour chaque invité (hôte)
+    pub seqs_invites: Vec<u32>,
+    /// dernier numéro d'état local envoyé par cet invité (invité)
+    pub seq_invite_local: u32,
     /// accumulateur du pas fixe de l'hôte
     acc_hote: f32,
     /// blocs reçus de l'hôte en attente du chargement de leur colonne (invité)
@@ -387,6 +394,8 @@ impl Game {
             role: RoleJeu::Solo,
             absents: vec![false],
             entrees_distantes: vec![None],
+            seqs_invites: vec![0],
+            seq_invite_local: 0,
             acc_hote: 0.0,
             blocs_attente: vec![],
             tick_reseau: 0,
@@ -2002,6 +2011,52 @@ impl Game {
             self.ready = here && self.world.ready_radius >= 2.5;
         }
         self.meteo_step(dt);
+        self.optique_invite_step(dt);
+        self.chant_step(dt);
+    }
+
+    /// Applique l'état local envoyé par un invité : sac, équipement, panneau ouvert et
+    /// contenu du conteneur qu'il manipule. L'hôte garde l'autorité du monde.
+    pub fn appliquer_etat_local(&mut self, id: usize, etat: &EtatLocalInvite) {
+        if id == 0 || id >= self.joueurs.len() || !self.actif(id) {
+            return;
+        }
+        self.seqs_invites.resize(self.joueurs.len(), 0);
+        if etat.seq < self.seqs_invites[id] {
+            return;
+        }
+        self.seqs_invites[id] = etat.seq;
+        let open = etat.open.vers();
+        {
+            let j = &mut self.joueurs[id];
+            let mut inv = etat.inv.clone();
+            inv.resize(36, Stack::default());
+            j.inv = inv;
+            j.equipped = etat.equipped;
+            j.open = open;
+        }
+        let Some(c) = &etat.conteneur else {
+            return;
+        };
+        let p = IVec3::from(c.pos);
+        match open {
+            Some(Open::Chest(q)) if q == p => {
+                if let Some(ch) = &c.coffre {
+                    self.chests.insert(key(p), ch.clone());
+                }
+            }
+            Some(Open::Furnace(q)) if q == p => {
+                if let Some(f) = &c.fourneau {
+                    self.furnaces.insert(key(p), f.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Remplace les néfs de l'invité par la géométrie envoyée par l'hôte.
+    pub fn appliquer_nefs(&mut self, list: &[crate::nef::NefS]) {
+        self.nefs = list.iter().map(crate::nef::Nef::load).collect();
     }
 
     /// Accumule les blocs reçus tant que leur colonne n'est pas chargée.
@@ -2063,11 +2118,14 @@ impl Game {
     /// Instantané complet de l'état autoritaire, envoyé aux invités.
     pub fn etat_reseau(&mut self) -> EtatReseau {
         self.tick_reseau = self.tick_reseau.wrapping_add(1);
+        self.seqs_invites.resize(self.joueurs.len(), 0);
         let joueurs = (0..self.joueurs.len())
             .filter(|i| self.actif(*i))
             .map(|i| {
                 let j = &self.joueurs[i];
                 EtatJoueur {
+                    open: PanneauReseau::depuis(j.open),
+                    seq_invite: self.seqs_invites.get(i).copied().unwrap_or(0),
                     id: i as u8,
                     pos: j.pl.pos.into(),
                     prev: j.pl.prev.into(),
@@ -2086,11 +2144,83 @@ impl Game {
                 }
             })
             .collect();
+        let positions: Vec<DVec3> = (0..self.joueurs.len())
+            .filter(|i| self.actif(*i))
+            .map(|i| self.joueurs[i].pl.pos)
+            .collect();
+        let mut proches: Vec<(f64, crate::reseau::MobReseau)> = self
+            .mobs
+            .iter()
+            .filter_map(|m| {
+                let d2 = positions
+                    .iter()
+                    .map(|p| (m.p - *p).length_squared())
+                    .fold(f64::INFINITY, f64::min);
+                (d2 < 90.0 * 90.0).then(|| (d2, m.vers_reseau()))
+            })
+            .collect();
+        proches.sort_by(|a, b| a.0.total_cmp(&b.0));
+        proches.truncate(64);
+        let mobs = proches.into_iter().map(|x| x.1).collect();
+        let nefs = self
+            .nefs
+            .iter()
+            .map(|n| NefReseau {
+                pos: n.pos.into(),
+                prev: n.prev.into(),
+                turn: n.turn,
+            })
+            .collect();
+        let mut conteneurs: Vec<ConteneurReseau> = vec![];
+        for i in 0..self.joueurs.len() {
+            if !self.actif(i) {
+                continue;
+            }
+            match self.joueurs[i].open {
+                Some(Open::Chest(p)) => {
+                    let pos: [i32; 3] = p.into();
+                    if !conteneurs
+                        .iter()
+                        .any(|c| c.pos == pos && c.coffre.is_some())
+                    {
+                        conteneurs.push(ConteneurReseau {
+                            pos,
+                            coffre: Some(self.chests.get(&key(p)).cloned().unwrap_or_default()),
+                            fourneau: None,
+                        });
+                    }
+                }
+                Some(Open::Furnace(p)) => {
+                    let pos: [i32; 3] = p.into();
+                    if !conteneurs
+                        .iter()
+                        .any(|c| c.pos == pos && c.fourneau.is_some())
+                    {
+                        conteneurs.push(ConteneurReseau {
+                            pos,
+                            coffre: None,
+                            fourneau: Some(self.furnaces.get(&key(p)).cloned().unwrap_or_default()),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
         EtatReseau {
             tick: self.tick_reseau,
             temps: self.time,
             joueurs,
             phares: self.meta.phares.clone(),
+            mobs,
+            nefs,
+            conteneurs,
+            chantiers: self.meta.chantiers.clone(),
+            habites: self.meta.habites.clone(),
+            troc: self.meta.troc.clone(),
+            goals: self.meta.goals,
+            flags: self.meta.flags,
+            optiques: self.meta.optiques.clone(),
+            aubes: self.meta.aubes.clone(),
         }
     }
 
@@ -2098,6 +2228,57 @@ impl Game {
     pub fn appliquer_etat(&mut self, e: &EtatReseau) {
         self.time = e.temps;
         self.meta.phares = e.phares.clone();
+        self.meta.chantiers = e.chantiers.clone();
+        self.meta.habites = e.habites.clone();
+        self.meta.troc = e.troc.clone();
+        self.meta.goals = e.goals;
+        self.meta.flags = e.flags;
+        self.meta.aubes = e.aubes.clone();
+        if self.meta.optiques != e.optiques {
+            self.meta.optiques = e.optiques.clone();
+            self.rafraichir_optique();
+        }
+        let ack_local = e
+            .joueurs
+            .iter()
+            .find(|j| j.id as usize == self.local)
+            .map_or(0, |j| j.seq_invite);
+        let local_ok = ack_local >= self.seq_invite_local;
+        let open_avant = self.open;
+        for c in &e.conteneurs {
+            let p = IVec3::from(c.pos);
+            let en_cours = match open_avant {
+                Some(Open::Chest(q)) if c.coffre.is_some() => q == p,
+                Some(Open::Furnace(q)) if c.fourneau.is_some() => q == p,
+                _ => false,
+            };
+            if en_cours && !local_ok {
+                continue;
+            }
+            if let Some(ch) = &c.coffre {
+                self.chests.insert(key(p), ch.clone());
+            }
+            if let Some(f) = &c.fourneau {
+                self.furnaces.insert(key(p), f.clone());
+            }
+        }
+        let anciens = std::mem::take(&mut self.mobs);
+        let mut nouveaux = Vec::with_capacity(e.mobs.len());
+        for (i, mr) in e.mobs.iter().enumerate() {
+            let prev = anciens
+                .get(i)
+                .filter(|o| o.k == mr.k)
+                .map_or_else(|| DVec3::from(mr.p), |o| o.p);
+            nouveaux.push(crate::mobs::Mob::depuis_reseau(mr, prev));
+        }
+        self.mobs = nouveaux;
+        for (i, nr) in e.nefs.iter().enumerate() {
+            if let Some(n) = self.nefs.get_mut(i) {
+                n.prev = n.pos;
+                n.pos = DVec3::from(nr.pos);
+                n.turn = nr.turn;
+            }
+        }
         let besoin = e
             .joueurs
             .iter()
@@ -2131,22 +2312,27 @@ impl Game {
                 continue;
             }
             presents[i] = true;
+            let est_local = i == self.local;
+            let recevoir_local = !est_local || local_ok;
             let j = &mut self.joueurs[i];
             j.pl.pos = DVec3::from(ej.pos);
             j.pl.prev = DVec3::from(ej.prev);
             j.pl.yaw = ej.yaw;
             j.pl.pitch = ej.pitch;
             j.pl.sneak = ej.sneak;
-            j.sel = (ej.sel as usize).min(8);
             j.hp = ej.hp;
             j.food = ej.food;
             j.air = ej.air;
             j.lit = ej.lit;
-            j.inv = ej.inv.clone();
-            j.inv.resize(36, Stack::default());
-            j.equipped = ej.equipped;
             j.swing = ej.swing;
             j.last_item = ej.tenue;
+            if recevoir_local {
+                j.sel = (ej.sel as usize).min(8);
+                j.inv = ej.inv.clone();
+                j.inv.resize(36, Stack::default());
+                j.equipped = ej.equipped;
+                j.open = ej.open.vers();
+            }
         }
         for (i, p) in presents.into_iter().enumerate() {
             self.absents[i] = !p;

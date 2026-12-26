@@ -161,7 +161,7 @@ Le scénario `coop` (20 vérifications) a été ajouté avec la séparation de l
 7. Échap et « Retour » ramènent au menu précédent ou au menu titre ;
 8. aucun monde n'est créé ni modifié par ce parcours ; le jeu solo reste intact.
 
-Le scénario `multi` (33 vérifications) teste le **réseau local réel** avec deux robots dans le même processus : l'hôte et l'invité ont chacun leur `Renderer` et leur `App`, et toutes les communications passent par TCP et UDP sur `127.0.0.1` avec un port éphémère. Il vérifie :
+Le scénario `multi` (44 vérifications) teste le **réseau local réel** avec deux robots dans le même processus — plus un troisième invité en fin de parcours : l'hôte et les invités ont chacun leur `Renderer` et leur `App`, et toutes les communications passent par TCP et UDP sur `127.0.0.1` avec un port éphémère. Il vérifie :
 
 1. les écrans « Héberger » et « Rejoindre » et la saisie de l'adresse au clavier ;
 2. l'accueil d'un invité : rôle `Invite`, joueur n° 1, même graine et même nom, présence du bloc posé avant la connexion, monde non sauvegardé côté invité ;
@@ -170,11 +170,18 @@ Le scénario `multi` (33 vérifications) teste le **réseau local réel** avec d
 5. le sac de l'invité vient de l'hôte ; le regard envoyé par `Input.look` est appliqué par l'hôte et revient dans l'instantané ;
 6. un clic droit de l'invité fait poser une planche par l'hôte au bon endroit (la case visée est calculée par le rayon de l'hôte), le sac de l'invité baisse de 5 à 4, et le bloc arrive chez l'invité ;
 7. l'hôte pose puis casse une planche : l'invité voit les deux changements par TCP ;
-8. la pause de l'invité ne sauvegarde rien ; celle de l'hôte sauvegarde et liste le monde ;
-9. « Quitter la partie » chez l'invité le ramène au titre sans créer de monde ; l'hôte reçoit le départ (joueur 1 absent, liste des invités vide), puis quitte et arrête le serveur ; il ne reste qu'un seul monde, celui de l'hôte ;
-10. le parcours d'hébergement par l'interface : « Multijoueur » → « Créer un serveur » → « Suivant » (monde sauvegardé) → « Créer un serveur » lance le chargement, puis la partie avec un serveur qui écoute (port éphémère dans l'essai), et la sortie par la pause arrête le serveur sans ajouter de monde.
+8. l'invité ouvre le coffre de l'hôte, en retire une planche et modifie son sac : l'hôte reçoit le contenu et le sac ; Échap ferme le coffre des deux côtés ;
+9. un fourneau de l'hôte cuit et l'invité voit son avancement ;
+10. l'invité voit la moutelle (créature) de l'hôte ;
+11. la néf de l'hôte arrive par `Nefs` (5 blocs) et sa position se synchronise ;
+12. la lentille et le carillon de l'hôte arrivent par les instantanés : l'invité calcule son carillon (1 boucle) ;
+13. la progression des hameaux arrive chez l'invité (objectifs, drapeaux, chantier, hameau) ;
+14. `chercher_hotes` retrouve l'hôte par son nom ; un troisième joueur est accueilli (n° 2) ;
+15. la pause de l'invité ne sauvegarde rien ; celle de l'hôte sauvegarde et liste le monde ;
+16. « Quitter la partie » chez l'invité le ramène au titre sans créer de monde ; l'hôte reçoit le départ (joueur 1 absent, liste des invités vide), puis quitte et arrête le serveur ; il ne reste qu'un seul monde, celui de l'hôte ;
+17. le parcours d'hébergement par l'interface : « Multijoueur » → « Créer un serveur » → « Suivant » (monde sauvegardé) → « Créer un serveur » lance le chargement, puis la partie avec un serveur qui écoute (port éphémère dans l'essai), et la sortie par la pause arrête le serveur sans ajouter de monde.
 
-C'est le scénario qui autorise l'activation du bouton **Créer un serveur** : il doit passer avant de livrer l'étape 2.
+C'est le scénario qui autorise l'activation du bouton **Créer un serveur** : il doit passer avant de livrer l'étape 2. Il vérifie aussi la synchronisation complète de l'étape 2 (conteneurs, créatures, néfs, carillons, chantiers, progression, découverte).
 
 ## Outils en ligne de commande (`src/tools.rs`)
 

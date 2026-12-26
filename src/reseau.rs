@@ -7,16 +7,21 @@
 use crate::game::Meta;
 use crate::input::Input;
 use crate::items::Stack;
+use crate::nef::NefS;
+use crate::survie::{Furnace, Open};
+use glam::IVec3;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode as K;
 
 pub const PORT_DEFAUT: u16 = 7777;
 pub const MAX_JOUEURS: usize = 4;
 const TAILLE_MAX: usize = 16 * 1024 * 1024;
+/// Message de recherche d'hôtes sur le réseau local (UDP, port de l'hôte).
+const MAGIE_DECOUVERTE: &[u8] = b"FANAL_DECOUVERTE_V1";
 
 /// Rôle de cette machine dans la partie en cours.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -164,9 +169,110 @@ pub struct BlocReseau {
     pub s: u16,
 }
 
+/// Panneau d'interface ouvert par un joueur, transmissible par le réseau.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PanneauReseau {
+    #[default]
+    Aucun,
+    Sac,
+    Etabli,
+    Coffre([i32; 3]),
+    Fourneau([i32; 3]),
+    Phare([i32; 3]),
+    Carnet,
+    Troc([i32; 3], u8),
+}
+
+impl PanneauReseau {
+    pub fn depuis(o: Option<Open>) -> PanneauReseau {
+        match o {
+            None => PanneauReseau::Aucun,
+            Some(Open::Bag) => PanneauReseau::Sac,
+            Some(Open::Bench) => PanneauReseau::Etabli,
+            Some(Open::Chest(p)) => PanneauReseau::Coffre(p.into()),
+            Some(Open::Furnace(p)) => PanneauReseau::Fourneau(p.into()),
+            Some(Open::Phare(p)) => PanneauReseau::Phare(p.into()),
+            Some(Open::Book) => PanneauReseau::Carnet,
+            Some(Open::Troc(c, m)) => PanneauReseau::Troc(c, m),
+        }
+    }
+    pub fn vers(self) -> Option<Open> {
+        match self {
+            PanneauReseau::Aucun => None,
+            PanneauReseau::Sac => Some(Open::Bag),
+            PanneauReseau::Etabli => Some(Open::Bench),
+            PanneauReseau::Coffre(p) => Some(Open::Chest(IVec3::from(p))),
+            PanneauReseau::Fourneau(p) => Some(Open::Furnace(IVec3::from(p))),
+            PanneauReseau::Phare(p) => Some(Open::Phare(IVec3::from(p))),
+            PanneauReseau::Carnet => Some(Open::Book),
+            PanneauReseau::Troc(c, m) => Some(Open::Troc(c, m)),
+        }
+    }
+}
+
+/// Contenu d'un coffre ou d'un fourneau ouvert, envoyé dans les deux sens.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConteneurReseau {
+    pub pos: [i32; 3],
+    #[serde(default)]
+    pub coffre: Option<Vec<Stack>>,
+    #[serde(default)]
+    pub fourneau: Option<Furnace>,
+}
+
+/// État local d'un invité (sac, panneau ouvert, conteneur en cours), envoyé en TCP.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EtatLocalInvite {
+    #[serde(default)]
+    pub seq: u32,
+    #[serde(default)]
+    pub inv: Vec<Stack>,
+    #[serde(default)]
+    pub equipped: [Stack; 2],
+    #[serde(default)]
+    pub open: PanneauReseau,
+    #[serde(default)]
+    pub conteneur: Option<ConteneurReseau>,
+}
+
+/// Créature vue par les invités (l'hôte seul simule leur comportement).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MobReseau {
+    pub k: u8,
+    pub var: u8,
+    pub p: [f64; 3],
+    pub yaw: f32,
+    pub hp: f32,
+    pub tame: bool,
+    pub seed: f32,
+    pub st: u8,
+    pub st_t: f32,
+    pub age: f32,
+    pub walk: f32,
+    pub amp: f32,
+    pub hurt: f32,
+    pub dead: f32,
+    pub size: f32,
+    pub wet: bool,
+    pub ground: bool,
+    pub home: [i32; 3],
+}
+
+/// Position d'une nef, envoyée dans les instantanés UDP.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NefReseau {
+    pub pos: [f64; 3],
+    pub prev: [f64; 3],
+    pub turn: f32,
+}
+
 /// État complet d'un joueur dans un instantané de l'hôte.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct EtatJoueur {
+    #[serde(default)]
+    pub open: PanneauReseau,
+    #[serde(default)]
+    pub seq_invite: u32,
     pub id: u8,
     pub pos: [f64; 3],
     pub prev: [f64; 3],
@@ -186,11 +292,27 @@ pub struct EtatJoueur {
 
 /// Instantané autoritaire de la partie, envoyé en UDP par l'hôte.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct EtatReseau {
     pub tick: u32,
     pub temps: f64,
     pub joueurs: Vec<EtatJoueur>,
     pub phares: Vec<[i32; 3]>,
+    /// créatures proches des joueurs (64 au plus)
+    pub mobs: Vec<MobReseau>,
+    /// positions des néfs
+    pub nefs: Vec<NefReseau>,
+    /// conteneurs actuellement ouverts par un joueur
+    pub conteneurs: Vec<ConteneurReseau>,
+    /// progression des hameaux et chantiers
+    pub chantiers: Vec<([i32; 3], u32, f64)>,
+    pub habites: Vec<[i32; 3]>,
+    pub troc: Vec<([i32; 3], u8, u8, u32, u8)>,
+    pub goals: u32,
+    pub flags: u32,
+    /// appareils optiques (lentilles, veilleuses)
+    pub optiques: Vec<[i32; 3]>,
+    pub aubes: Vec<[i32; 3]>,
 }
 
 /// Messages fiables de l'hôte vers un invité (TCP).
@@ -204,10 +326,23 @@ pub enum MessageHote {
         temps: f64,
     },
     Bloc(BlocReseau),
-    Blocs(Vec<BlocReseau>),
+    Blocs {
+        blocs: Vec<BlocReseau>,
+    },
+    /// géométrie complète des néfs (blocs, coffres, fourneaux)
+    Nefs {
+        nefs: Vec<NefS>,
+    },
     Ferme {
         raison: String,
     },
+}
+
+/// Messages fiables de l'invité vers l'hôte (TCP).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "t")]
+pub enum MessageInvite {
+    EtatLocal(EtatLocalInvite),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -292,7 +427,7 @@ pub fn normaliser_adresse(s: &str) -> Result<SocketAddr, String> {
 
 enum CmdHote {
     Envoyer { cible: Option<u8>, msg: MessageHote },
-    Etat(EtatReseau),
+    Etat(Box<EtatReseau>),
     Arreter,
 }
 
@@ -300,7 +435,53 @@ enum CmdHote {
 pub enum EvtHote {
     Connexion { id: u8, nom: String },
     Entree { id: u8, entree: EntreeJoueur },
+    Message { id: u8, msg: MessageInvite },
     Deconnexion { id: u8, nom: String },
+}
+
+/// Hôte visible sur le réseau local.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HoteVu {
+    pub adresse: String,
+    pub nom: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct AnnonceHote {
+    nom: String,
+    port: u16,
+}
+
+/// Cherche les hôtes qui répondent sur `port` (diffusion locale et boucle locale).
+pub fn chercher_hotes(port: u16) -> Vec<HoteVu> {
+    let Ok(s) = UdpSocket::bind("0.0.0.0:0") else {
+        return vec![];
+    };
+    let _ = s.set_broadcast(true);
+    let _ = s.set_read_timeout(Some(Duration::from_millis(80)));
+    for cible in [
+        SocketAddr::from(([255, 255, 255, 255], port)),
+        SocketAddr::from(([127, 0, 0, 1], port)),
+    ] {
+        let _ = s.send_to(MAGIE_DECOUVERTE, cible);
+    }
+    let fin = Instant::now() + Duration::from_millis(350);
+    let mut vus: Vec<HoteVu> = vec![];
+    let mut buf = [0u8; 1024];
+    while Instant::now() < fin {
+        if let Ok((n, src)) = s.recv_from(&mut buf) {
+            if let Ok(a) = serde_json::from_slice::<AnnonceHote>(&buf[..n]) {
+                let adresse = format!("{}:{}", src.ip(), a.port);
+                if !vus.iter().any(|h| h.adresse == adresse) {
+                    vus.push(HoteVu {
+                        adresse,
+                        nom: a.nom,
+                    });
+                }
+            }
+        }
+    }
+    vus
 }
 
 /// Serveur local : écoute en TCP et en UDP sur le même port.
@@ -313,16 +494,22 @@ pub struct Hote {
 }
 
 impl Hote {
-    pub fn demarrer(port: u16) -> Result<Hote, String> {
+    pub fn demarrer_nomme(port: u16, nom: &str) -> Result<Hote, String> {
         let (tcp, udp, port) = lier(port).map_err(|e| format!("Port {port} indisponible : {e}"))?;
         tcp.set_nonblocking(true).map_err(|e| e.to_string())?;
         udp.set_nonblocking(true).map_err(|e| e.to_string())?;
         let (tx, rx) = mpsc::channel::<CmdHote>();
         let (etx, erx) = mpsc::channel::<EvtHote>();
         let adresse = format!("{}:{port}", ip_locale());
+        let nom = if nom.trim().is_empty() {
+            "Partie FANAL".to_string()
+        } else {
+            nom.trim().chars().take(32).collect()
+        };
+        let nom_serveur = nom.clone();
         std::thread::Builder::new()
             .name("fanal-hote".into())
-            .spawn(move || serveur(tcp, udp, rx, etx))
+            .spawn(move || serveur(tcp, udp, rx, etx, nom_serveur, port))
             .map_err(|e| e.to_string())?;
         Ok(Hote {
             cmd: tx,
@@ -339,7 +526,7 @@ impl Hote {
         });
     }
     pub fn envoyer_etat(&self, etat: &EtatReseau) {
-        let _ = self.cmd.send(CmdHote::Etat(etat.clone()));
+        let _ = self.cmd.send(CmdHote::Etat(Box::new(etat.clone())));
     }
 }
 impl Drop for Hote {
@@ -376,7 +563,14 @@ struct FluxClient {
     udp: Option<SocketAddr>,
 }
 
-fn serveur(tcp: TcpListener, udp: UdpSocket, cmd: Receiver<CmdHote>, evts: Sender<EvtHote>) {
+fn serveur(
+    tcp: TcpListener,
+    udp: UdpSocket,
+    cmd: Receiver<CmdHote>,
+    evts: Sender<EvtHote>,
+    nom: String,
+    port: u16,
+) {
     let mut clients: Vec<FluxClient> = vec![];
     let mut libre = [true; MAX_JOUEURS];
     libre[0] = false;
@@ -406,9 +600,13 @@ fn serveur(tcp: TcpListener, udp: UdpSocket, cmd: Receiver<CmdHote>, evts: Sende
                     }
                 }
                 CmdHote::Etat(etat) => {
-                    let Ok(j) = serde_json::to_vec(&etat) else {
+                    let Ok(j) = serde_json::to_vec(etat.as_ref()) else {
                         continue;
                     };
+                    // un datagramme UDP tient dans 65 507 octets : on n'envoie pas un état trop lourd
+                    if j.len() > 60_000 {
+                        continue;
+                    }
                     for f in &clients {
                         if let Some(a) = f.udp {
                             let _ = udp.send_to(&j, a);
@@ -493,6 +691,10 @@ fn serveur(tcp: TcpListener, udp: UdpSocket, cmd: Receiver<CmdHote>, evts: Sende
                                 id: id as u8,
                                 nom: f.nom.clone(),
                             });
+                        } else if let Ok(m) = serde_json::from_slice::<MessageInvite>(&d) {
+                            if let Some(id) = f.id {
+                                let _ = evts.send(EvtHote::Message { id, msg: m });
+                            }
                         }
                     }
                     Ok(None) => break,
@@ -537,9 +739,16 @@ fn serveur(tcp: TcpListener, udp: UdpSocket, cmd: Receiver<CmdHote>, evts: Sende
         // --- entrées UDP des invités
         loop {
             match udp.recv_from(&mut tampon_udp) {
-                Ok((n, _)) => {
+                Ok((n, src)) => {
                     occupe = true;
-                    if let Ok(m) = serde_json::from_slice::<EntreeUdp>(&tampon_udp[..n]) {
+                    if &tampon_udp[..n] == MAGIE_DECOUVERTE {
+                        if let Ok(j) = serde_json::to_vec(&AnnonceHote {
+                            nom: nom.clone(),
+                            port,
+                        }) {
+                            let _ = udp.send_to(&j, src);
+                        }
+                    } else if let Ok(m) = serde_json::from_slice::<EntreeUdp>(&tampon_udp[..n]) {
                         if clients.iter().any(|f| f.id == Some(m.id)) {
                             let _ = evts.send(EvtHote::Entree {
                                 id: m.id,
@@ -561,6 +770,7 @@ fn serveur(tcp: TcpListener, udp: UdpSocket, cmd: Receiver<CmdHote>, evts: Sende
 
 enum CmdInvite {
     Arreter,
+    Envoyer(MessageInvite),
 }
 
 /// Événements d'un invité vers l'application.
@@ -573,7 +783,8 @@ pub enum EvtInvite {
     },
     Bloc(BlocReseau),
     Blocs(Vec<BlocReseau>),
-    Etat(EtatReseau),
+    Nefs(Vec<NefS>),
+    Etat(Box<EtatReseau>),
     Ferme(String),
 }
 
@@ -634,6 +845,10 @@ impl Invite {
             let _ = self.udp.send_to(&j, self.cible);
         }
     }
+    /// Envoie un message fiable (sac, panneau ouvert, conteneur) à l'hôte.
+    pub fn envoyer_local(&mut self, m: &MessageInvite) {
+        let _ = self.cmd.send(CmdInvite::Envoyer(m.clone()));
+    }
 }
 impl Drop for Invite {
     fn drop(&mut self) {
@@ -650,6 +865,11 @@ fn client(mut tcp: TcpStream, udp: UdpSocket, cmd: Receiver<CmdInvite>, evts: Se
     loop {
         match cmd.try_recv() {
             Ok(CmdInvite::Arreter) | Err(mpsc::TryRecvError::Disconnected) => return,
+            Ok(CmdInvite::Envoyer(m)) => {
+                if let Ok(t) = trame(&m) {
+                    let _ = tcp.write_all(&t);
+                }
+            }
             Err(mpsc::TryRecvError::Empty) => {}
         }
         // --- TCP (fiables)
@@ -696,8 +916,11 @@ fn client(mut tcp: TcpStream, udp: UdpSocket, cmd: Receiver<CmdInvite>, evts: Se
                         Ok(MessageHote::Bloc(b)) => {
                             let _ = evts.send(EvtInvite::Bloc(b));
                         }
-                        Ok(MessageHote::Blocs(v)) => {
-                            let _ = evts.send(EvtInvite::Blocs(v));
+                        Ok(MessageHote::Blocs { blocs }) => {
+                            let _ = evts.send(EvtInvite::Blocs(blocs));
+                        }
+                        Ok(MessageHote::Nefs { nefs }) => {
+                            let _ = evts.send(EvtInvite::Nefs(nefs));
                         }
                         Ok(MessageHote::Ferme { raison }) => {
                             let _ = evts.send(EvtInvite::Ferme(raison));
@@ -719,7 +942,7 @@ fn client(mut tcp: TcpStream, udp: UdpSocket, cmd: Receiver<CmdInvite>, evts: Se
                 Ok((n, _)) => {
                     occupe = true;
                     if let Ok(e) = serde_json::from_slice::<EtatReseau>(&tampon_udp[..n]) {
-                        let _ = evts.send(EvtInvite::Etat(e));
+                        let _ = evts.send(EvtInvite::Etat(Box::new(e)));
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
