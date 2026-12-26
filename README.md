@@ -1,12 +1,30 @@
 # FANAL
 
-Survie et construction en voxels, à la première personne. **Ici, la lumière est une matière.**
+**Survie et construction en voxels, à la première personne. Ici, la lumière est une matière.**
 
-![Le monde de FANAL](captures/v0.21.0-lanternes.png)
+![Veillée sous les lanternes célestes](captures/v0.21.0-lanternes.png)
 
-Chaque nuit, une marée d'encre monte du sol et efface ce qu'elle touche. La lumière la repousse, mais elle fait plus que cela : elle **compose** certains blocs. La *pierre de veille* n'est solide qu'éclairée, la *pierre d'ombre* ne l'est que dans le noir. Une torche déplacée ouvre une porte, une lanterne éteinte retire un pont, un dard de lueur en tend un à distance. Une *lentille* projette jusqu'à 24 blocs la lumière posée dans son dos : le rayon solidifie, éclaire, chasse l'encre, et se coupe quand quelqu'un le traverse. Et une construction bâtie autour d'un cœur de nef s'envole.
+*Les lanternes célestes éclairent la nuit au-dessus d'un hameau relevé. La lumière n'est pas qu'un décor : elle repousse l'encre, compose certains blocs et commande des ponts.*
 
-Jeu original écrit en Rust (rendu wgpu : Vulkan ou DirectX 12). Moteur, textures, icônes, police, créatures, sons et interfaces sont produits par le code de ce dépôt. Aucun élément d'un autre jeu.
+Chaque nuit, une **marée d'encre** monte du sol et efface ce qu'elle touche. La lumière la repousse, mais elle fait surtout mieux que cela : elle **compose** la matière. La *pierre de veille* n'est solide que dans la lumière ; la *pierre d'ombre* n'est solide que dans le noir. Une torche déplacée ouvre une porte, une lanterne éteinte retire un pont, un rayon bien dirigé construit à distance. Une *lentille* projette jusqu'à 24 blocs la lumière posée dans son dos ; un *miroir* coude ce rayon ; un *vitrail* le teinte et change son effet. Et une construction bâtie autour d'un *cœur de nef* s'envole.
+
+FANAL est un jeu original écrit en **Rust** avec **wgpu** (Vulkan ou DirectX 12). Le moteur, les textures, les icônes, la police, les créatures, les sons et l'interface sont produits par le code de ce dépôt. Aucun élément d'un autre jeu n'est utilisé. Cette contrainte explique une grande partie du projet : chaque objet visible ou audible est dessiné, sculpté ou synthétisé par le programme, ce qui rend le jeu autonome et reproductible.
+
+## Sommaire
+
+- [Installer](#installer)
+- [Interface et premiers pas](#interface-et-premiers-pas)
+- [Commandes](#commandes)
+- [Une première journée](#une-première-journée)
+- [Le monde et la lumière](#le-monde-et-la-lumière)
+- [La nef](#la-nef)
+- [Les hameaux et le carnet](#les-hameaux-et-le-carnet)
+- [Sous terre](#sous-terre)
+- [La mer](#la-mer)
+- [Multijoueur : l'état actuel](#multijoueur--létat-actuel)
+- [Développer et tester](#développer-et-tester)
+- [Où sont les sauvegardes](#où-sont-les-sauvegardes)
+- [Documentation et limites connues](#documentation-et-limites-connues)
 
 ## Installer
 
@@ -14,15 +32,67 @@ Jeu original écrit en Rust (rendu wgpu : Vulkan ou DirectX 12). Moteur, texture
 |---|---|---|
 | **Windows** 10/11, 64 bits | [Fanal-Windows.exe](../../releases/latest/download/Fanal-Windows.exe) | Ouvrir le fichier et suivre l'installateur. Aucun droit d'administrateur requis. |
 
-Le jeu n'a pas de signature payante chez Microsoft, d'où un avertissement possible au premier lancement : *Informations complémentaires* → *Exécuter quand même*.
+Le jeu n'a pas de signature payante chez Microsoft, d'où un avertissement possible au premier lancement : *Informations complémentaires* → *Exécuter quand même*. L'installateur installe le jeu dans `%LOCALAPPDATA%\Programs\Fanal`.
 
-Mondes, réglages et photos sont gardés lors des mises à jour et après désinstallation, dans `%LOCALAPPDATA%\Programs\Fanal\mondes` (ou `mondes\` à côté de `Fanal.exe` s'il est lancé sans installation).
+Mondes, réglages et photos sont conservés lors des mises à jour et après désinstallation, dans `%LOCALAPPDATA%\Programs\Fanal\mondes` (ou `mondes\` à côté de `Fanal.exe` s'il est lancé sans installation).
 
 > **In English**: FANAL is a first-person voxel survival and building game where light is a building material. Download the Windows installer above (Windows 10/11 only). If a warning appears on first launch, choose *More info → Run anyway*. The game's text is in French; keys follow their position, so WASD works on a US keyboard.
 
-## Commandes
+Le lien de téléchargement pointe vers la dernière release GitHub. Hors de GitHub, utiliser la page [Releases](https://github.com/RudyOfficiel/Fanal-Voxel/releases) du dépôt.
 
-Les touches sont lues par leur position : ZQSD sur un clavier français, WASD sur un clavier américain. Toutes se changent dans **Réglages → Commandes** : cliquez sur une touche, pressez la nouvelle ; si elle servait déjà, les deux s'échangent.
+## Interface et premiers pas
+
+L'interface est volontairement sobre : des panneaux bleu nuit bordés d'un filet de laiton, une police pixel dessinée par le jeu et des boutons qui réagissent au survol. Le menu sert à la fois de porte d'entrée et de rappel du ton du jeu : derrière lui, le **panorama** est un vrai monde voxel vivant, éclairé par une fin de journée.
+
+### Le menu principal
+
+![Menu principal de FANAL v1.0.7](captures/v1.0.7-menu.png)
+
+*Le menu principal : « Nouveau monde », l'entrée « Multijoueur » en dessous, puis « Mondes », « Réglages / Quitter » et « Crédits ». La version du jeu est rappelée en bas à gauche.*
+
+- **Nouveau monde** ouvre la création d'un monde solo : c'est le parcours normal pour jouer.
+- **Multijoueur** ouvre un écran d'attente dédié. La création de serveur et le réseau viendront plus tard ; l'écran précise que **le monde solo reste solo** (voir [Multijoueur : l'état actuel](#multijoueur--létat-actuel)).
+- **Mondes** liste les mondes déjà enregistrés avec une vignette, le jour courant et le temps de jeu. Il permet de reprendre, de supprimer (avec confirmation) ou de créer un monde.
+- **Réglages** règle l'image, le son, la souris, le champ de vision et les touches.
+- **Crédits** affiche la conception, les remerciements, les outils libres et la mention du jeu original.
+- **Quitter** ferme le jeu proprement ; les parties en cours sont enregistrées par les écrans qui les quittent.
+
+S'il existe au moins un monde, un bouton de reprise (avec le nom du monde) apparaît au-dessus de « Nouveau monde » et rouvre directement le monde le plus récent.
+
+### Créer un monde
+
+![Écran de création d'un monde](captures/v1.0.7-creation.png)
+
+*Création d'un monde : nom, graine facultative et choix entre Survie et Créatif.*
+
+Le nom sert au dossier de sauvegarde et à la liste des mondes. La **graine** est un texte ou un nombre : laissée vide, elle est tirée au hasard ; renseignée, elle donne toujours le même monde pour une version donnée. C'est utile pour partager un lieu, refaire une exploration ou tester.
+
+Deux modes existent :
+
+- **Survie** : le joueur commence les mains vides. Il récolte, fabrique ses outils, mange, respire sous l'eau et craint la marée d'encre. C'est le mode prévu pour découvrir les règles.
+- **Créatif** : tous les blocs sont disponibles dans le sac, le vol est débloqué (**F**) et la santé comme la faim restent pleines. C'est le mode de construction libre et de photographie.
+
+Le choix du mode ne change pas le monde : seul le comportement du joueur diffère. Un monde créé en Survie n'est pas « bloqué » par cette étiquette, mais son équilibre est pensé pour la Survie.
+
+### L'écran de chargement
+
+![Écran de chargement au lancement](captures/v1.0.7-chargement.png)
+
+*L'écran de chargement : la scène du phare, le logo, la barre de laiton et une astuce. La barre suit le vrai travail, pas une minuterie décorative.*
+
+L'écran de chargement existe pour une raison précise : un monde voxel ne peut pas être joué tant que les colonnes autour du joueur ne sont pas générées, éclairées et maillées. Plutôt que de figer le jeu sans explication, FANAL affiche ce travail sous la forme d'une barre qui **ne recule jamais** et qui attend aussi la synthèse de la banque de sons, faite dans un fil séparé. La durée minimale et le court fondu de sortie évitent qu'un chargement très rapide ne fasse clignoter l'écran. Trois cas utilisent le même écran : le lancement du jeu, la création d'un monde (avec son nom) et l'ouverture d'un monde existant.
+
+### Réglages et confort
+
+![Écran des réglages](captures/v1.0.7-reglages.png)
+
+*Les réglages : champ de vision, souris, vue, finesse, volume, musique, ombres, synchro verticale, plein écran, commandes, balancement et taille d'interface.*
+
+Chaque réglage est enregistré dans `reglages.json` dès qu'il change. Les commandes sont accessibles depuis **Réglages → Commandes** : cliquer sur une action puis presser une touche la réassigne ; si la touche servait ailleurs, les deux actions **s'échangent** pour éviter les doublons. Les touches sont lues par leur **position physique** : un joueur sur clavier français utilise ZQSD, un joueur sur clavier américain utilise WASD, sans configuration.
+
+Le champ de vision et la sensibilité de la souris sont réglables, ainsi que la distance de vue (en blocs), la finesse de l'interface, le volume des bruits et de la musique, les ombres, la synchronisation verticale, le plein écran, le balancement de la vue en marchant et la taille de l'interface. Le jeu propose aussi un mode photo complet (voir plus bas).
+
+## Commandes
 
 | Touche | Effet |
 |---|---|
@@ -42,55 +112,119 @@ Les touches sont lues par leur position : ZQSD sur un clavier français, WASD su
 | P | mode photo |
 | F1, F2, F3, F11 | affichage, photo, informations, plein écran |
 
+Toutes ces touches, sauf les fonctions réservées à la souris et les touches système, se changent dans **Réglages → Commandes**. L'annulation **U** garde les derniers gestes en mémoire ; elle est vidée à la fermeture du monde, pour ne pas rappeler une pose disparue.
+
 ## Une première journée
 
-1. Gardez le clic gauche sur un tronc. Le sac (E) transforme le bois en planches, bâtons, établi, puis pioche.
-2. Creusez : moellon, houille, cuivre. Un fourneau et des torches suffisent pour la première nuit.
-3. Murez-vous, éclairez-vous ou prenez de la hauteur avant le crépuscule. L'échelle violette, à droite, montre jusqu'où monte l'encre.
-4. Le lendemain, suivez les tours de la boussole : quatre éclats de luminite rallument un phare, et chaque phare éveillé devient un refuge et une étape de voyage.
+1. **Trouver du bois.** Gardez le clic gauche sur un tronc. Le sac (**E**) transforme le bois en planches, bâtons, établi, puis pioche. Une pioche en bois suffit pour la roche tendre ; le reste demande mieux.
+2. **Descendre sous terre.** Creusez : moellon, houille, cuivre. Un fourneau et des torches suffisent pour la première nuit. Le fourneau transforme le minerai en lingot et cuit la nourriture ; il faut du combustible.
+3. **Préparer la nuit.** Murez-vous, éclairez-vous ou prenez de la hauteur avant le crépuscule. L'échelle violette à droite de l'écran montre jusqu'où monte l'encre. La lumière repousse l'encre ; rester dans le noir trop longtemps ronge la santé.
+4. **Suivre la boussole.** Le lendemain, les tours de la boussole indiquent les phares. Quatre **éclats de luminite** rallument un phare ; chaque phare éveillé devient un refuge, repousse l'encre à 96 blocs et sert d'étape de voyage.
 
-Trois phares rallumés attirent quelque chose.
+Trois phares rallumés attirent quelque chose. Le jeu ne le dit pas dès le début : c'est au joueur de comprendre que la lumière qu'il rallume a un prix.
 
-## Bâtir avec la lumière
+## Le monde et la lumière
 
-- **Pierre de veille** : solide éclairée, traversable dans le noir. **Pierre d'ombre** : l'inverse.
-- **Lentille** : posée, elle vise où vous regardez (accroupi, elle vous vise). Elle s'allume dès que son dos reçoit une lumière forte : torche, lanterne, braise, autre rayon, soleil ou fanal porté.
+### Lire le HUD et la boussole
+
+![Boussole et HUD en jeu](captures/v1.0.7-boussole.png)
+
+*Le ruban de boussole en haut : graduations, points cardinaux, icônes de phares et de point de retour, nom et distance du prochain phare éteint, flèche au bord quand il sort du ruban. En bas, la barre d'objets.*
+
+La boussole n'est pas un simple ornement : c'est l'outil de navigation principal. Elle indique **où est le nord** et, surtout, **où sont les phares**. Un phare éteint proche apparaît avec son icône et, sous le ruban, son nom et sa distance ; quand il approche du bord, une flèche indique le côté où tourner. Un phare allumé change d'icône et de couleur, le point de retour du joueur est marqué par une petite maison turquoise, et les graduations tous les 5° aident à se repérer même sans phare en vue.
+
+Le reste du HUD reste discret pour ne pas masquer le monde : barre d'objets en bas, santé, faim, souffle et jauge d'encre quand elles changent. Les informations de débogage s'affichent avec **F3**, et **F1** masque l'interface pour les captures.
+
+### Composer avec la lumière
+
+La lumière est une matière : chaque bloc réagit à elle d'une façon prévisible. Cette règle unique explique presque tout le système de construction.
+
+- **Pierre de veille** : solide éclairée, traversable dans le noir. **Pierre d'ombre** : l'inverse, solide dans le noir et traversable éclairée.
+- **Lentille** : posée, elle vise où vous regardez (accroupi, elle vous vise). Elle s'allume dès que son dos reçoit une lumière forte : torche, lanterne, braise, autre rayon, soleil ou fanal porté. Le rayon parcourt jusqu'à 24 blocs, solidifie la pierre de veille, chasse l'encre et se coupe dès qu'un corps le traverse.
 - **Veilleuse** : s'allume seule à la tombée du jour. Derrière une lentille, elle commande un pont ou une porte qui n'existe que la nuit.
 - **Miroir** : coude un rayon à angle droit et lui rend toute sa portée. Clic droit pour le tourner (six orientations) ; posé accroupi, il renvoie vers le haut.
 - **Vitraux** : le soleil peint leurs couleurs au sol, et un rayon qui en traverse un change de nature. **Garance** : il brûle les bêtes. **Mousse** : il fait pousser blé, arbres et baies. **Azur** : il vous porte, dans les airs comme dans les coudes. Un pas de côté pour descendre, Maj pour redescendre un puits vertical.
-- **Carillon** : une impulsion parcourt chaque rayon, une case par temps, six par seconde, et fait sonner les carillons qu'elle traverse. Clic droit : note plus haute ; R : plus basse (quinze notes). La couleur du rayon choisit le timbre (lamelle, corde grave, flûte, cristal), sa longueur arrondie à quatre temps fait la boucle, et tous les rayons jouent ensemble. Les moutelles dansent.
-- Un corps coupe le rayon : une lentille, un couloir et trois pierres de veille au sol font une trappe.
+- **Carillon** : une impulsion parcourt chaque rayon, une case par temps, six par seconde, et fait sonner les carillons qu'elle traverse. Clic droit : note plus haute ; **R** : plus basse (quinze notes). La couleur du rayon choisit le timbre (lamelle, corde grave, flûte, cristal), sa longueur arrondie à quatre temps fait la boucle, et tous les rayons jouent ensemble. Les moutelles dansent.
 - **Équerre du bâtisseur** : reflète tout ce que vous posez ou cassez à moins de 24 blocs (un coffre ou un fourneau se reflète, mais ne se casse qu'un à la fois). Clic droit dessus : est-ouest, nord-sud, ou en croix (quatre blocs d'un clic). Les reflets consomment leurs blocs ; l'aperçu bleu montre où ils iront.
-- **Truelle** : prolonge d'un clic toute la face visée. **Cœur de nef** : fait voler ce qui l'entoure.
+- **Truelle** : prolonge d'un clic toute la face visée, jusqu'à 32 blocs puisés dans le sac ; accroupi, elle se limite à une rangée.
+- **Cœur de nef** : fait voler ce qui l'entoure (voir [La nef](#la-nef)).
 
-## Ramener la vie
+![Rayons de lumière et vitraux](captures/v0.15.0-rayons.png)
 
-Les hameaux sont vides et leurs lampadaires éteints (clic droit pour rallumer une lanterne, ou reposez-en une au sommet du poteau). Tous allumés, trois habitants reviennent, l'encre n'approche plus, et un clic droit sur l'un d'eux ouvre le **troc** : vivres, forge, optique ou cartes, quatre échanges par offre et par jour.
+*Un réseau de lentilles et de miroirs : les rayons traversent les vitraux, éclairent les volumes et composent la pierre de veille à distance. Le joueur peut ainsi construire sans être sur place.*
 
-## Les hameaux se relèvent
+L'intérêt de ces règles est qu'elles se combinent : un couloir, une lentille et trois pierres de veille au sol font une trappe qui ne s'ouvre que si quelqu'un traverse le rayon ; un puits vertical se remonte avec un miroir accroupi et un vitrail azur ; un carillon peut servir d'alarme ou de porte musicale. Rien n'est scripté : c'est le même calcul de lumière qui décide de la solidité, de l'éclairage et du son.
 
-Un hameau rallumé se rebâtit : de jour, ses habitants remettent une pierre toutes les sept secondes environ, porte et lanterne comprises. Le chantier avance aussi en votre absence et pendant votre sommeil. Ce que vous avez posé dans une maison reste à vous. Une fois le hameau achevé, ses habitants lâchent chaque soir des **lanternes célestes**.
+### Météo et ciel
+
+La météo est déduite de la graine : averses, orages avec éclairs et tonnerre retardé par la distance, neige en altitude, sols mouillés, flaques, arc-en-ciel après la pluie. La pluie ne décore pas seulement le ciel : elle **lave l'encre** et abaisse la marée. Un toit arrête la pluie au-dessus du joueur, ce qui donne un abri réel aux constructions.
+
+## La nef
+
+![Nef en vol](captures/v0.5.0-nef.png)
+
+*Une nef soulevée par son Cœur d'aéronef, vue depuis l'extérieur avec **T**. Les blocs façonnés qui la composent restent modifiables.*
+
+Le **Cœur d'aéronef** posé sur une construction soulève tous les blocs façonnés qui la composent, jusqu'à 2 400 : planches, pierre taillée, verre, laine, tuiles, coffres et fourneaux avec leur contenu. Une fois en vol, on pilote (**V** pour prendre la barre), on lâche la barre pour marcher sur le pont, on vire par quarts de tour et on amarre (**C**) pour rendre les blocs au monde. La nef est volontairement construite avec les mêmes blocs que le reste : elle n'est pas un véhicule séparé, mais une **propriété du monde**. C'est ce qui permet de la modifier en vol, d'y ranger des coffres et d'en faire un refuge mobile.
+
+Les **épaves de nef** sont des vestiges de ce système : deux éclats de luminite raniment leur cœur et permettent de décoller dès le premier jour, sans avoir tout construit soi-même.
+
+## Les hameaux et le carnet
+
+![Hameau relevé](captures/v0.20.0-hameau-apres.png)
+
+*Un hameau rallumé et reconstruit par ses habitants : maisons réparées, lampadaires allumés, cultures et paysage vivant.*
+
+Les hameaux sont vides et leurs lampadaires éteints. Le clic droit rallume une lanterne, ou vous pouvez en reposer une au sommet du poteau. Quand **tous** les lampadaires sont allumés, trois habitants reviennent, l'encre n'approche plus et un clic droit sur l'un d'eux ouvre le **troc** : vivres, forge, optique ou cartes, quatre échanges par offre et par jour.
+
+Un hameau rallumé se **rebâtit** : de jour, ses habitants remettent une pierre toutes les sept secondes environ, porte et lanterne comprises. Le chantier avance aussi en votre absence et pendant votre sommeil, ce qui rend le hameau utile sans obliger le joueur à rester sur place. Ce que vous avez posé dans une maison reste à vous. Une fois le hameau achevé, ses habitants lâchent chaque soir des **lanternes célestes**.
 
 La lanterne céleste se fabrique aussi (une torche, deux fibres, un bâton : deux lanternes). Clic droit : elle monte à 46 blocs et veille dix minutes, visible de très loin, de quoi retrouver un refuge. Sous un plafond, elle s'y arrête, éclaire et tient l'encre à distance.
 
+Le **carnet du veilleur** (**J**) sert de fil rouge : quatorze étapes, du premier arbre aux trois phares, et une carte qui se dessine là où vous passez, avec les phares, hameaux, caveaux, épaves et nefs découverts. Il évite de donner un objectif unique : le joueur choisit ce qu'il veut explorer, mais le carnet garde une trace de ses découvertes.
+
 ## Sous terre
 
-Le **gobe-lueur** avale les torches qu'il aperçoit et son ventre s'allume. Frappez-le : il les recrache et détale. Offrez-lui trois torches (ou une lueur en bocal) : il vous suit partout et remplace le fanal, pierres de veille et marée d'encre comprises.
+![Milieux souterrains](captures/v0.9.0-dessous.png)
 
-## Prendre la mer
+*Une salle souterraine et ses concrétions : la lumière des lianes, des lampignons et des géodes transforme les cavernes en milieux à part entière.*
+
+Sous la surface, les cavernes ont quatre **milieux** : jardins de lampignons géants sous des **lianes luisantes** couleur laiton, **géodes** d'améthyle, coulées de **roche ardente** qui brûlent qui s'y attarde debout (accroupi, on passe), salles à **concrétions** et piliers. Six blocs nouveaux se rapportent pour bâtir, et les matériaux locaux obligent à s'adapter : on n'a pas toujours du bois sous la main.
+
+Le **gobe-lueur** avale les torches qu'il aperçoit et son ventre s'allume. Frappez-le : il les recrache et détale. Offrez-lui trois torches (ou une lueur en bocal) : il vous suit partout et remplace le fanal, pierres de veille et marée d'encre comprises. C'est une récompense pour qui accepte de partager sa lumière plutôt que de la garder.
+
+## La mer
+
+![Barque sur l'eau](captures/v0.13.0-barque.png)
+
+*La barque à rames, sa lampe de proue et la mer au coucher du soleil. La rame demande de regarder où l'on va et de gérer son souffle.*
 
 - **Barque** (établi : 10 planches, 4 bâtons, 1 torche) : clic droit sur l'eau pour la poser, clic droit dessus pour embarquer. Avancer et reculer pour ramer, côtés pour virer, Ctrl pour forcer l'allure, Maj pour descendre, clic gauche pour la reprendre. Sa lampe de proue remplace le fanal.
 - **Temples noyés** : une rotonde engloutie tous les 260 blocs environ en pleine mer, avec un coffre et des **évents** autour desquels on respire. L'évent se fabrique aussi : de quoi vivre sous l'eau.
 
-## Mode photo
+La mer n'est pas qu'une frontière : c'est un autre terrain de jeu. La barque permet de longer les côtes et d'atteindre les temples, et les événements sous-marins donnent un but à l'exploration aquatique, sans supprimer la tension du souffle.
 
-**P** détache l'œil du corps : le monde se fige, la caméra vole librement (jusqu'à 90 blocs), la molette règle la focale, les flèches gauche et droite l'heure du jour, **V** laisse vivre le monde, **F1** cache l'aide, un clic enregistre dans `mondes/photos`. **P** ou Échap rend la main, l'heure revient à sa place.
+## Multijoueur : l'état actuel
 
-## Développer
+![Écran Multijoueur](captures/v1.0.7-multijoueur.png)
+
+*L'écran « Multijoueur » en v1.0.7 : « Créer un serveur » est encore désactivé, avec le rappel « Le monde solo reste solo ».*
+
+FANAL prépare un multijoueur coopératif à 2 à 4 joueurs, mais **le réseau n'est pas encore là**. Ce qui existe aujourd'hui :
+
+- un bouton **Multijoueur** dans le menu titre, juste sous « Nouveau monde » ;
+- un écran d'attente clair : « Créer un serveur » est grisé, avec la mention « Bientôt disponible. » et un bouton « Retour » (Échap fonctionne aussi) ;
+- en interne, tout l'état propre à un joueur vit dans `Joueur` (`src/joueur.rs`) : avatar, sac, main, équipement, santé, faim, souffle, encre, minage, truelle, optique, chant, plan du hameau et gestes. `Game` tient `joueurs: Vec<Joueur>` et le numéro `local`.
+
+Cette séparation a été faite avant le réseau, volontairement : il est plus simple de déplacer les champs d'un joueur tant que le jeu est encore solo que de les démêler plus tard, au milieu d'une connexion en cours. Pour ne rien casser, le code solo continue d'écrire `g.pl`, `g.inv`, `g.hp`… : `Game` redirige ces accès vers le joueur actif. La sauvegarde solo écrit le joueur 0 (l'hôte) dans le format `monde.json` existant, ce qui garde les anciens mondes compatibles.
+
+Ce qui **n'existe pas encore** : créer un serveur, s'y connecter, synchroniser plusieurs machines, les écrans « Héberger » et « Rejoindre » et la simulation simultanée de plusieurs joueurs en réseau. Le scénario robot `coop` vérifie déjà la séparation de deux joueurs sur la même machine (et l'ouverture de l'écran Multijoueur), mais un test réseau reste à écrire. Le menu et l'état courant sont détaillés dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Développer et tester
 
 ### Prérequis
 
-- **Rust** stable (édition 2021) avec Cargo. Les versions des bibliothèques sont fixées par `Cargo.lock` : compilez avec `--locked`.
+- **Rust stable** (édition 2021) avec Cargo. Les versions des bibliothèques sont fixées par `Cargo.lock` : compilez avec `--locked`.
 - **Windows 10/11 64 bits** avec une carte graphique compatible Vulkan ou DirectX 12 : c'est la cible du jeu (l'installateur et la CI ne construisent que pour Windows). Sous Windows, il faut les outils de compilation MSVC (Visual Studio Build Tools, charge de travail « Développement Desktop en C++ »).
 - **Sous Linux**, la compilation demande le paquet `libasound2-dev` (pour le son). macOS n'est plus pris en charge.
 
@@ -108,13 +242,13 @@ target\release\fanal.exe
 
 ou, sans quitter le dépôt : `cargo run --release`. En release, l'exécutable est purement fenêtré (pas de console) et la bibliothèque C est liée statiquement (`.cargo/config.toml`) : il démarre sur un Windows neuf. En debug (`cargo run`), la console reste ouverte et affiche les messages.
 
-Les outils de test n'existent que dans une compilation avec la fonctionnalité `robot` (voir ci-dessous) : le jeu livré ne les contient pas.
+Les outils de test n'existent que dans une compilation avec la fonctionnalité `robot` (voir ci-dessous) : le jeu livré ne les contient pas. La CI de publication vérifie même qu'un texte repère du robot est absent de l'exécutable installé.
 
 ### Lancer les tests
 
-Les tests sans carte graphique se lancent avec `cargo test --locked` (sauvegardes : format des régions, refus des colonnes abîmées, remplacement atomique répété, restauration de `monde.json.bak` ; écrans de chargement : progression monotone, textes, fondu).
+Les tests sans carte graphique se lancent avec `cargo test --locked` (sauvegardes : format des régions, refus des colonnes abîmées, remplacement atomique répété, restauration de `monde.json.bak` ; écrans de chargement : progression monotone, textes, fondu ; crédits : noms et outils cités).
 
-Les autres tests sont des scénarios joués par un robot, à travers les mêmes entrées que le joueur (clavier et souris simulés). Il faut une carte graphique, ou sous Windows `FANAL_API=logiciel` pour forcer DirectX 12 avec l'adaptateur logiciel, et un dossier de mondes jetable.
+Les autres tests sont des **scénarios joués par un robot**, à travers les mêmes entrées que le joueur (clavier et souris simulés). Il faut une carte graphique, ou sous Windows `FANAL_API=logiciel` pour forcer DirectX 12 avec l'adaptateur logiciel, et un dossier de mondes jetable.
 
 ```sh
 cargo build --release --locked --features robot
@@ -133,9 +267,15 @@ Chaque scénario affiche ses vérifications (`[ok]` ou `[ÉCHEC]`), puis `N vér
 
 Scénarios disponibles pour `--test` : `base`, `survie`, `betes`, `phare`, `nef`, `temps`, `carnet`, `levi`, `partie`, `grotte`, `batir`, `rayon`, `hameau`, `mer`, `photo`, `equerre`, `chant`, `gobe`, `celeste`, `anciens`, `credits`, `coop`, `chargement`, `touches`, `vitrail`, et `singe` suivi d'un nombre (`singe1`, `singe42`…) pour un singe au clavier qui joue au hasard, voyage, sauvegarde et reprend.
 
-Autres outils de la compilation `robot` : `--fenetre` (essai automatique en vraie fenêtre), `--perf` (durées d'image et mémoire), `--capture fichier.png` (image reproductible), `--chargement fichier.png` (aperçu d'un écran de chargement : `--genre demarrage|creation|ouverture`, `--nom`, `--avancement`, `--temps`), `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`. La CI de PR (`.github/workflows/ci.yml`) vérifie le formatage, Clippy et les tests sans GPU sous Linux et Windows ; la CI de publication (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
+Autres outils de la compilation `robot` : `--fenetre` (essai automatique en vraie fenêtre), `--perf` (durées d'image et mémoire), `--capture fichier.png` (image reproductible), `--menu fichier.png --ecran titre|creer|reglages|commandes|credits|multijoueur|mondes` (capture d'un menu), `--chargement fichier.png` (aperçu d'un écran de chargement : `--genre demarrage|creation|ouverture`, `--nom`, `--avancement`, `--temps`), `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`. La CI de PR (`.github/workflows/ci.yml`) vérifie le formatage, Clippy et les tests sans GPU sous Linux et Windows ; la CI de publication (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
 
-### Où sont les sauvegardes
+Pour en savoir plus : [docs/TESTS.md](docs/TESTS.md) décrit le harnais, les 25 scénarios, les options et les bonnes pratiques ; [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) donne les conventions de code et la liste des vérifications avant envoi.
+
+### Comprendre le code
+
+Le cœur du jeu est dans `src/game.rs` (`Game`, `Meta`, la boucle de mise à jour), `src/joueur.rs` (`Joueur`, l'état d'un joueur), `src/world.rs` et `src/gen.rs` (monde voxel et génération), `src/render.rs` et `src/shaders/` (rendu wgpu), `src/app.rs` (écrans, HUD, entrées), puis une série de modules par domaine (`survie.rs`, `mobs.rs`, `nef.rs`, `optique.rs`, `chant.rs`, `hameaux.rs`, `barque.rs`, `leviathan.rs`, et `tests.rs` pour les scénarios du robot). `Frame` est le contrat entre la logique et le rendu, ce qui permet de simuler le jeu sans fenêtre pour les tests et les captures. Pour une visite guidée et les raisons de chaque choix : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Où sont les sauvegardes
 
 Toutes les données du joueur vivent dans un seul dossier, décidé dans cet ordre :
 
@@ -150,25 +290,30 @@ Contenu :
 - `photos\` (images enregistrées avec **F2** ou en mode photo) ;
 - `plantage.log` (dernier plantage, erreur de démarrage ou incident de sauvegarde, écrit à côté des mondes).
 
-Si un enregistrement échoue (disque plein, dossier en lecture seule), le jeu le signale à l'écran et dans `plantage.log`. Un fichier de région abîmé est mis de côté en `.corrompu` ; un `monde.json` abîmé est restauré depuis `monde.json.bak`.
+Si un enregistrement échoue (disque plein, dossier en lecture seule), le jeu le signale à l'écran et dans `plantage.log`. Un fichier de région abîmé est mis de côté en `.corrompu` ; un `monde.json` abîmé est restauré depuis `monde.json.bak`. Un monde dont le `monde.json` est illisible sans copie de secours est ignoré et signalé, plutôt que d'effacer des constructions en silence.
 
 Pour repartir de zéro : fermez le jeu et supprimez ce dossier (ou videz le dossier de `FANAL_MONDES`).
 
-## Documentation
+## Documentation et limites connues
 
-- [Architecture](docs/ARCHITECTURE.md) — modules, monde voxel, rendu, sauvegarde, boucle de jeu.
+- [Architecture](docs/ARCHITECTURE.md) — modules, monde voxel, rendu, sauvegarde, boucle de jeu et état du multijoueur.
 - [Tests et robot](docs/TESTS.md) — harnais `robot`, les 25 scénarios, outils en ligne de commande.
 - [Contribuer](docs/CONTRIBUTING.md) — conventions de code, vérifications avant envoi, commits.
 - [TODO](docs/TODO.md) — feuille de route et défauts connus, par priorité.
 - [Glossaire](docs/GLOSSAIRE.md) — termes du jeu et du code.
 - [Rapport d'analyse](RAPPORT-ANALYSE.md) — audit complet du dépôt (points forts, risques, priorités).
 
-## Limites connues
+![Écran de crédits](captures/v1.0.7-credits.png)
+
+*L'écran de crédits, accessible depuis le menu titre et la pause.*
+
+### Limites connues
 
 - Les sons sont synthétisés et mesurés (niveau, justesse), mais personne ne les a encore écoutés : le volume se règle dans les Réglages.
 - Les rayons suivent les axes et ne traversent pas l'eau ; un miroir montre le ciel, pas la scène.
 - Les habitants rebâtissent depuis la façade et ne dorment pas ; une lanterne céleste ne compose pas la pierre de veille.
-- Les boutons de la souris ne se réassignent pas. L'annulation (U) oublie les gestes à la fermeture du monde.
-- Testé sur une seule machine : Windows 11, GeForce RTX 4060. Pas encore de multijoueur jouable : le menu titre a une entrée « Multijoueur » (écran d'attente, création de serveur à venir) et la partie reste solo ; scénario `coop`.
+- Les boutons de la souris ne se réassignent pas. L'annulation (**U**) oublie les gestes à la fermeture du monde.
+- Le multijoueur n'est pas encore jouable : le menu contient l'entrée « Multijoueur » et un écran d'attente, et l'état de deux joueurs est séparé en interne (scénario `coop`), mais il n'y a ni serveur ni réseau.
+- Testé sur une seule machine : Windows 11, GeForce RTX 4060. Les essais automatisés tournent aussi sous Linux avec llvmpipe (Vulkan logiciel).
 
 Ce que chaque version a apporté : [VERSIONS.md](VERSIONS.md).

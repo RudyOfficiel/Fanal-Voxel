@@ -1,112 +1,215 @@
-# Tests et robot
+# Tests et robot de FANAL
 
-FANAL a deux familles de tests : des **tests unitaires sans GPU** (`#[test]`, section « Tests unitaires ») et des **scénarios joués par un robot**, à travers les mêmes entrées que le joueur (clavier et souris simulés). Ces derniers passent par `App::tick` et `Renderer::draw`, donc par le vrai code du jeu, avec le rendu actif.
+FANAL combine deux familles de tests : des **tests unitaires** rapides, sans carte graphique, et des **scénarios de bout en bout** joués par un robot à travers la vraie application et le vrai moteur de rendu. Ce document explique comment les lancer, ce que chacun couvre, et pourquoi le harnais est conçu ainsi.
 
-## Comment ça marche
+![Écran de chargement capturé par l'outil robot](../captures/v1.0.7-chargement.png)
 
-- Les scénarios vivent dans `src/tests.rs` (`tests::run`) et les outils dans `src/tools.rs`. Les deux ne sont compilés qu'avec la fonctionnalité `robot` (`cargo build --features robot`).
-- `Bot` (`src/tools.rs`) possède le `Renderer`, l'`App` et le compteur de vérifications. Ses méthodes `hold`, `press`, `look_at`, `mouse`, `click_ui`… remplissent un `Input` (`src/input.rs`) et avancent le temps simulé.
-- `b.check("message", condition)` imprime `[ok]` ou `[ÉCHEC]`, incrémente le compteur, et le programme rend le code de sortie 1 s'il y a au moins un échec. Le résumé final est `N vérifications, M échec(s)`.
-- `FANAL_MONDES` doit pointer vers un dossier jetable : sans cette variable, le harnais refuse de démarrer. Les scénarios y créent leurs mondes.
-- Il faut un adaptateur graphique. Sous Windows sans carte, `FANAL_API=logiciel` force DirectX 12 avec l'adaptateur logiciel (c'est ce que fait la CI). Sous Linux, pas d'équivalent prévu.
-- Les scénarios qui créent des mondes laissent leurs dossiers dans `FANAL_MONDES` : le scénario `anciens` relit ensuite tous les mondes présents. Utilisez un dossier vide au départ et supprimez-le après.
-- Vitesse : `Bot::skim` saute le dessin 19 images sur 20 ; le singe l'active. Les autres scénarios dessinent chaque image sauf en mode logiciel.
+*Un écran de chargement produit par `--chargement` : aucun joueur n'a touché la souris, et pourtant le même code d'affichage que le jeu a dessiné l'image.*
 
-## Commandes
+## Pourquoi deux familles de tests ?
 
-```sh
-cargo build --release --locked --features robot
-```
+Un jeu vidéo échoue rarement sur une fonction pure. Il échoue sur une **combinaison** : une touche qui ne réagit plus dans un menu, une sauvegarde qui perd un coffre, un rayon qui ne solidifie pas la bonne pierre, un écran qui déborde. Tester chaque fonction isolément ne verrait pas ces défauts.
 
-Sous PowerShell :
+À l'inverse, tout tester de bout en bout coûte cher : il faut une carte graphique et un dossier de mondes jetable. D'où la séparation :
 
-```powershell
-$env:FANAL_MONDES = "$env:TEMP\mondes-essai"
-target\release\fanal.exe --test nef          # un scénario
-target\release\fanal.exe --test singe42       # singe aléatoire, 45 s, graine 42
-```
+- **Tests unitaires** (`cargo test --locked`) : sans GPU, ils verrouillent les formats et les règles fragiles — lecture/écriture des régions, refus de données abîmées, remplacement atomique, restauration de `monde.json.bak`, progression monotone de l'écran de chargement, textes de crédits.
+- **Scénarios robot** (`--features robot`) : avec un adaptateur graphique, ils démarrent une vraie `App`, créent un vrai monde, simulent des touches et des clics, appellent `App::tick` et `Renderer::draw` comme la fenêtre, puis vérifient l'état du jeu.
 
-Sous `cmd.exe` : `set FANAL_MONDES=%TEMP%\mondes-essai`. Sous Linux : `./target/release/fanal --test nef`.
+Cette combinaison donne un bon rapport coût/confiance : ce qui est lent à tester et facile à casser (les sauvegardes) est testé à chaque `cargo test` ; ce qui dépend du rendu et des entrées est testé par des scénarios rejouables.
 
-La CI de PR (`.github/workflows/ci.yml`) exécute `cargo fmt --all --check`, Clippy (avec et sans `robot`) et `cargo test --locked` sous Ubuntu, et `cargo test --locked --release` + `cargo build --release --locked` sous Windows. La CI de publication (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
+## Lancer les tests
 
-## Tests unitaires (sans GPU)
+### Tests unitaires
 
 ```sh
 cargo test --locked
 ```
 
-Onze tests, dans `src/save.rs`, `src/game.rs`, `src/chargement.rs` et `src/credits.rs` ; aucun adaptateur graphique n'est nécessaire. Ils tournent sous Linux et sous Windows dans la CI de PR. Ce qu'ils couvrent :
+Aucun matériel particulier n'est nécessaire. C'est la commande que la CI lance sous Linux et Windows.
 
-- écriture atomique répétée d'un même fichier et remplacement répété d'un fichier existant (le cas de chaque sauvegarde sous Windows) ;
-- aller-retour `Store` sur dix tours (deux régions, écriture, relecture fraîche) ;
-- région abîmée (tronquée, mauvais en-tête, colonne hors région) : mise de côté `.corrompu`, ancien `.corrompu` remplacé proprement ;
-- colonne illisible (zlib invalide, étiquette de section inconnue, flux tronqué, octets en trop) : refus, colonne retirée de la région, fichier réécrit immédiatement sans elle, bonne colonne conservée ;
-- décodage strict : `Uni`, `Dense` avec remplissage nul, refus d'un flux quelconque ;
-- `list_worlds_dans` : monde sain listé, `monde.json` abîmé restauré depuis `monde.json.bak`, monde sans copie ignoré et signalé, journal `plantage.log` ;
-- écrans de chargement (`src/chargement.rs`) : la barre ne recule jamais, ne se remplit ni sans travail ni avant la durée minimale, atteint 100 % puis le fondu se termine ; les textes et le genre suivent le but (lancement, création, ouverture) ;
-- écran de crédits (`src/credits.rs`) : les textes citent RudyOfficiel, nait-mp4, FreeBuff et Claude, ainsi que les outils libres (Rust, wgpu, winit, cpal, serde, flate2, png).
+### Scénarios robot
 
-## Éprouver la mémoire vidéo
+Les outils ne sont compilés qu'avec la fonctionnalité `robot` :
 
-`FANAL_ARENE_ESSAI=1` (PowerShell : `$env:FANAL_ARENE_ESSAI = "1"`) réduit les réserves GPU initiales des arènes à 64 entrées : chaque scène déclenche alors leur croissance par copie côté carte. Un échec d'allocation s'afficherait par une ligne `rendu : …` et un toast « Rendu : … » ; un scénario réussi sans ligne `rendu :` prouve que la croissance a fonctionné. Testé sous Linux avec llvmpipe (Vulkan logiciel, processeur) : `--test base` et `--test nef` passent, sans incident.
+```sh
+cargo build --release --locked --features robot
+```
+
+Sous Windows (PowerShell) :
+
+```powershell
+$env:FANAL_MONDES = "$env:TEMP\mondes-essai"
+target\release\fanal.exe --test nef
+```
+
+Sous `cmd.exe` :
+
+```bat
+set FANAL_MONDES=%TEMP%\mondes-essai
+target\release\fanal.exe --test nef
+```
+
+Sans `FANAL_MONDES`, le harnais **refuse de démarrer** : un test ne doit jamais écrire dans les vrais mondes du joueur. Utilisez un dossier vide ou jetable, et supprimez-le entre deux essais si vous voulez un état neuf.
+
+Sous Windows, une machine sans carte graphique (ou une machine d'intégration continue) peut forcer DirectX 12 avec l'adaptateur logiciel :
+
+```powershell
+$env:FANAL_API = "logiciel"
+target\release\fanal.exe --test nef
+```
+
+Sous Linux, l'essai automatisé tourne avec llvmpipe (Vulkan logiciel). Les scénarios demandent un adaptateur compatible wgpu, avec assez de mémoire pour les arènes ; `FANAL_ARENE_ESSAI=1` réduit leurs réserves initiales pour éprouver leur croissance sur un petit adaptateur.
+
+Chaque scénario affiche une ligne `[ok]` ou `[ÉCHEC]` par vérification, puis un bilan `N vérifications, M échec(s)`, et rend le code de sortie 0 si tout passe (1 sinon). Un scénario qui panique est un échec.
+
+## Le harnais du robot (`src/tests.rs`)
+
+`Bot` possède un `App` et un `Renderer` hors fenêtre. Il n'ouvre pas de fenêtre visible : le rendu se fait dans la cible habituelle, puis `App::tick` et `Renderer::draw` sont appelés dans le même ordre que dans `main.rs`. Les entrées sont injectées dans `Input` (touches tenues, touches pressées, clics, mouvements de souris) ou appelées directement sur les méthodes publiques de `App` quand c'est plus lisible (par exemple `lancer_creation`).
+
+Les vérifications sont regroupées par une petite fonction `check!(bot, condition, "message")` qui affiche le résultat et incrémente les compteurs. Un scénario n'est pas un test unitaire déguisé : il décrit un **parcours réaliste**, avec des étapes nommées :
+
+- se placer, regarder un bloc, viser une face ;
+- cliquer (casser, poser, activer un levier, ouvrir un coffre) ;
+- laisser tourner la simulation le temps que la lumière, l'eau, une bête ou un rayon réagisse ;
+- vérifier l'état du monde, l'inventaire, les compteurs ou un événement du jeu.
+
+Le rendu est réellement exécuté : un shader cassé, un maillage disparu ou un débordement de tampon font échouer le scénario, pas seulement une assertion de logique. Inversement, les tests ne comparent pas les pixels image par image : ce sont les **invariants de jeu** qui sont vérifiés. Des captures comme `captures/v1.0.7-*.png` sont examinées à la main pour le rendu et l'interface.
+
+Pourquoi ne pas avoir fait un simple test d'intégration sans GPU ? Parce que le rendu fait partie du comportement : `Game::frame` lit l'état, `Renderer::draw` l'affiche, et l'annulation, le mode photo, la capture ou les vignettes traversent tous wgpu. Un faux moteur n'aurait pas attrapé les incidents d'arène ou de dimensions d'écran qui ont déjà eu lieu sur ce projet.
+
+## Les 11 tests unitaires
+
+Ils sont déclarés dans les modules concernés et exécutés par `cargo test --locked`.
+
+| Test (chemin Cargo) | Ce qui est vérifié | Pourquoi c'est fragile |
+|---|---|---|
+| `save::tests::decode_accepte_unites_et_dense` | le décodeur accepte les sections `Uni` et `Dense` et retrouve leurs valeurs | c'est le contrat de lecture des régions ; une erreur ici abîme tous les mondes |
+| `save::tests::colonne_illisible_retiree_et_disque_reecrit` | une colonne refusée est retirée de la région et le fichier est réécrit immédiatement sans elle | une colonne abîmée ne doit pas faire perdre les autres ni être réécrite en boucle |
+| `save::tests::region_abimee_mise_de_cote` | un fichier de région illisible est déplacé en `.corrompu` | une donnée abîmée ne doit pas faire planter le chargement ni être écrasée en silence |
+| `save::tests::ecriture_atomique_repete` | écriture `.tmp`, `sync_all`, remplacement, répétée un grand nombre de fois | la sauvegarde doit rester lisible même si elle est interrompue ou répétée |
+| `save::tests::remplacement_repete_d_un_fichier_existant` | `remplacer` réessaie et se replie sur une copie quand le renommage échoue | sous Windows, un antivirus peut tenir le fichier ouvert |
+| `save::tests::store_va_et_vient_repete` | `Store` garde les régions en mémoire, recharge et ne réécrit que le nécessaire, en boucle | c'est le chemin de sauvegarde réel d'une partie |
+| `game::tests::liste_des_mondes_et_recuperation` | `list_worlds_dans` : monde sain, monde restauré depuis `monde.json.bak`, monde illisible ignoré, journal écrit | lister les mondes ne doit jamais supprimer ni fabriquer un monde silencieusement |
+| `chargement::tests::la_barre_ne_se_remplit_pas_sans_travail_ni_avant_le_temps` | la barre n'avance pas sans travail réel et respecte la durée minimale | la progression doit refléter le chargement, pas une minuterie |
+| `chargement::tests::la_barre_ne_recule_jamais_et_finit_par_le_fondu` | la barre est monotone et se termine par la phase de fondu | une barre qui recule ou saute donne une impression de bug |
+| `chargement::tests::les_textes_suivent_le_but` | titres, messages et genres (`Demarrage`, `Creation`, `Ouverture`) correspondent au cas affiché | le nom du monde et les messages doivent rester cohérents avec l'écran |
+| `credits::tests::les_credits_citent_les_auteurs_et_les_outils` | les crédits citent les auteurs et les outils libres | un outil ou un auteur ne doit pas disparaître d'une réécriture |
+
+La liste exacte se vérifie avec `cargo test --locked -- --list`.
 
 ## Les 25 scénarios nommés
 
-| Nom | Ce qu'il vérifie (aperçu) |
+Pour lister les vérifications d'une famille, le nom du scénario se passe après `--test`. Le « singe » (`singe`, suivi d'un nombre) n'est pas compté dans les 25 : c'est un essai aléatoire.
+
+| Scénario | Ce qu'il vérifie | Dernier relevé connu |
+|---|---|---|
+| `base` | socle : démarrage, création d'un monde, minage, pose, sac, sauvegarde et relecture | 14/14 |
+| `survie` | faim, santé, dégâts, mort et réapparition, manger, souffle | — |
+| `betes` | bêtes : apparition, poursuite, fuite, dégâts du joueur et des bêtes, mort | — |
+| `phare` | éclats de luminite, rallumage du phare, zone protégée de 96 blocs, boussole | — |
+| `nef` | Cœur d'aéronef, blocs façonnés emportés, pilotage, vue extérieure, amarrage, épave | 13/13 |
+| `temps` | cycle jour/nuit, météo, pluie qui lave l'encre, orages, neige | — |
+| `carnet` | étapes du carnet, carte, lieux découverts | — |
+| `levi` | Léviathan, apparition après trois phares, fuite, dégâts | — |
+| `partie` | boucle de jeu complète : journée, nuit, encre, sauvegarde, reprise | — |
+| `grotte` | cavernes et milieux souterrains, roche ardente, accroupi, concrétions | — |
+| `batir` | formes (dalle, escalier, pente, pilier), orientation, casse | — |
+| `rayon` | lentilles, miroirs, portée de 24 blocs, pierre de veille, encre, eau qui coupe le rayon | — |
+| `hameau` | rallumage des lampadaires, retour des habitants, troc, reconstruction, lanternes célestes | 13/13 |
+| `mer` | barque, rames, souffle, temple noyé, évent, respiration | — |
+| `photo` | mode photo, vol de l'œil, capture PNG, retour au corps | — |
+| `equerre` | équerre du bâtisseur : reflet des poses et des casses, orientation, mode croix, aperçu, blocs consommés | — |
+| `chant` | carillons, notes, rayons, timbres, boucle et synchronisation | — |
+| `gobe` | gobe-lueur : torches avalées, frappé, offrande, suivi et remplacement du fanal | — |
+| `celeste` | lanterne céleste : montée, plafond, durée, fabrication, refuges | — |
+| `anciens` | vestiges des Veilleurs (caveaux, autels, épaves) et leurs trésors | 2/2 |
+| `credits` | écran de crédits : ouverture depuis le menu et la pause, noms, outils, mention, retour | 7/7 |
+| `coop` | séparation de deux joueurs (`Joueur`), accès par `joueurs[i]`, sauvegarde de l'hôte, bouton et écran Multijoueur, retour, annulation | 16/16 |
+| `chargement` | écran de chargement : progression, création, ouverture, sortie vers le jeu | 10/10 |
+| `touches` | lecture des touches par position, réassignation, échange quand la touche est déjà prise | — |
+| `vitrail` | vitraux : garance brûle, mousse fait pousser, azur porte, couleurs au sol | — |
+
+*« — » signifie qu'aucun nombre n'est figé dans ce document : lancez le scénario pour obtenir le relevé du jour, le nombre de vérifications peut augmenter avec le code.*
+
+Ce que ces scénarios prouvent, au-delà d'une liste de fonctions :
+
+- **Le monde réagit vraiment** : les rayons sont testés sur la solidité réelle des blocs, pas seulement sur un compteur ; la nef est testée en vol puis amarrée ; la pluie est testée sur l'encre.
+- **Les interfaces sont atteignables** : `credits` et `coop`, ajoutés en v1.0.6 et v1.0.7, cliquent le bouton depuis le menu titre, vérifient le contenu et le retour (Échap ou « Retour »). Un bouton dessiné mais non cliquable échouerait.
+- **La sauvegarde de l'hôte tient** : `coop` crée deux joueurs distincts, modifie l'inventaire du second et vérifie qu'elle ne déborde pas sur le premier, puis que le joueur 0 est bien celui écrit dans `Meta`.
+- **Les captures restent reproductibles** : les options `--menu` et `--chargement` réutilisent le même rendu, ce qui permet de régénérer les captures de la documentation sans lancer le jeu à la main.
+
+### Le singe
+
+`--test singe42` (ou `singe`, `singe1`, `singe7`…) lance un singe au clavier : il appuie au hasard sur les touches de jeu, saute, marche, mine, pose, ouvre le sac, voyage, sauvegarde, quitte et reprend. Le nombre affiché après `singe` est la graine : il rend la partie reproductible. Le singe ne vérifie pas des règles précises : il cherche des **plantages** et des incohérences (un NaN dans la position, un état impossible) que les scénarios ciblés ne prévoient pas.
+
+## Scénario `coop` et écran Multijoueur
+
+![Écran Multijoueur](../captures/v1.0.7-multijoueur.png)
+
+*L'écran « Multijoueur » vérifié par `coop` : bouton désactivé, message « Bientôt disponible. », rappel « Le monde solo reste solo. » et retour.*
+
+Le scénario `coop` (16 vérifications) a été ajouté avec la séparation de l'état joueur en v1.0.7. Il vérifie notamment :
+
+1. `Game` démarre avec un joueur local, `local == 0`, le joueur 0 est accessible par `joueur(0)` ;
+2. `ajouter_joueur()` crée un second `Joueur` distinct (positions, inventaires, santés séparés) ;
+3. modifier le sac du joueur 1 ne change pas celui du joueur 0 ;
+4. `Deref` / `DerefMut` (accès solo `g.pl`, `g.inv`, `g.hp`) désignent bien le joueur local ;
+5. la sauvegarde (`Game::save`) écrit le joueur 0 (l'hôte) dans `Meta`, et non le joueur 1 ;
+6. depuis le menu titre, le bouton « Multijoueur » ouvre `Screen::Multiplayer` ;
+7. sur cet écran, « Créer un serveur » est présent mais inactif, les textes « Bientôt disponible. » et « Le monde solo reste solo. » existent ;
+8. « Retour » et Échap ramènent au menu titre ;
+9. aucun monde n'est créé ni modifié par ce parcours ; le jeu solo reste intact.
+
+Ce scénario ne prétend pas tester le réseau : il teste la **préparation** du code et l'écran d'attente. Le jour où un serveur existera, il faudra un scénario réseau à deux robots (voir [TODO.md](TODO.md)).
+
+## Outils en ligne de commande (`src/tools.rs`)
+
+Tous ces outils ne sont compilés qu'avec `--features robot`. Toute option inconnue affiche l'aide et rend le code 2.
+
+| Option | Ce qu'elle fait |
 |---|---|
-| `base` | Marche, collisions contre un mur, saut, pose d'un escalier, éclairage d'une lanterne. |
-| `survie` | Récolte de troncs à la main, minage de roches, usure de la pioche, fonte au fourneau, faim apaisée en mangeant. |
-| `betes` | Peuplement initial, moutelle apprivoisée avec des baies, combat à l'épée, fuite, butin. |
-| `phare` | Distance du premier phare, marches en pierre de veille absentes sans lumière puis présentes avec le fanal, rallumage aux éclats de luminite, recul de l'encre. |
-| `nef` | Le Cœur soulève la construction, aucun objet ni créature invisible, montée, vol, marche sur le pont en vol. |
-| `temps` | Météo déterministe (pluie), un toit arrête la pluie, la pluie abaisse l'encre. |
-| `carnet` | Un tronc fait avancer le carnet, J ouvre/ferme le carnet et la carte se dessine, pousses devenues arbres, épave ranimée par deux éclats. |
-| `levi` | Dard qui solidifie un pont de voile, rôdeurs abattus, charge du Léviathan brisée par les torches, défaite du Léviathan, aube immédiate. |
-| `partie` | Journée complète : planches, établi et pioche fabriqués à la souris, trajet jusqu'au terrain choisi, refuge, nuit passée à l'abri. |
-| `grotte` | Les quatre milieux souterrains existent autour du départ, rien ne pend dans le vide, lianes qui éclairent et tombent, roche ardente (accroupi). |
-| `batir` | Catalogue créatif sans doublon, truelle (nombre annoncé, mur monté d'un rang, limite de la réserve, accroupi). |
-| `rayon` | Lentille posée et orientée, rayon du soleil de midi, rayon d'une torche, pierre de veille solide à distance qui borne le rayon, coupure par un corps. |
-| `hameau` | Hameau éteint sans habitant, rallumage des lampadaires et retour des habitants, promenade, troc (refus sans le prix, puis échange). |
-| `mer` | Barque posée sur l'eau, embarquement, cinq secondes de rame, rameur assis, lampe de proue, temples noyés. |
-| `photo` | L'œil du mode photo avance sans bouger le corps ni l'heure, les flèches changent l'heure, portée et arrêt au sol. |
-| `equerre` | Pose de l'équerre, reflet d'un escalier en face, croix en deux clics, limite de la réserve. |
-| `chant` | Pose et accord du carillon, **U** annule la pose et rend le bloc, mur de truelle annulé d'un coup, rayon qui traverse les carillons. |
-| `gobe` | Le gobe-lueur avale une torche, son ventre éclaire, il recrache quand on frappe, il s'attache à qui l'offre et suit. |
-| `celeste` | Fabrication de deux lanternes (torche, deux fibres, bâton), lâcher au clic, montée, arrêt sous un plafond. |
-| `anciens` | Relit tous les mondes créés dans `FANAL_MONDES`, vérifie position, inventaire, jour, blocs façonnés, et l'absence d'écart après réécriture. |
-| `touches` | Réassignation des commandes : tout remettre en place ne laisse rien, après sept changements chaque action a sa touche, clic puis touche change une commande. |
-| `credits` | Écran de crédits : les textes citent RudyOfficiel, nait-mp4, FreeBuff et Claude ; « Crédits » du menu titre ouvre l'écran, Échap y revient ; « Crédits » de la pause, Échap, bouton « Retour », puis « Reprendre ». |
-| `coop` | Bouton « Multijoueur » du menu titre (écran d'attente, Échap et « Retour », aucun monde solo créé) ; puis deux joueurs sur la même machine : solo intact (un joueur, marche), ajout d'un deuxième joueur, sacs, main, santé et faim séparés, outils séparés (gestes, minage, truelle, optique, chant, plan), monde partagé (planche posée par le joueur 1 vue par le joueur 0), puis sauvegarde et rechargement de l'hôte seul. |
-| `vitrail` | Pose et rotation du miroir, rayon coudé, second miroir vers le ciel, vitrail garance qui teint le rayon et brûle une bête. |
-| `chargement` | Écrans de chargement : lancement réel (barre monotone jusqu'à 100 %, étapes, tenue, fondu) vers la scène du menu, création d'un monde, « Échap », « Sauvegarder et quitter » puis « Reprendre » depuis le titre (écran de chargement d'ouverture, joueur replacé). |
-| `singe` + nombre | `singe1`, `singe42`… : 45 s de gestes aléatoires (touches, clics, molette), voyages, sauvegardes, reprises, morts ; rien ne doit planter. |
+| `--test nom` | lance un scénario (`nef`, `coop`…) ou le singe (`singe42`) ; code 0 si tout passe |
+| `--capture fichier.png` | rend une image reproductible avec un état de jeu choisi |
+| `--menu fichier.png --ecran nom` | capture un écran de menu sans jouer : `titre`, `creer`, `reglages`, `commandes`, `credits`, `multijoueur`, `mondes` |
+| `--chargement fichier.png` | dessine un écran de chargement : `--genre demarrage`, `creation` ou `ouverture`, `--nom`, `--avancement` (fraction de 0 à 1), `--temps`, `--size LxH` |
+| `--fenetre` | essai automatique en vraie fenêtre (création, rendu, fermeture) |
+| `--perf` | mesure les durées d'image et la mémoire |
+| `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines` | aperçus et vérifications de contenus procéduraux |
+| `--size LxH` | taille des images ou de la fenêtre d'essai |
 
-Chaque scénario crée ses propres mondes, sauf `anciens` qui relit tous les mondes présents dans `FANAL_MONDES` : pour le lancer, il faut donc avoir créé des mondes avant (ou lancer la suite dans l'ordre). `nef` est le scénario de fumée autonome utilisé par la CI.
+Exemples :
 
-## Autres outils de la compilation `robot`
+```powershell
+target\release\fanal.exe --menu captures\v1.0.7-menu.png --ecran titre --size 960x540
+target\release\fanal.exe --menu captures\v1.0.7-multijoueur.png --ecran multijoueur --size 960x540
+target\release\fanal.exe --chargement captures\v1.0.7-chargement.png --genre demarrage --avancement 0.62 --temps 6.3 --size 960x540
+```
 
-Toutes les options se donnent au binaire compilé avec `robot` ; une option inconnue rend le code 2.
+Les captures de la version 1.0.7 dans `captures/` ont été produites avec ces commandes. Elles servent de référence visuelle pour la documentation et pour le menu.
 
-| Option | Effet |
-|---|---|
-| `--fenetre` | Essai automatique en vraie fenêtre : crée un monde à 2 s, marche, prend une capture à 11 s, quitte à 11,5 s. |
-| `--perf` | Parcourt le monde en vol à pleine vitesse ; imprime les centiles des durées d'image, du processeur et de l'envoi de dessin, et la mémoire privée (Windows). |
-| `--capture <fichier.png>` | Fabrique une image reproductible d'une scène (`--graine`, `--heure`, `--pos`, `--regard`, `--size`, `--hud`, `--survie`…). |
-| `--menu <fichier.png>` | Capture un écran de menu (`--ecran titre\|creer\|reglages\|commandes\|credits\|multijoueur\|mondes`). |
-| `--chargement <fichier.png>` | Capture un écran de chargement (`--genre demarrage\|creation\|ouverture`, `--nom`, `--avancement`, `--temps`, `--size`). |
-| `--sons <dossier>` | Écrit les sons synthétisés en WAV (vérification de niveau). |
-| `--icones <fichier.png>` | Écrit l'atlas de l'interface. |
-| `--carte <fichier.png>` | Carte du monde (1 pixel = 4 blocs) pour une graine. |
-| `--biomes`, `--ruines` | Analyse la répartition des biomes ou des ruines pour une graine (`--graine`). |
-| `--test <nom>` | Lance un scénario (voir ci-dessus). |
+## Intégration continue
 
-Les options de `--capture` (`--plateau`, `--lentilles`, `--betes`, `--nef`, `--chant`, `--equerre`, `--vitraux`, `--celestes`, `--rebati`, `--levi`, `--phare`, `--barque`, `--pluie`, `--foudre`…) servent à mettre en scène les captures du README ; voir `src/tools.rs:174` et suivants.
+- **`.github/workflows/ci.yml`** (pull requests, push sur `main`, lancement manuel) : sous Ubuntu, `cargo fmt --all --check`, `cargo clippy --locked -- -D warnings` avec et sans la fonctionnalité `robot`, puis `cargo test --locked` ; sous Windows, `cargo test --locked --release` (qui refait les essais de sauvegarde répétés) et `cargo build --release --locked`.
+- **`.github/workflows/paquets.yml`** (tags `v*` ou lancement manuel) : construit avec `robot`, exécute le scénario `nef`, vérifie que le repère du robot n'est pas dans l'exécutable sans `robot`, construit l'installateur Inno Setup, installe réellement le paquet et lance le jeu 45 s, puis publie la release.
 
-## Bonnes pratiques pour un nouveau scénario
+Les scénarios autres que `nef` ne tournent pas automatiquement dans la CI de publication : ils sont lancés à la main avant une version (voir la section « Vérifications » de [CONTRIBUTING.md](CONTRIBUTING.md)). C'est un choix de coût : faire tourner 25 scénarios rendrait chaque publication beaucoup plus longue ; `nef` sert de test de fumée du moteur complet et de la sauvegarde.
 
-- Partez d'un dossier `FANAL_MONDES` vide et d'une graine fixe (`"fanal"`), utilisez `Game::create("Essai …", "fanal", …)`.
-- Réglez `g.meta.tips = 6` pour ne pas être gêné par les conseils de départ, et utilisez `crate::tests::arena` pour aplanir le terrain si besoin.
-- Faites des vérifications mesurées avec des bornes tolérantes (comme les scénarios existants) plutôt que des égalités fragiles sur des flottants.
-- Pour une logique pure et isolable (format, sauvegarde, calcul), préférez un `#[test]` sans GPU dans le module concerné : il tourne sous Linux et Windows dans la CI de PR.
-- Terminez par un `b.check` qui résume ce qui compte, et supprimez le monde créé si le scénario ne doit pas nourrir `anciens`.
+## Bonnes pratiques
+
+- **Un défaut corrigé = un scénario ou une vérification ajoutée.** Le scénario doit échouer avant la correction et passer après.
+- **Écrire des vérifications qui échouent vraiment** : vérifier l'état du monde (bloc, inventaire, position) et pas seulement qu'un appel n'a pas paniqué.
+- **Rester parcimonieux sur les attentes en temps réel** : avancer la simulation par pas ou attendre une condition (`jusqu'à ce que…`) plutôt qu'un `sleep` fixe, pour éviter les tests instables sur une machine lente.
+- **Ne jamais écrire dans le dossier de l'utilisateur** : `FANAL_MONDES` est obligatoire pour le robot ; un nouveau scénario doit partir d'un monde neuf ou d'un état explicitement construit.
+- **Nommer les vérifications** : le message doit dire ce qui est attendu, pas seulement « ok ».
+- **Tester sans interface quand c'est possible** : une règle de sauvegarde ou de format va dans un test unitaire, pas dans un scénario lourd.
+- **Mettre à jour la documentation** : ce fichier et le tableau des scénarios si un scénario est ajouté ou renommé.
+
+## Ce que les tests ne couvrent pas
+
+- **Le rendu image par image** : pas de comparaison automatique de pixels ; les captures sont relues par un humain (voir `captures/` et les écrans `--menu`).
+- **L'audio** : pas de vérification à l'oreille ; les sons sont mesurés, pas écoutés par le robot.
+- **Une vraie carte physique variée** : les essais tournent sur une seule configuration (Windows 11, RTX 4060) et sur llvmpipe en CI. Les pilotes anciens ou les cartes très limitées en mémoire ne sont pas couverts.
+- **Le réseau** : il n'existe pas encore ; `coop` ne teste que la séparation locale et l'écran d'attente.
+- **Le jeu à la manette, la traduction, les très longues parties** (le singe borne son temps de jeu).
+
+Pour ajouter un scénario ou un test, suivez [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -2,6 +2,14 @@
 
 Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance : 18:34:00.
 
+Cet historique garde les **29 versions** publiées (v0.1.0 → v1.0.7) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
+
+Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'architecture](docs/ARCHITECTURE.md), [les tests](docs/TESTS.md) et le [rapport d'analyse](RAPPORT-ANALYSE.md). Les images de référence sont dans [`captures/`](captures/).
+
+![Écran de chargement de la v1.0.7](captures/v1.0.7-chargement.png)
+
+*L'écran de chargement de la dernière version documentée (v1.0.7), produit par l'outil `robot` (`--chargement`) : la scène du phare, le logo et une barre qui suit le vrai travail.*
+
 ## v0.1.0 — Terrain et déplacements
 
 - **Heure** : 14:05 · **écoulé** : 0 h 31

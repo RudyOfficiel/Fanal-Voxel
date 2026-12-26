@@ -1,79 +1,111 @@
-# Glossaire
+# Glossaire de FANAL
 
-Les mots du jeu FANAL et ceux du code, pour s'y retrouver.
+Les mots du jeu et ceux du code se ressemblent souvent, mais pas toujours. Ce glossaire donne une définition courte, et surtout **ce que le terme implique en jeu ou dans le dépôt**. Il est rangé en quatre parties : le jeu, la lumière et la construction, l'exploration, l'interface et le code.
 
-## Le monde et ses règles
+![Boussole et HUD](../captures/v1.0.7-boussole.png)
 
-| Terme | Définition |
-|---|---|
-| **Encre** | Marée sombre qui monte chaque nuit et efface ce qu'elle touche. La lumière la repousse ; la pluie l'abaisse. |
-| **Fanal** | Lanterne portée par le joueur (« fanal porté », **L** pour l'allumer ou l'éteindre). Elle éclaire, rend solide la pierre de veille et tient l'encre à distance. C'est aussi le nom du jeu. |
-| **Marée d'encre** | Montée de l'encre à la tombée du jour ; l'échelle violette à droite de l'écran montre sa hauteur. |
-| **Pierre de veille** | Bloc solide seulement quand il est éclairé ; traversable dans le noir. |
-| **Pierre d'ombre** | L'inverse : solide dans le noir, traversable éclairée. |
-| **Lentille** | Bloc qui concentre la lumière reçue dans son dos et la projette en rayon droit jusqu'à 24 blocs. |
-| **Rayon** | Faisceau de lumière projeté par une lentille : il solidifie la pierre de veille, chasse l'encre et se coupe quand un corps le traverse. |
-| **Veilleuse** | Bloc qui s'allume seul à la tombée du jour ; derrière une lentille, elle commande un pont ou une porte qui n'existe que la nuit. |
-| **Miroir** | Bloc qui coude un rayon à angle droit (clic droit : six orientations ; posé accroupi, il renvoie vers le haut). |
-| **Vitrail** | Bloc coloré qui teinte la lumière du soleil et les rayons : **garance** (rouge, brûle les bêtes), **mousse** (vert, fait pousser blé, arbres et baies), **azur** (bleu, porte le joueur). |
-| **Carillon** | Bloc sonore traversé par une impulsion lumineuse, une case par temps ; clic droit monte la note, **R** la baisse (quinze notes). |
-| **Équerre du bâtisseur** | Bloc qui reflète ce que vous posez ou cassez à moins de 24 blocs (est-ouest, nord-sud ou en croix). |
-| **Truelle** | Outil qui prolonge d'un clic toute la face visée (jusqu'à 32 blocs puisés dans le sac). |
-| **Annulation (U)** | Rend le dernier geste de pose, reflets et truelle compris ; oubliée à la fermeture du monde. |
-| **Nef** | Construction volante bâtie autour d'un **Cœur de nef** (jusqu'à 2 400 blocs façonnés). **V** prendre la barre, **C** amarrer, **T** vue extérieure. |
-| **Cœur de nef** | Bloc qui soulève les blocs bâtis qui le touchent d'un seul tenant. |
-| **Épave de nef** | Nef échouée : deux éclats de luminite raniment son cœur. |
-| **Phare** | Tour des Veilleurs à rallumer avec quatre **éclats de luminite** ; il protège 96 blocs, repousse les bêtes et sert d'étape de voyage. |
-| **Éclat de luminite** | Objet nécessaire pour rallumer un phare ou ranimer un cœur de nef. |
-| **Caveau** | Salle fermée par une dalle d'ombre, qui cède à la lumière. |
-| **Autel** | Vestige des Veilleurs sur une île suspendue. |
-| **Léviathan** | Serpent volant éveillé par trois phares rallumés ; il a avalé cinq lumières et les rend en mourant. |
-| **Cœur d'aube** | Butin du Léviathan : protège 48 blocs pour toujours. |
-| **Lance-lueur** | Arme qui tire des **dards de lueur**, braises qui brûlent l'encre et solidifient les ponts de voile à distance. |
-| **Hameau** | Village en ruine aux lampadaires éteints ; tous rallumés, trois habitants reviennent, l'encre n'approche plus et le **troc** s'ouvre. |
-| **Troc** | Échange chez un habitant (moulin, forge, optique, cartes), quatre offres par jour. |
-| **Chantier** | Reconstruction d'un hameau rallumé par ses habitants, pierre après pierre, même en votre absence. |
-| **Lanternes célestes** | Lanternes de papier lâchées par les habitants d'un hameau achevé ou fabriquées par le joueur ; elles montent à 46 blocs et veillent dix minutes. |
-| **Gobe-lueur** | Batracien des grottes qui avale les torches ; nourri de trois lumières, il devient un compagnon qui remplace le fanal. |
-| **Barque** | Embarcation à rames posée sur l'eau, avec sa lampe de proue. |
-| **Temple noyé** | Rotonde engloutie en pleine mer, avec un coffre et des **évents**. |
-| **Évent** | Bloc sous-marin qui rend le souffle ; se fabrique aussi. |
-| **Carnet du veilleur** | Journal des étapes (**J**) et carte dessinée au fil des pas. |
-| **Braise** | Projectile du lance-lueur planté dans un mur, qui éclaire comme une torche. |
+*Le HUD en jeu : ruban de boussole en haut, barre d'objets en bas. Les termes de ce glossaire renvoient à ce que le joueur voit et à ce que le code manipule.*
 
-## Les créatures
+## Le jeu
 
-| Terme | Définition |
-|---|---|
-| **Moutelle** | Bête paisible qui broute, fuit en troupeau et se laisse apprivoiser avec des baies ; elle danse au son des carillons. |
-| **Échassier** | Oiseau qui dort sur une patte et s'enfuit en planant. |
-| **Lampyres** | Petites lumières volantes. |
-| **Argentines** | Bancs de poissons. |
-| **Raies** | Grandes raies qui nagent dans le ciel. |
-| **Méduses veilleuses** | Méduses qui montent briller en surface la nuit. |
-| **Rôdeur d'encre** | Bête d'encre qui tourne à la lisière de la lumière puis s'y jette. |
-| **Souffleur** | Créature qui éteint torches, lanternes et fanal porté. |
-| **Carapier** | Bête des grottes qui charge et se sonne contre les murs. |
-| **Rôdeur** | Nom court parfois donné au rôdeur d'encre. |
+| Terme | Définition | Pourquoi c'est important |
+|---|---|---|
+| **FANAL** | Nom du jeu, et de l'objet porté qui éclaire le joueur. | Le titre vient de ce fanal : la lumière est à la fois l'outil, la ressource et le thème. |
+| **Veilleur** | Nom des anciens bâtisseurs du monde, dont il reste les phares, caveaux, autels et épaves. « Carnet du veilleur » vient de là. | Il donne une origine au monde sans imposer de scénario : les vestiges se découvrent en explorant. |
+| **Monde** | Une partie sauvegardée : un dossier avec `monde.json` et `regions/`. | Un monde est identifié par son nom et sa graine ; on peut en créer plusieurs. |
+| **Graine** | Texte ou nombre qui détermine la génération procédurale (relief, biomes, grottes, ruines, météo). | Même graine = même monde pour une version donnée ; c'est ce qui rend les captures et les tests reproductibles. |
+| **Survie** | Mode de jeu où l'on commence les mains vides : santé, faim, souffle, artisanat, encre. | C'est l'équilibre de référence ; les règles de lumière et de construction sont pensées pour ce mode. |
+| **Créatif** | Mode où tous les blocs sont disponibles, où l'on vole (**F**) et où santé et faim restent pleines. | Même monde, autre façon de jouer : construire librement et photographier. |
+| **Journée** | Cycle jour/nuit (et météo) rythmé par l'horloge du monde. | La nuit fait monter l'encre et active les veilleuses ; la journée est le temps de l'exploration et du chantier. |
+| **Marée d'encre** | Nappe d'encre qui monte du sol à la nuit et ronge ce qu'elle touche. Sa hauteur se lit sur l'échelle violette du HUD. | C'est l'horloge de survie : elle oblige à s'éclairer, se surélever ou s'abriter, et donne un rythme à la journée. |
+| **Encre** | Matière sombre hostile. Le contact prolongé ronge la santé ; la lumière la repousse ; la pluie la lave. | Elle relie le thème (« la lumière est une matière ») aux règles : lumière = sécurité, eau = répit. |
+| **Fanal** | Lanterne portée par le joueur (**L** pour l'allumer ou l'éteindre). | Source de lumière mobile, assez forte pour les lentilles, les pierres de veille et la marée d'encre. |
 
-## Le code
+## La lumière et la construction
 
-| Terme | Définition |
-|---|---|
-| **Bloc** | Un état de 16 bits : identifiant (bits 0-7) et métadonnées (bits 8-15), voir `src/blocks.rs`. |
-| **Colonne** | Ensemble des blocs d'une position `(x, z)` sur toute la hauteur (256), soit 8 sections, voir `src/world.rs`. |
-| **Section** | Cube de 32×32×32 blocs ; stockée soit uniforme (`Uni`), soit dense et partagée (`Dense`). |
-| **Graine** | Texte ou nombre qui détermine tout le monde généré (`seed_from`). |
-| **Biome** | Un des 9 types de terrain : océan, plage, prairie, forêt, pinède, landes, dunes, marais, pics (voir `src/gen.rs`). |
-| **Quads** | Faces fusionnées des blocs, stockées en mémoire graphique (16 octets par quad), voir `src/mesh.rs` et `voxel.wgsl`. |
-| **Détails** | Géométrie détaillée (herbes, feuillages, eau…), en sommets classiques. |
-| **Arène** | Réserve de mémoire graphique gérée par `Arena` dans `src/render.rs` (quads, détails, modèles). |
-| **Frame** | Description d'une image produite par la logique et consommée par le rendu (`src/render.rs`). |
-| **Harnais / robot** | Programme de test intégré (`--features robot`) qui pilote le jeu par des entrées simulées, voir [TESTS.md](TESTS.md). |
-| **Scénario** | Un test du robot (`--test nef`, `--test hameau`…). |
-| **Singe** | Scénario aléatoire de 45 s qui joue au hasard pour chercher les pannes. |
-| **Méta / `Meta`** | État sauvegardé d'un monde (`monde.json`), voir `src/game.rs`. |
-| **Région** | Fichier `r.X.Z.fnl` regroupant 16×16 colonnes modifiées, voir `src/save.rs`. |
-| **Vignette** | Capture réduite d'un monde affichée dans la liste des mondes. |
-| **Panorama** | Petit monde généré derrière le menu titre. |
-| **Vitesse du temps** | Le jeu tourne à pas fixe pour la logique (`1/60 s` par image simulée dans le robot). |
+La règle commune est simple : **la lumière n'éclaire pas seulement, elle décide de la solidité, de la pousse et du mouvement**. Chaque objet ci-dessous en est une application.
+
+| Terme | Définition | Pourquoi c'est important |
+|---|---|---|
+| **Pierre de veille** | Bloc solide seulement lorsqu'il est éclairé ; traversable dans le noir. | Elle transforme une source de lumière en porte, pont ou plancher. On la pose/casse à distance avec des rayons. |
+| **Pierre d'ombre** | Bloc solide dans le noir, traversable lorsqu'il est éclairé. | L'inverse de la pierre de veille : éteindre une lumière ouvre un passage, une torche le ferme. |
+| **Lentille** | Bloc optique qui vise dans la direction du regard (ou le joueur, accroupi) et émet un rayon dès que son dos reçoit une lumière forte ; portée de 24 blocs. | C'est le cœur du système optique : elle déplace l'effet d'une lumière à distance et se coupe si un corps traverse le rayon. |
+| **Miroir** | Bloc qui renvoie un rayon à angle droit et lui rend toute sa portée ; clic droit pour le tourner (six orientations), accroupi pour viser le haut. | Il permet de couder un pont de lumière, de contourner un mur ou de remonter un puits. |
+| **Rayon** | Trajet rectiligne de la lumière entre une source, une lentille, un miroir, un vitrail et ce qu'elle touche. Il avance d'une case par temps pour le carillon. | Le rayon n'est pas qu'un effet : il solidifie la pierre de veille, repousse l'encre, brûle ou porte selon la couleur du vitrail et transporte le son du carillon. |
+| **Vitrail** | Bloc coloré (garance, mousse, azur) qui peint la lumière du soleil au sol et teinte un rayon qui le traverse. | Chaque couleur donne un pouvoir : brûler (garance), faire pousser (mousse), porter (azur). C'est la « programmation » visuelle du jeu. |
+| **Veilleuse** | Bloc qui s'allume seul à la tombée du jour. | Derrière une lentille, elle commande un pont ou une porte qui n'existe que la nuit. |
+| **Carillon** | Bloc sonore traversé par un rayon ; clic droit monte la note, **R** la baisse (quinze notes). Le timbre vient de la couleur du rayon, la boucle de sa longueur. | Il transforme un réseau de lumière en instrument : alarme, porte musicale, ou simple plaisir de bâtir un mécanisme qui joue. |
+| **Équerre du bâtisseur** | Bloc qui reflète toute pose ou casse à moins de 24 blocs dans deux directions ou en croix (clic droit). Les reflets consomment leurs blocs ; l'aperçu bleu les montre. | Elle sert à bâtir des symétries sans y penser, et à casser un mur symétriquement. |
+| **Truelle** | Objet qui prolonge d'un clic la face visée jusqu'à 32 blocs puisés dans le sac (une rangée si accroupi). | Elle réduit la répétition des grands chantiers ; l'aperçu montre l'étendue avant de poser. |
+| **Plan de pose** | Aperçu bleu des blocs qui seront posés par la truelle, l'équerre ou un reflet. | Il rend les outils collectifs prévisibles et évite les mauvaises surprises. |
+| **Cœur de nef** | Bloc qui soulève les blocs façonnés qui l'entourent, jusqu'à 2 400, avec leur contenu (coffres, fourneaux). Aussi appelé **Cœur d'aéronef**. | Il transforme une construction immobile en véhicule sans mécanique séparée : la nef reste faite des mêmes blocs que le monde. |
+| **Forme** | Variante géométrique d'un bloc (**R**) : dalle, escalier, pente, pilier… | Elle permet de sculpter sans multiplier les blocs et reste stockée dans les métadonnées du bloc. |
+
+## L'exploration, les lieux et les créatures
+
+| Terme | Définition | Pourquoi c'est important |
+|---|---|---|
+| **Phare** | Tour des Veilleurs, éteinte au départ. Quatre **éclats de luminite** la rallument. | Un phare allumé repousse l'encre à 96 blocs, devient un refuge et une étape de la boussole. Trois phares éveillés attirent le Léviathan. |
+| **Éclat de luminite** | Fragment trouvé dans les ruines et les coffres, nécessaire pour rallumer un phare (4) ou animer le cœur d'une épave (2). | C'est la ressource rare qui pousse à explorer plutôt qu'à rester près du point de départ. |
+| **Boussole** | Ruban en haut de l'écran : nord, graduations tous les 5°, icônes de phares, point de retour, nom et distance du prochain phare éteint, flèche au bord. | C'est la carte d'orientation permanente : le monde est grand, les phares sont les seuls repères fixes. |
+| **Hameau** | Village en ruine dont tous les lampadaires sont éteints. Rallumés, les habitants reviennent, l'encre n'approche plus et le troc s'ouvre. | C'est un objectif local, une récompense et un centre d'échanges : un lieu qui change grâce au joueur. |
+| **Troc** | Échange auprès d'un habitant : vivres, forge, optique ou cartes, quatre échanges par offre et par jour. | Il évite le tout-artisanat pour les objets non essentiels et donne une raison de revenir au hameau. |
+| **Chantier** | Reconstruction automatique du hameau : une pierre toutes les sept secondes environ de jour, porte et lanterne comprises. | Le hameau guérit même quand le joueur n'est pas là ; le résultat reste visible et donne un sentiment d'évolution du monde. |
+| **Lanterne céleste** | Lanterne volante lâchée par les hameaux achevés chaque soir ; fabricable (torche, deux fibres, bâton). Elle monte à 46 blocs, veille dix minutes et tient l'encre à distance. | C'est à la fois un feu d'artifice, un refuge vertical et un moyen de retrouver un lieu de loin. |
+| **Nef** | Construction façonnée soulevée par un Cœur de nef. On la pilote (**V**), on l'amarre (**C**), on la regarde de l'extérieur (**T**). | La nef est un refuge mobile et une plateforme de construction ; en vol, elle reste modifiable. |
+| **Épave de nef** | Reste de nef échouée ; deux éclats de luminite raniment son cœur. | Elle offre une nef très tôt, en échange d'une exploration risquée. |
+| **Caveau / autel** | Vestiges des Veilleurs enterrés ou isolés, gardés ou piégés, contenant coffres et éclats de luminite. | Ce sont les lieux de fouille qui récompensent l'exploration à pied. |
+| **Grotte et milieux** | Cavernes souterraines en quatre milieux : jardins de **lampignons** sous **lianes luisantes**, **géodes** d'améthyle, **roche ardente** (brûle debout, passe accroupi), salles à **concrétions** et piliers. | Le sous-sol n'est pas qu'un couloir de minerai : chaque milieu a ses blocs, ses dangers et sa lumière. |
+| **Gobe-lueur** | Créature souterraine qui avale les torches et s'allume. Frappée, elle les recrache ; trois torches offertes (ou une lueur en bocal) la font suivre le joueur. | Récompense la curiosité : un compagnon lumineux qui remplace le fanal, pierres de veille et marée comprises. |
+| **Moutelle** | Petite créature qui danse quand le carillon joue. | Détail de vie du monde : la musique a un effet visible sur la faune. |
+| **Léviathan** | Créature géante qui se manifeste après trois phares rallumés. | C'est la conséquence des actions du joueur : rallumer la lumière attire quelque chose. |
+| **Barque** | Embarcation à rames (10 planches, 4 bâtons, 1 torche), avec lampe de proue. | Elle ouvre la mer et les temples noyés ; la rame demande de regarder où l'on va et de gérer son souffle. |
+| **Temple noyé** | Rotonde engloutie, environ tous les 260 blocs en pleine mer, avec coffre et **évents**. | Donne un but à l'exploration marine autre que la pêche au paysage. |
+| **Évent** | Bloc ou source d'air sous l'eau qui permet de respirer ; fabricable. | Il rend les temples explorables sans apnée infinie, tout en gardant la jauge de souffle comme contrainte. |
+
+## L'interface et le multijoueur
+
+| Terme | Définition | Pourquoi c'est important |
+|---|---|---|
+| **HUD** | Informations à l'écran en jeu : boussole en haut, barre d'objets en bas, jauges (santé, faim, souffle, encre), messages. **F1** masque l'interface, **F3** affiche les informations de débogage. | Le HUD reste discret pour laisser voir le monde ; chaque élément qui apparaît correspond à une information utile sur-le-champ. |
+| **Carnet du veilleur** | Carnet (**J**) : quatorze étapes (du premier arbre aux trois phares) et une carte qui se dessine au fil des découvertes (phares, hameaux, caveaux, épaves, nefs). | Il donne un fil rouge souple : pas d'objectif unique, mais une trace de ce qui a été vu. |
+| **Panorama** | Monde voxel affiché derrière le menu titre, généré pour l'occasion. | Le menu montre le vrai jeu plutôt qu'une illustration figée ; le moteur sert aussi de vitrine. |
+| **Écran de chargement** | Écran bleu nuit (phare, barre de laiton, astuce, version) affiché au lancement, à la création et à l'ouverture d'un monde. | Il rend visible un vrai travail (colonnes, banque de sons) et sa barre ne recule jamais. |
+| **Mode photo** | (**P**) l'œil quitte le corps, vole dans un rayon de 90 blocs autour du joueur, règle champ de vision, heure et exposition, puis capture un PNG. **F2** prend une photo directe. | C'est l'outil de création d'images du jeu ; les captures de la documentation viennent du moteur, pas de retouches. |
+| **Crédits** | Écran listant conception et code, remerciements, musique et bruits, textures, police et créatures, outils libres. Accessible depuis le menu titre et la pause. | Il reconnaît les outils et la contrainte d'originalité : tout ce qui est visible est produit par le dépôt. |
+| **Multijoueur** | Bouton du menu titre (sous « Nouveau monde ») et écran d'attente : « Créer un serveur » désactivé, « Bientôt disponible. », « Le monde solo reste solo. » | Le chantier est annoncé sans promettre une fonctionnalité absente ; le solo n'est jamais modifié par cet écran. |
+| **Hôte** | Dans le multijoueur prévu : le joueur qui possède le monde, sa sauvegarde et son autorité. Aujourd'hui, le joueur 0 dans `Game::save`. | L'autorité de l'hôte simplifie la simulation et la sauvegarde ; c'est le modèle retenu pour la suite. |
+| **Joueur local** | Le joueur contrôlé sur cette machine, désigné par `Game.local` (0 en solo). | Le rendu et les entrées ne s'appliquent qu'à lui ; les autres joueurs seront des entités distantes. |
+| **Serveur** | Machine qui hébergera la partie pour plusieurs joueurs. **N'existe pas encore** : « Créer un serveur » est grisé. | Distinguer ce qui est promis de ce qui existe évite les malentendus ; le chantier est décrit dans [TODO.md](TODO.md). |
+
+![Écran Multijoueur](../captures/v1.0.7-multijoueur.png)
+
+*L'écran Multijoueur en v1.0.7 : un écran d'attente assumé, avec un bouton de retour actif et aucun effet sur les mondes solo.*
+
+## Le code et les tests
+
+| Terme | Définition | Pourquoi c'est important |
+|---|---|---|
+| **`Joueur`** | Structure de `src/joueur.rs` qui contient tout l'état d'un joueur : avatar, sac, main, équipement, santé, faim, souffle, encre, minage, truelle, optique, chant, plan du hameau, gestes annulables. | Isoler l'état d'un joueur est la base du multijoueur : `Game` en contient plusieurs et le solo reste compatible. |
+| **`Game`** | Structure de `src/game.rs` qui tient l'état vivant d'une partie : monde, `joueurs`, entités, météo, particules, sons, interface locale. Environ 60 champs `pub`. | C'est le centre de la simulation ; son `Deref` vers le joueur actif évite de réécrire le code solo pendant la transition multijoueur. |
+| **`Deref` / `DerefMut`** | Redirection automatique des champs du joueur (`g.pl`, `g.inv`, `g.hp`…) vers `joueurs[local]`. | Compatibilité temporaire : pratique aujourd'hui, à ne pas confondre avec un accès explicite `g.joueurs[i]` dans le code multi-joueurs. |
+| **`Meta`** | Partie sauvegardée d'un monde, sérialisée en JSON dans `monde.json`. | Les champs ajoutés portent `#[serde(default)]` pour que les anciens mondes se chargent toujours. |
+| **`Frame`** | Contrat entre logique et rendu (`src/render.rs`) : caméra, ciel, entités, particules, interface. | Il permet de simuler, capturer et tester sans fenêtre, avec le même code de rendu. |
+| **Colonne** | Ensemble des blocs d'une position `(x, z)` sur toute la hauteur (8 sections de 32 blocs, `H = 256`). | C'est l'unité de génération, de lumière et de sauvegarde (`r.X.Z.fnl` couvre 16×16 colonnes). |
+| **Section** | Cube de 32×32×32 blocs, soit `Uni(u16)` (une valeur unique) soit `Dense` (32 768 valeurs partagées). | Le format `Uni` économise mémoire et disque sur les zones d'air et de pierre uniformes. |
+| **Arène** | Allocateur GPU de `Renderer` (quads, détail, modèles) qui libère à l'unité et grandit au besoin. | Il évite de recréer un tampon à chaque section et gère la mémoire limitée des cartes ; un échec doit toujours être signalé. |
+| **`Store`** | Gestionnaire des régions de sauvegarde en mémoire (`src/save.rs`) qui ne réécrit que le nécessaire, de façon atomique. | C'est lui qui protège les constructions contre les coupures et les fichiers abîmés (`.corrompu`, `.bak`). |
+| **Pas fixe** | Physique avancée par pas de `1/120 s` (`DT` dans `src/player.rs`), avec interpolation à l'affichage. | Les sauts et collisions donnent le même résultat quel que soit le nombre d'images par seconde. |
+| **Shader / WGSL** | Petit programme graphique écrit en WGSL (`src/shaders/`), exécuté par le GPU. | Un shader par rôle (`voxel`, `water`, `scene`, `post`, `ui`…) : le rendu reste modulaire et lisible. |
+| **wgpu** | Bibliothèque Rust qui parle à Vulkan et DirectX 12. | Elle permet un seul code de rendu pour Windows et pour les essais Linux. |
+| **`robot`** | Fonctionnalité de compilation (`--features robot`) qui ajoute `src/tests.rs` et `src/tools.rs`. | Le jeu livré ne contient pas les outils de test ; la CI vérifie qu'aucun repère du robot n'y figure. |
+| **Scénario** | Test de bout en bout joué par le robot à travers la vraie `App` et le vrai rendu (`--test nom`). | Il vérifie des parcours réels (monde, interface, sauvegarde) que des tests unitaires ne verraient pas. |
+| **Singe** | Scénario aléatoire (`--test singe42`) qui appuie au hasard sur les touches et voyage, avec une graine reproductible. | Il cherche les plantages et les états incohérents hors des parcours prévus. |
+| **`FANAL_MONDES`** | Variable d'environnement qui fixe le dossier des mondes ; **obligatoire** pour le robot. | Elle isole les tests des vrais mondes du joueur et permet des campagnes reproductibles. |
+| **`FANAL_API`** | Variable qui force `dx12` ou `logiciel` (DirectX 12 avec adaptateur logiciel) sous Windows. | Elle dépanne un pilote capricieux et fait tourner la CI Windows sans carte graphique. |
+| **`FANAL_ARENE_ESSAI`** | Variable qui réduit les réserves initiales des arènes GPU (64 entrées). | Elle éprouve la croissance des arènes sur un petit adaptateur comme llvmpipe. |
+| **`reglages.json`** | Fichier JSON des réglages et des touches, à la racine du dossier des mondes. | Il est relu au lancement ; des valeurs inconnues ne doivent pas empêcher le démarrage. |
+| **`plantage.log`** | Journal écrit à côté des mondes en cas de panique, d'erreur de démarrage ou d'incident de sauvegarde. | C'est la première pièce à demander dans un rapport de bug au lancement. |
+| **llvmpipe** | Rendu logiciel Vulkan utilisé par la CI Linux. | Il permet de lancer certains essais sans GPU, mais ne remplace pas un essai sur une vraie carte. |
+
+Voir aussi : [README](../README.md), [Architecture](ARCHITECTURE.md), [Tests](TESTS.md), [Contribuer](CONTRIBUTING.md) et [Rapport d'analyse](../RAPPORT-ANALYSE.md).
