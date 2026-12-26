@@ -217,14 +217,47 @@ pub fn slug(n: &str) -> String {
     let s: String = n.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
     if s.is_empty() { "monde".into() } else { s }
 }
+/// Trace une erreur de sauvegarde ou de chargement : console et journal à côté des mondes.
+fn journaliser(msg: &str) {
+    eprintln!("{msg}");
+    let _ = std::fs::create_dir_all(root());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(root().join("plantage.log")) {
+        use std::io::Write;
+        let _ = writeln!(f, "{msg}");
+    }
+}
+fn lire_meta(p: &std::path::Path) -> Option<Meta> {
+    serde_json::from_slice(&std::fs::read(p).ok()?).ok()
+}
 pub fn list_worlds() -> Vec<(PathBuf, Meta)> {
-    let mut v: Vec<(PathBuf, Meta, std::time::SystemTime)> = std::fs::read_dir(root()).into_iter().flatten().flatten().filter_map(|e| {
+    let mut v: Vec<(PathBuf, Meta, std::time::SystemTime)> = vec![];
+    for e in std::fs::read_dir(root()).into_iter().flatten().flatten() {
         let p = e.path();
-        let f = p.join("monde.json");
-        let m: Meta = serde_json::from_slice(&std::fs::read(&f).ok()?).ok()?;
-        let t = f.metadata().and_then(|m| m.modified()).ok()?;
-        Some((p, m, t))
-    }).collect();
+        if !p.is_dir() {
+            continue;
+        }
+        let (f, bak) = (p.join("monde.json"), p.join("monde.json.bak"));
+        let (m, t) = if let Some(m) = lire_meta(&f) {
+            (m, f.metadata().and_then(|m| m.modified()).ok())
+        } else if let Some(m) = lire_meta(&bak) {
+            // monde.json illisible : on se rabat sur la copie de secours et on la remet en place
+            let t = bak.metadata().and_then(|m| m.modified()).ok();
+            if std::fs::copy(&bak, &f).is_ok() {
+                journaliser(&format!("monde « {} » récupéré depuis monde.json.bak", m.name));
+            } else {
+                journaliser(&format!("monde « {} » : monde.json illisible, copie de secours utilisée sans restauration", m.name));
+            }
+            (m, t)
+        } else {
+            if f.exists() || bak.exists() {
+                journaliser(&format!("monde illisible ignoré : {}", p.display()));
+            }
+            continue;
+        };
+        if let Some(t) = t {
+            v.push((p, m, t));
+        }
+    }
     v.sort_by(|a, b| b.2.cmp(&a.2));
     v.into_iter().map(|(p, m, _)| (p, m)).collect()
 }
@@ -241,7 +274,9 @@ impl Game {
             dir = root().join(format!("{}_{n}", slug(name)));
             n += 1;
         }
-        let _ = std::fs::create_dir_all(&dir);
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            journaliser(&format!("création du dossier de monde impossible ({}) : {e}", dir.display()));
+        }
         let meta = Meta { name: name.into(), seed, creative, ..Default::default() };
         let mut g = Game::open(Some(dir), meta, radius);
         g.save();
@@ -278,7 +313,6 @@ impl Game {
         }
     }
     pub fn save(&mut self) {
-        self.world.save_all();
         self.meta.time = self.time;
         self.meta.pos = self.pl.pos.into();
         self.meta.yaw = self.pl.yaw;
@@ -302,13 +336,30 @@ impl Game {
             self.meta.pos = self.meta.spawn;
         }
         self.meta.version = env!("CARGO_PKG_VERSION").into();
+        let mut erreurs: Vec<String> = vec![];
+        self.world.save_all();
+        erreurs.extend(self.world.store.prendre_erreurs());
         if let Some(d) = &self.dir {
-            let tmp = d.join("monde.tmp");
-            if let Ok(j) = serde_json::to_vec_pretty(&self.meta) {
-                if std::fs::write(&tmp, j).is_ok() {
-                    let _ = std::fs::rename(&tmp, d.join("monde.json"));
+            let f = d.join("monde.json");
+            // copie de secours du dernier état lisible, avant de le remplacer
+            if let Ok(old) = std::fs::read(&f) {
+                if serde_json::from_slice::<Meta>(&old).is_ok() {
+                    let _ = std::fs::write(d.join("monde.json.bak"), &old);
                 }
             }
+            let tmp = d.join("monde.tmp");
+            let ok = serde_json::to_vec_pretty(&self.meta).map_err(|e| e.to_string())
+                .and_then(|j| std::fs::write(&tmp, j).map_err(|e| e.to_string()))
+                .and_then(|_| std::fs::rename(&tmp, &f).map_err(|e| e.to_string()));
+            if let Err(e) = ok {
+                erreurs.push(format!("écriture de monde.json impossible dans {} : {e}", d.display()));
+            }
+        }
+        for e in &erreurs {
+            journaliser(&format!("sauvegarde impossible : {e}"));
+        }
+        if !erreurs.is_empty() {
+            self.say(format!("Sauvegarde impossible : {}", erreurs.join(" ; ")));
         }
         self.autosave = 0.0;
     }
@@ -333,6 +384,14 @@ impl Game {
     /// Avance la partie. `inp` = None quand un menu est ouvert.
     pub fn update(&mut self, inp: Option<&Input>, dt: f32, sens: f32) {
         self.clock += dt;
+        // régions ou colonnes illisibles rencontrées pendant le chargement
+        let errs = self.world.store.prendre_erreurs();
+        for e in &errs {
+            journaliser(&format!("sauvegarde : {e}"));
+        }
+        if !errs.is_empty() {
+            self.say(format!("Problème de sauvegarde : {}", errs.join(" ; ")));
+        }
         self.world.stream(self.pl.pos.x as f32, self.pl.pos.z as f32);
         self.world.flush_edits();
         let here = self.world.loaded(self.pl.pos.x.floor() as i32, self.pl.pos.z.floor() as i32);

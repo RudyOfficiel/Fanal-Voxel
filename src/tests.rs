@@ -143,7 +143,10 @@ fn base(b: &mut Bot) {
     b.check("Échap ouvre la pause", paused);
     b.g().save();
     b.a.game = None;
-    let (dir, m) = list_worlds().into_iter().find(|w| w.1.name == "Essai de base").expect("monde listé");
+    let Some((dir, m)) = list_worlds().into_iter().find(|w| w.1.name == "Essai de base") else {
+        b.check("le monde est enregistré et relu", false);
+        return;
+    };
     let g = Game::open(Some(dir), m, 5);
     b.a.play(g);
     b.load();
@@ -1683,6 +1686,12 @@ fn hameau(b: &mut Bot) {
     b.check(&format!("hameau rebâti : {} lanternes montent au soir, la plus haute à {h:.0} blocs", l.len()), l.len() >= 6 && h > 25.0);
     b.g().freeze_time = true;
     b.g().time = env_time(5, 12.0);
+    // le joueur redescend au sol : on ne sauvegarde pas un vol forcé
+    b.g().pl.fly = false;
+    b.g().pl.vel = glam::Vec3::ZERO;
+    b.g().pl.pos = DVec3::new(c[0] as f64 + 3.5, c[1] as f64 + 3.0, c[2] as f64 + 3.5);
+    b.g().pl.prev = b.g().pl.pos;
+    b.hold(&[], 1.5);
     // reprise
     b.g().save();
     let (dir, mt) = list_worlds().into_iter().find(|w| w.1.name == "Essai hameau").expect("monde listé");

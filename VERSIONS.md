@@ -179,3 +179,9 @@ Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance 
 
 - **Date** : 25 décembre 2026 (hors défi)
 - **Visible** : rien de nouveau. Les outils de test ne font plus partie du jeu distribué.
+
+## v1.0.4 — Des sauvegardes qui se voient
+
+- **Date** : 26 décembre 2026 (hors défi)
+- **Visible** : rien de nouveau dans le jeu. Le dépôt reçoit la licence MIT et sa documentation (architecture, tests, contribution, glossaire, feuille de route).
+- **Corrigé** : un enregistrement impossible (dossier en lecture seule, disque plein) prévient maintenant le joueur à l'écran et s'inscrit dans `plantage.log`, au lieu de passer inaperçu. Un fichier de région illisible ou tronqué est mis de côté (`r.X.Z.corrompu`) et signalé, au lieu d'effacer les constructions en silence. Un `monde.json` abîmé est restauré depuis la copie de secours `monde.json.bak`, tenue à jour à chaque sauvegarde ; sans copie de secours, le monde est signalé dans le journal au lieu de disparaître sans un mot. Le scénario `hameau` repose le joueur au sol avant de quitter : `anciens` le relit sans écart (place à 0.00 au lieu de 11.00).

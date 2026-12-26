@@ -86,6 +86,81 @@ Le **gobe-lueur** avale les torches qu'il aperçoit et son ventre s'allume. Frap
 
 **P** détache l'œil du corps : le monde se fige, la caméra vole librement (jusqu'à 90 blocs), la molette règle la focale, les flèches gauche et droite l'heure du jour, **V** laisse vivre le monde, **F1** cache l'aide, un clic enregistre dans `mondes/photos`. **P** ou Échap rend la main, l'heure revient à sa place.
 
+## Développer
+
+### Prérequis
+
+- **Rust** stable (édition 2021) avec Cargo. Les versions des bibliothèques sont fixées par `Cargo.lock` : compilez avec `--locked`.
+- **Windows 10/11 64 bits** avec une carte graphique compatible Vulkan ou DirectX 12 : c'est la cible du jeu (l'installateur et la CI ne construisent que pour Windows). Sous Windows, il faut les outils de compilation MSVC (Visual Studio Build Tools, charge de travail « Développement Desktop en C++ »).
+- **Sous Linux**, la compilation demande le paquet `libasound2-dev` (pour le son). macOS n'est plus pris en charge.
+
+### Compiler et lancer
+
+```sh
+cargo build --release --locked
+```
+
+L'exécutable est écrit dans `target/release/fanal.exe` sous Windows. Pour lancer le jeu :
+
+```sh
+target\release\fanal.exe
+```
+
+ou, sans quitter le dépôt : `cargo run --release`. En release, l'exécutable est purement fenêtré (pas de console) et la bibliothèque C est liée statiquement (`.cargo/config.toml`) : il démarre sur un Windows neuf. En debug (`cargo run`), la console reste ouverte et affiche les messages.
+
+Les outils de test n'existent que dans une compilation avec la fonctionnalité `robot` (voir ci-dessous) : le jeu livré ne les contient pas.
+
+### Lancer les tests
+
+Les tests sont des scénarios joués par un robot, à travers les mêmes entrées que le joueur (clavier et souris simulés). Il faut une carte graphique, ou sous Windows `FANAL_API=logiciel` pour forcer DirectX 12 avec l'adaptateur logiciel, et un dossier de mondes jetable.
+
+```sh
+cargo build --release --locked --features robot
+```
+
+Sous PowerShell :
+
+```powershell
+$env:FANAL_MONDES = "$env:TEMP\mondes-essai"
+target\release\fanal.exe --test nef
+```
+
+Sous `cmd.exe`, remplacez la première ligne par `set FANAL_MONDES=%TEMP%\mondes-essai`. Sans `FANAL_MONDES`, le harnais refuse de démarrer : il ne doit jamais écrire dans vos vrais mondes.
+
+Chaque scénario affiche ses vérifications (`[ok]` ou `[ÉCHEC]`), puis `N vérifications, M échec(s)`, et rend le code de sortie 0 si tout passe.
+
+Scénarios disponibles pour `--test` : `base`, `survie`, `betes`, `phare`, `nef`, `temps`, `carnet`, `levi`, `partie`, `grotte`, `batir`, `rayon`, `hameau`, `mer`, `photo`, `equerre`, `chant`, `gobe`, `celeste`, `anciens`, `touches`, `vitrail`, et `singe` suivi d'un nombre (`singe1`, `singe42`…) pour un singe au clavier qui joue au hasard, voyage, sauvegarde et reprend.
+
+Autres outils de la compilation `robot` : `--fenetre` (essai automatique en vraie fenêtre), `--perf` (durées d'image et mémoire), `--capture fichier.png` (image reproductible), `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`. La CI (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
+
+### Où sont les sauvegardes
+
+Toutes les données du joueur vivent dans un seul dossier, décidé dans cet ordre :
+
+1. le dossier indiqué par la variable `FANAL_MONDES`, si elle est définie ;
+2. sinon, sous Windows, `mondes\` à côté de l'exécutable : `target\release\mondes\` pour une compilation locale, ou `mondes\` à côté de `Fanal.exe` si le jeu est lancé sans installation ;
+3. une fois installé, `%LOCALAPPDATA%\Programs\Fanal\mondes`.
+
+Contenu :
+
+- un sous-dossier par monde, avec `monde.json` (état, inventaire, position), sa copie de secours `monde.json.bak` et `regions\r.X.Z.fnl` (colonnes modifiées, compressées) ;
+- `reglages.json` (réglages et touches) ;
+- `photos\` (images enregistrées avec **F2** ou en mode photo) ;
+- `plantage.log` (dernier plantage, erreur de démarrage ou incident de sauvegarde, écrit à côté des mondes).
+
+Si un enregistrement échoue (disque plein, dossier en lecture seule), le jeu le signale à l'écran et dans `plantage.log`. Un fichier de région abîmé est mis de côté en `.corrompu` ; un `monde.json` abîmé est restauré depuis `monde.json.bak`.
+
+Pour repartir de zéro : fermez le jeu et supprimez ce dossier (ou videz le dossier de `FANAL_MONDES`).
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md) — modules, monde voxel, rendu, sauvegarde, boucle de jeu.
+- [Tests et robot](docs/TESTS.md) — harnais `robot`, les 22 scénarios, outils en ligne de commande.
+- [Contribuer](docs/CONTRIBUTING.md) — conventions de code, vérifications avant envoi, commits.
+- [TODO](docs/TODO.md) — feuille de route et défauts connus, par priorité.
+- [Glossaire](docs/GLOSSAIRE.md) — termes du jeu et du code.
+- [Rapport d'analyse](RAPPORT-ANALYSE.md) — audit complet du dépôt (points forts, risques, priorités).
+
 ## Limites connues
 
 - Les sons sont synthétisés et mesurés (niveau, justesse), mais personne ne les a encore écoutés : le volume se règle dans les Réglages.
