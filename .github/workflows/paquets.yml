@@ -1,4 +1,4 @@
-# Un tag vX.Y.Z construit, essaie puis publie l'installateur Windows.
+# Un tag vX.Y.Z construit, essaie puis publie l'installateur Windows, le ZIP portable et versions.json.
 name: Paquets
 on:
   push:
@@ -43,8 +43,24 @@ jobs:
           if ($p.HasExited -or (Test-Path "$env:FANAL_MONDES\plantage.log")) { throw 'Le jeu installé ne reste pas ouvert.' }
           "Jeu ouvert depuis 45 s, fenêtre : $((Get-Process -Id $p.Id).MainWindowTitle)"
           Stop-Process -Id $p.Id
+      - name: Paquet portable
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          New-Item -ItemType Directory -Force -Path target\portable\Fanal | Out-Null
+          Copy-Item target\release\fanal.exe target\portable\Fanal\Fanal.exe -Force
+          Copy-Item outils\paquets\icone.ico target\portable\Fanal\icone.ico -Force
+          $zip = "target\paquets\Fanal-$v-windows-x64.zip"
+          Compress-Archive -Path target\portable\Fanal\* -DestinationPath $zip -CompressionLevel Optimal -Force
+          $tmp = "target\portable\verif"
+          if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+          Expand-Archive -Path $zip -DestinationPath $tmp
+          if (-not (Test-Path "$tmp\Fanal.exe")) { throw 'Fanal.exe manquant dans le ZIP portable.' }
+          if (Select-String -Path "$tmp\Fanal.exe" -Pattern 'aucun objet ni cr' -SimpleMatch -Quiet) { throw 'Le robot de test est resté dans le ZIP portable.' }
+          Get-Item $zip | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: target/paquets/Fanal-Windows.exe, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: portable, path: target/paquets/Fanal-*-windows-x64.zip, if-no-files-found: error }
   publier-windows:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: windows
@@ -54,9 +70,29 @@ jobs:
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with: { name: windows, path: paquets }
+      - uses: actions/download-artifact@v4
+        with: { name: portable, path: paquets }
+      - name: Mettre à jour versions.json
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          ZIP="paquets/Fanal-${VERSION}-windows-x64.zip"
+          python3 outils/paquets/versions.py \
+            --tag "$GITHUB_REF_NAME" --version "$VERSION" --zip "$ZIP" \
+            --base versions.json --sortie versions.json --depot "$GITHUB_REPOSITORY"
+          cp versions.json paquets/versions.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add versions.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Met à jour versions.json pour ${GITHUB_REF_NAME}"
+            git push origin HEAD:main
+          fi
       - name: Publier le paquet
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "FANAL $GITHUB_REF_NAME" --notes-file outils/paquets/notes.md
-          gh release upload "$GITHUB_REF_NAME" paquets/Fanal-Windows.exe --clobber
+          gh release upload "$GITHUB_REF_NAME" paquets/Fanal-Windows.exe "paquets/Fanal-${GITHUB_REF_NAME#v}-windows-x64.zip" paquets/versions.json --clobber

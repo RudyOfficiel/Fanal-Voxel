@@ -31,8 +31,11 @@ FANAL est un jeu original écrit en **Rust** avec **wgpu** (Vulkan ou DirectX 12
 | | Télécharger | Installer |
 |---|---|---|
 | **Windows** 10/11, 64 bits | [Fanal-Windows.exe](../../releases/latest/download/Fanal-Windows.exe) | Ouvrir le fichier et suivre l'installateur. Aucun droit d'administrateur requis. |
+| **Windows portable** | `Fanal-<version>-windows-x64.zip` dans la release | Décompresser le dossier où vous voulez et lancer `Fanal.exe`. |
 
 Le jeu n'a pas de signature payante chez Microsoft, d'où un avertissement possible au premier lancement : *Informations complémentaires* → *Exécuter quand même*. L'installateur installe le jeu dans `%LOCALAPPDATA%\Programs\Fanal`.
+
+Chaque release fournit aussi un ZIP portable par version et un fichier `versions.json` (liste des versions, notes, taille et SHA-256 du ZIP). Le launcher et les outils s'appuient sur ce manifeste ; il est mis à jour automatiquement par la CI à chaque tag `v*`.
 
 Mondes, réglages et photos sont conservés lors des mises à jour et après désinstallation, dans `%LOCALAPPDATA%\Programs\Fanal\mondes` (ou `mondes\` à côté de `Fanal.exe` s'il est lancé sans installation).
 

@@ -279,7 +279,7 @@ Pourquoi deux formats ? Le JSON de `Meta` reste lisible et tolérant (`#[serde(d
 - `Cargo.lock` fixe les versions ; la CI compile avec `--locked`.
 - `.cargo/config.toml` : sous MSVC, bibliothèque C statique (`+crt-static`) pour que l'exécutable démarre sur un Windows neuf.
 - `.github/workflows/ci.yml` (pull requests, push sur `main`, lancement manuel) : sous Ubuntu, `cargo fmt --all --check`, `cargo clippy --locked -- -D warnings` avec et sans `robot`, puis `cargo test --locked` ; sous Windows, `cargo test --locked --release` (dont les sauvegardes répétées) et `cargo build --release --locked`.
-- `.github/workflows/paquets.yml` : sur tag `v*` ou lancement manuel → build `--release --locked --features robot`, scénario `nef`, contrôle du repère du robot, build release sans `robot`, installateur Inno Setup (`outils/paquets/fanal.iss`), installation réelle et lancement 45 s, publication GitHub Releases.
+- `.github/workflows/paquets.yml` : sur tag `v*` ou lancement manuel → build `--release --locked --features robot`, scénario `nef`, contrôle du repère du robot, build release sans `robot`, installateur Inno Setup (`outils/paquets/fanal.iss`), installation réelle et lancement 45 s, ZIP portable (`Fanal-<version>-windows-x64.zip`, contrôlé par extraction), mise à jour de `versions.json` (`outils/paquets/versions.py` : version, titre et notes lus dans `VERSIONS.md`, taille et SHA-256 du ZIP), puis publication GitHub Releases des trois fichiers. Le job de publication pousse `versions.json` sur `main` pour que le launcher lise une liste unique et à jour.
 - Licence : MIT (`LICENSE`), champs `license`, `authors`, `repository` dans `Cargo.toml`.
 
 ## Multijoueur local (`src/reseau.rs`)
