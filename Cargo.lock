@@ -528,6 +528,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "fanal-launcher"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "flate2",
+ "png",
+ "pollster",
+ "serde",
+ "serde_json",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

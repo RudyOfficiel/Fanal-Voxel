@@ -1,0 +1,370 @@
+//! Profils locaux du launcher : création, code PIN facultatif, dossiers de mondes séparés.
+//! Un profil est stocké sur le PC dans `profils.json` ; ce n'est pas un compte en ligne.
+use crate::sha256;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Couleurs d'avatar proposées (index dans `TEINTES`).
+pub const TEINTES: [([f32; 4], &str); 6] = [
+    ([0.878, 0.710, 0.400, 1.0], "Laiton"),
+    ([0.388, 0.824, 0.753, 1.0], "Azur"),
+    ([0.878, 0.337, 0.310, 1.0], "Garance"),
+    ([0.561, 0.769, 0.416, 1.0], "Mousse"),
+    ([0.910, 0.604, 0.290, 1.0], "Ambre"),
+    ([0.690, 0.541, 0.878, 1.0], "Prune"),
+];
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Profil {
+    pub id: String,
+    pub nom: String,
+    #[serde(default)]
+    pub teinte: u8,
+    /// sel hexadécimal du code PIN (vide si aucun code)
+    #[serde(default)]
+    pub pin_sel: String,
+    /// SHA-256 hexadécimal de `sel:code` (vide si aucun code)
+    #[serde(default)]
+    pub pin_hash: String,
+    #[serde(default)]
+    pub cree: String,
+    /// dernière version du jeu lancée avec ce profil ; un changement déclenche une sauvegarde
+    #[serde(default)]
+    pub derniere_version: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Profils {
+    #[serde(default = "schema_un")]
+    pub schema: u32,
+    #[serde(default)]
+    pub actif: Option<String>,
+    #[serde(default)]
+    pub liste: Vec<Profil>,
+}
+fn schema_un() -> u32 {
+    1
+}
+impl Default for Profils {
+    fn default() -> Self {
+        Profils {
+            schema: 1,
+            actif: None,
+            liste: vec![],
+        }
+    }
+}
+
+/// Dossier de données du launcher. `FANAL_LAUNCHER_DOSSIER` le force (essais et captures).
+pub fn dossier() -> PathBuf {
+    if let Ok(d) = std::env::var("FANAL_LAUNCHER_DOSSIER") {
+        if !d.trim().is_empty() {
+            return PathBuf::from(d);
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(d) = std::env::var("LOCALAPPDATA") {
+            return PathBuf::from(d).join("FanalLauncher");
+        }
+        PathBuf::from("fanal-launcher")
+    }
+    #[cfg(not(windows))]
+    {
+        if let Ok(d) = std::env::var("XDG_DATA_HOME") {
+            return PathBuf::from(d).join("fanal-launcher");
+        }
+        if let Ok(d) = std::env::var("HOME") {
+            return PathBuf::from(d).join(".local/share/fanal-launcher");
+        }
+        PathBuf::from("fanal-launcher")
+    }
+}
+
+pub fn fichier_profils() -> PathBuf {
+    dossier().join("profils.json")
+}
+
+pub fn dossier_mondes(profil: &Profil) -> PathBuf {
+    dossier().join("profils").join(&profil.id).join("mondes")
+}
+
+pub fn dossier_sauvegardes(profil: &Profil) -> PathBuf {
+    dossier().join("sauvegardes").join(&profil.id)
+}
+
+/// Écrit un fichier de façon atomique (`.tmp` puis renommage, repli par copie sous Windows).
+pub fn ecrire_atomique(chemin: &Path, contenu: &[u8]) -> Result<(), String> {
+    if let Some(parent) = chemin.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("Dossier impossible : {e}"))?;
+    }
+    let tmp = chemin.with_extension("json.tmp");
+    std::fs::write(&tmp, contenu).map_err(|e| format!("Écriture impossible : {e}"))?;
+    if std::fs::rename(&tmp, chemin).is_err() {
+        std::fs::copy(&tmp, chemin).map_err(|e| format!("Remplacement impossible : {e}"))?;
+        let _ = std::fs::remove_file(&tmp);
+    }
+    Ok(())
+}
+
+/// Charge `profils.json`. Un fichier absent donne une liste vide ; un fichier abîmé est signalé.
+pub fn charger() -> (Profils, Option<String>) {
+    let chemin = fichier_profils();
+    let Ok(txt) = std::fs::read_to_string(&chemin) else {
+        return (Profils::default(), None);
+    };
+    match serde_json::from_str::<Profils>(&txt) {
+        Ok(mut p) => {
+            p.schema = 1;
+            if let Some(id) = &p.actif {
+                if !p.liste.iter().any(|x| &x.id == id) {
+                    p.actif = None;
+                }
+            }
+            (p, None)
+        }
+        Err(e) => (
+            Profils::default(),
+            Some(format!(
+                "profils.json illisible ({e}) ; un nouveau fichier sera créé."
+            )),
+        ),
+    }
+}
+
+pub fn enregistrer(p: &Profils) -> Result<(), String> {
+    let texte = serde_json::to_string_pretty(p).map_err(|e| e.to_string())?;
+    ecrire_atomique(&fichier_profils(), texte.as_bytes())
+}
+
+fn maintenant() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn date_du_jour() -> String {
+    // Date UTC au format AAAA-MM-JJ, sans dépendance de calendrier.
+    let secs = maintenant();
+    let jours = (secs / 86_400) as i64;
+    // algorithme civil depuis 1970-01-01 (Howard Hinnant)
+    let z = jours + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+fn slug(nom: &str) -> String {
+    let mut s = String::new();
+    for c in nom.chars() {
+        if c.is_ascii_alphanumeric() {
+            s.push(c.to_ascii_lowercase());
+        } else if !s.is_empty() && !s.ends_with('-') {
+            s.push('-');
+        }
+    }
+    let s = s.trim_matches('-').to_string();
+    if s.is_empty() {
+        "profil".into()
+    } else {
+        s.chars().take(24).collect()
+    }
+}
+
+fn pin_valide(pin: &str) -> bool {
+    (4..=8).contains(&pin.chars().count()) && pin.chars().all(|c| c.is_ascii_digit())
+}
+
+fn hacher_pin(sel: &str, pin: &str) -> String {
+    sha256::hex_texte(&format!("{sel}:{pin}"))
+}
+
+impl Profils {
+    pub fn actif(&self) -> Option<&Profil> {
+        let id = self.actif.as_ref()?;
+        self.liste.iter().find(|p| &p.id == id)
+    }
+    pub fn actif_mut(&mut self) -> Option<&mut Profil> {
+        let id = self.actif.clone()?;
+        self.liste.iter_mut().find(|p| p.id == id)
+    }
+    pub fn par_id(&self, id: &str) -> Option<&Profil> {
+        self.liste.iter().find(|p| p.id == id)
+    }
+    /// Crée un profil local. `pin` vide = pas de code ; sinon 4 à 8 chiffres.
+    pub fn creer(&mut self, nom: &str, teinte: u8, pin: &str) -> Result<Profil, String> {
+        let nom = nom.trim();
+        let n = nom.chars().count();
+        if n == 0 {
+            return Err("Donnez un nom au profil.".into());
+        }
+        if n > 20 {
+            return Err("Le nom dépasse 20 caractères.".into());
+        }
+        if nom.chars().any(|c| c.is_control()) {
+            return Err("Le nom contient un caractère interdit.".into());
+        }
+        if self.liste.iter().any(|p| p.nom.eq_ignore_ascii_case(nom)) {
+            return Err("Ce nom de profil existe déjà.".into());
+        }
+        if self.liste.len() >= 12 {
+            return Err("Douze profils au maximum.".into());
+        }
+        let pin = pin.trim();
+        if !pin.is_empty() && !pin_valide(pin) {
+            return Err("Le code PIN doit faire 4 à 8 chiffres.".into());
+        }
+        let base = slug(nom);
+        let mut id = base.clone();
+        let mut k = 2;
+        while self.liste.iter().any(|p| p.id == id) {
+            id = format!("{base}-{k}");
+            k += 1;
+        }
+        let sel = if pin.is_empty() {
+            String::new()
+        } else {
+            let graine = format!("{}:{}:{}:{}", maintenant(), self.liste.len(), nom, id);
+            sha256::hex_texte(&graine)[..16].to_string()
+        };
+        let hash = if pin.is_empty() {
+            String::new()
+        } else {
+            hacher_pin(&sel, pin)
+        };
+        let profil = Profil {
+            id,
+            nom: nom.to_string(),
+            teinte: teinte % TEINTES.len() as u8,
+            pin_sel: sel,
+            pin_hash: hash,
+            cree: date_du_jour(),
+            derniere_version: None,
+        };
+        self.liste.push(profil.clone());
+        self.actif = Some(profil.id.clone());
+        Ok(profil)
+    }
+    pub fn a_un_pin(&self, id: &str) -> bool {
+        self.par_id(id).is_some_and(|p| !p.pin_hash.is_empty())
+    }
+    pub fn verifier_pin(&self, id: &str, pin: &str) -> bool {
+        let Some(p) = self.par_id(id) else {
+            return false;
+        };
+        if p.pin_hash.is_empty() {
+            return true;
+        }
+        hacher_pin(&p.pin_sel, pin.trim()) == p.pin_hash
+    }
+    /// Sélectionne un profil ; vide le code si le PIN est correct.
+    pub fn selectionner(&mut self, id: &str, pin: &str) -> Result<(), String> {
+        if self.par_id(id).is_none() {
+            return Err("Profil introuvable.".into());
+        }
+        if !self.verifier_pin(id, pin) {
+            return Err("Code PIN incorrect.".into());
+        }
+        self.actif = Some(id.to_string());
+        Ok(())
+    }
+    pub fn verrouiller(&mut self) {
+        self.actif = None;
+    }
+}
+
+/// Copie récursive d'un dossier (sauvegarde des mondes avant un changement de version).
+pub fn copier_dossier(src: &Path, dst: &Path) -> Result<usize, String> {
+    if !src.is_dir() {
+        return Ok(0);
+    }
+    std::fs::create_dir_all(dst).map_err(|e| format!("Sauvegarde impossible : {e}"))?;
+    let mut fichiers = 0;
+    let rd = std::fs::read_dir(src).map_err(|e| format!("Lecture impossible : {e}"))?;
+    for e in rd {
+        let e = e.map_err(|e| format!("Lecture impossible : {e}"))?;
+        let p = e.path();
+        let nom = e.file_name();
+        if p.is_dir() {
+            fichiers += copier_dossier(&p, &dst.join(&nom))?;
+        } else if p.is_file() {
+            std::fs::copy(&p, dst.join(&nom)).map_err(|e| format!("Copie impossible : {e}"))?;
+            fichiers += 1;
+        }
+    }
+    Ok(fichiers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+    static VERROU: Mutex<()> = Mutex::new(());
+
+    fn dossier_essai(nom: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!(
+            "fanal-launcher-essai-{}-{}-{}",
+            nom,
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    #[test]
+    fn creation_pin_et_isolation() {
+        let _g = VERROU.lock().unwrap();
+        let d = dossier_essai("profils");
+        std::env::set_var("FANAL_LAUNCHER_DOSSIER", &d);
+        let mut p = Profils::default();
+        let a = p.creer("Rudy", 0, "").unwrap();
+        assert_eq!(a.id, "rudy");
+        assert!(!p.a_un_pin(&a.id));
+        let b = p.creer("Rudy", 1, "").unwrap_err();
+        assert!(b.contains("existe"));
+        let c = p.creer("Maëlle", 2, "1234").unwrap();
+        assert_eq!(c.id, "ma-lle");
+        assert!(p.a_un_pin(&c.id));
+        assert!(!p.par_id(&c.id).unwrap().pin_hash.contains("1234"));
+        assert!(!p.verifier_pin(&c.id, "0000"));
+        assert!(p.verifier_pin(&c.id, "1234"));
+        assert!(p.creer("Zoé", 0, "12").is_err());
+        assert!(p.creer("", 0, "").is_err());
+        enregistrer(&p).unwrap();
+        let (mut relu, err) = charger();
+        assert!(err.is_none());
+        assert_eq!(relu, p);
+        assert_ne!(dossier_mondes(&a), dossier_mondes(&c));
+        assert_eq!(relu.actif.as_deref(), Some(c.id.as_str()));
+        assert!(relu.selectionner(&c.id, "0000").is_err());
+        assert!(relu.selectionner(&a.id, "").is_ok());
+        let _ = std::fs::remove_dir_all(&d);
+        std::env::remove_var("FANAL_LAUNCHER_DOSSIER");
+    }
+
+    #[test]
+    fn copie_dossier_compte_les_fichiers() {
+        let d = dossier_essai("copie");
+        let src = d.join("src");
+        std::fs::create_dir_all(src.join("sous")).unwrap();
+        std::fs::write(src.join("a.txt"), "a").unwrap();
+        std::fs::write(src.join("sous/b.txt"), "b").unwrap();
+        let n = copier_dossier(&src, &d.join("dst")).unwrap();
+        assert_eq!(n, 2);
+        assert!(d.join("dst/sous/b.txt").is_file());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

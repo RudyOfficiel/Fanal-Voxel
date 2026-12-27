@@ -1,0 +1,1145 @@
+//! FANAL Launcher : profils locaux, actualités et choix des versions du jeu.
+//! Programme séparé du jeu, dans le même thème (encre bleu nuit, laiton, police pixel).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Les aides de rendu et de sauvegarde servent aux étapes suivantes du launcher.
+#![allow(dead_code)]
+mod gfx;
+mod profils;
+mod sha256;
+mod ui;
+
+use gfx::Gfx;
+use profils::{Profil, Profils, TEINTES};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+use ui::{hex, Atlas, Ui, BRASS, CREAM, DIM, LINE, TEAL};
+use winit::application::ApplicationHandler;
+use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::window::{Window, WindowId};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Onglet {
+    Jouer,
+    Actualites,
+    Profils,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Champ {
+    Nom,
+    Pin,
+    Code,
+}
+#[derive(Default)]
+struct Entrees {
+    mouse: (f32, f32),
+    click: bool,
+    text: String,
+    pressed: Vec<KeyCode>,
+}
+impl Entrees {
+    fn hit(&self, k: KeyCode) -> bool {
+        self.pressed.contains(&k)
+    }
+}
+
+struct Etat {
+    profils: Profils,
+    onglet: Onglet,
+    creer_ouvert: bool,
+    form_nom: String,
+    form_teinte: u8,
+    form_pin_actif: bool,
+    form_pin: String,
+    focus: Champ,
+    profil_en_attente: Option<String>,
+    code: String,
+    message: String,
+    message_ok: bool,
+    quitter: bool,
+}
+impl Etat {
+    fn charger() -> Etat {
+        let (profils, err) = profils::charger();
+        let onglet = if profils.actif().is_some() {
+            Onglet::Jouer
+        } else {
+            Onglet::Profils
+        };
+        Etat {
+            profils,
+            onglet,
+            creer_ouvert: false,
+            form_nom: String::new(),
+            form_teinte: 0,
+            form_pin_actif: false,
+            form_pin: String::new(),
+            focus: Champ::Nom,
+            profil_en_attente: None,
+            code: String::new(),
+            message: err.unwrap_or_default(),
+            message_ok: false,
+            quitter: false,
+        }
+    }
+    fn ouvrir_creation(&mut self) {
+        self.creer_ouvert = true;
+        self.form_nom.clear();
+        self.form_teinte = 0;
+        self.form_pin_actif = false;
+        self.form_pin.clear();
+        self.focus = Champ::Nom;
+        self.message.clear();
+        self.message_ok = false;
+    }
+    fn creer_profil(&mut self) {
+        let pin = if self.form_pin_actif {
+            self.form_pin.as_str()
+        } else {
+            ""
+        };
+        match self.profils.creer(&self.form_nom, self.form_teinte, pin) {
+            Ok(p) => {
+                if let Err(e) = profils::enregistrer(&self.profils) {
+                    self.message = e;
+                    self.message_ok = false;
+                    return;
+                }
+                self.creer_ouvert = false;
+                self.form_nom.clear();
+                self.form_pin.clear();
+                self.form_pin_actif = false;
+                self.onglet = Onglet::Jouer;
+                self.message = format!("Profil « {} » créé. Bienvenue !", p.nom);
+                self.message_ok = true;
+            }
+            Err(e) => {
+                self.message = e;
+                self.message_ok = false;
+            }
+        }
+    }
+    fn choisir_profil(&mut self, id: &str) {
+        if self.profils.a_un_pin(id) {
+            self.profil_en_attente = Some(id.to_string());
+            self.code.clear();
+            self.focus = Champ::Code;
+            self.message.clear();
+            return;
+        }
+        if let Err(e) = self.profils.selectionner(id, "") {
+            self.message = e;
+            self.message_ok = false;
+            return;
+        }
+        if let Err(e) = profils::enregistrer(&self.profils) {
+            self.message = e;
+            self.message_ok = false;
+            return;
+        }
+        self.onglet = Onglet::Jouer;
+        self.message.clear();
+    }
+    fn valider_code(&mut self) {
+        let Some(id) = self.profil_en_attente.clone() else {
+            return;
+        };
+        if let Err(e) = self.profils.selectionner(&id, &self.code) {
+            self.message = e;
+            self.message_ok = false;
+            self.code.clear();
+            return;
+        }
+        let _ = profils::enregistrer(&self.profils);
+        self.profil_en_attente = None;
+        self.code.clear();
+        self.message.clear();
+        self.onglet = Onglet::Jouer;
+    }
+    fn verrouiller(&mut self) {
+        self.profils.verrouiller();
+        let _ = profils::enregistrer(&self.profils);
+        self.onglet = Onglet::Profils;
+        self.message.clear();
+    }
+    fn saisir_texte(&mut self, texte: &str, champ: Champ, max: usize, chiffres: bool) {
+        for c in texte.chars() {
+            let ok = if chiffres {
+                c.is_ascii_digit()
+            } else {
+                !c.is_control() && (c.is_alphanumeric() || " -_'.".contains(c)) && Ui::glyphe(c)
+            };
+            if !ok {
+                continue;
+            }
+            let v = match champ {
+                Champ::Nom => &mut self.form_nom,
+                Champ::Pin => &mut self.form_pin,
+                Champ::Code => &mut self.code,
+            };
+            if v.chars().count() < max {
+                v.push(c);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Fond et éléments communs (thème FANAL)
+// ---------------------------------------------------------------------------
+
+/// Petit tirage déterministe pour les étoiles et les vagues du décor.
+fn hasard(i: u32) -> f32 {
+    let mut x = i.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
+    x = (x ^ (x >> 15)).wrapping_mul(2_246_822_519);
+    x = (x ^ (x >> 13)).wrapping_mul(3_266_489_917);
+    (x ^ (x >> 16)) as f32 / u32::MAX as f32
+}
+
+/// Décor de nuit : ciel, étoiles, phare et faisceau, mer. Même esprit que l'écran de chargement.
+fn fond(ui: &mut Ui, t: f32) {
+    let (w, h) = (ui.w, ui.h);
+    let hz = (h * 0.66).round();
+    ui.grad(0.0, 0.0, w, hz, hex(0x060b17, 1.0), hex(0x1b2b4a, 1.0));
+    for i in 0..90u32 {
+        let x = (hasard(i) * w).floor();
+        let y = (hasard(i + 500) * (hz - 10.0)).floor();
+        let scint = 0.45 + 0.4 * ((t * 0.9 + i as f32 * 0.7).sin() * 0.5 + 0.5);
+        let c = if i % 11 == 0 {
+            hex(0xffe6a8, scint)
+        } else {
+            hex(0xcfd8ee, scint * 0.8)
+        };
+        let s = if i % 17 == 0 { 2.0 } else { 1.0 };
+        ui.rect(x, y, s, s, c);
+    }
+    // halo de la lampe et faisceaux
+    let (lx, ly) = ((w * 0.83).round(), (hz - 70.0).round());
+    let puls = 0.10 + 0.035 * (t * 1.3).sin();
+    ui.poly4(
+        [
+            (lx, ly),
+            (lx + 240.0, ly - 48.0),
+            (lx + 240.0, ly + 34.0),
+            (lx, ly + 4.0),
+        ],
+        [
+            hex(0xffdf9a, puls * 2.2),
+            hex(0xffdf9a, 0.0),
+            hex(0xffdf9a, 0.0),
+            hex(0xffdf9a, puls * 1.4),
+        ],
+    );
+    ui.poly4(
+        [
+            (lx, ly),
+            (lx - 210.0, ly - 28.0),
+            (lx - 210.0, ly + 54.0),
+            (lx, ly + 4.0),
+        ],
+        [
+            hex(0xffdf9a, puls * 1.7),
+            hex(0xffdf9a, 0.0),
+            hex(0xffdf9a, 0.0),
+            hex(0xffdf9a, puls),
+        ],
+    );
+    ui.rect(lx - 16.0, ly - 16.0, 32.0, 32.0, hex(0xffd76a, 0.10));
+    // mer
+    ui.grad(0.0, hz, w, h - hz, hex(0x172b43, 1.0), hex(0x070d18, 1.0));
+    ui.rect(0.0, hz - 1.0, w, 1.0, hex(0x5b7096, 0.65));
+    for i in 0..26u32 {
+        let y = hz + 5.0 + i as f32 * ((h - hz - 8.0) / 26.0);
+        let larg = 18.0 + hasard(i + 70) * 70.0;
+        let x = hasard(i + 140) * w;
+        ui.rect(x.round(), y.round(), larg, 1.0, hex(0x8aa0c4, 0.10));
+    }
+    // reflet de la lampe sur l'eau
+    for i in 0..9u32 {
+        let y = hz + 4.0 + i as f32 * 8.0;
+        let large = 18.0 - i as f32 * 1.4 + ((t * 1.7 + i as f32).sin() * 4.0);
+        ui.rect(
+            (lx - large / 2.0 + (hasard(i + 300) - 0.5) * 10.0).round(),
+            y.round(),
+            large.max(3.0),
+            2.0,
+            hex(0xffd76a, 0.20 - i as f32 * 0.018),
+        );
+    }
+    // silhouette du phare (tour, galerie, lanterne, toit)
+    let (tx, ty) = (lx - 15.0, hz - 32.0);
+    ui.rect(tx, ty, 30.0, 64.0, hex(0x0a1120, 1.0));
+    ui.rect(tx + 3.0, ty + 8.0, 24.0, 6.0, hex(0x7a5526, 0.85));
+    ui.rect(tx + 4.0, ty + 24.0, 22.0, 5.0, hex(0x7a5526, 0.85));
+    ui.rect(tx - 3.0, ty - 4.0, 36.0, 5.0, hex(0x0a1120, 1.0));
+    ui.rect(tx + 4.0, ty - 17.0, 22.0, 13.0, hex(0x0f1a2e, 1.0));
+    ui.rect(tx + 7.0, ty - 14.0, 16.0, 9.0, hex(0xffe6a8, 0.95));
+    ui.rect(tx + 9.0, ty - 25.0, 12.0, 8.0, hex(0x0a1120, 1.0));
+    ui.rect(tx + 11.0, ty - 29.0, 8.0, 4.0, hex(0x0a1120, 1.0));
+    // rochers et premier plan
+    for i in 0..8u32 {
+        let x = w - 30.0 - i as f32 * 16.0;
+        let hh = 10.0 + hasard(i + 900) * 22.0;
+        ui.rect(x, hz + 26.0 - hh, 18.0, hh + 20.0, hex(0x080e1b, 1.0));
+    }
+    // bandes sombres en haut et en bas pour la lisibilité
+    ui.grad(0.0, 0.0, w, 54.0, hex(0x04070e, 0.55), hex(0x04070e, 0.0));
+    ui.grad(
+        0.0,
+        h - 54.0,
+        w,
+        54.0,
+        hex(0x04070e, 0.0),
+        hex(0x04070e, 0.65),
+    );
+}
+
+fn avatar(ui: &mut Ui, x: f32, y: f32, taille: f32, p: &Profil, actif: bool) {
+    let c = TEINTES[p.teinte as usize % TEINTES.len()].0;
+    ui.rect(
+        x - 1.0,
+        y - 1.0,
+        taille + 2.0,
+        taille + 2.0,
+        hex(0x05070d, 0.9),
+    );
+    ui.rect(
+        x,
+        y,
+        taille,
+        taille,
+        [c[0] * 0.55, c[1] * 0.55, c[2] * 0.55, 1.0],
+    );
+    ui.frame(
+        x - 1.0,
+        y - 1.0,
+        taille + 2.0,
+        taille + 2.0,
+        if actif { BRASS } else { LINE },
+    );
+    let initiale: String = p
+        .nom
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_default();
+    ui.center(x + taille / 2.0, y + (taille - 7.0) / 2.0, &initiale, CREAM);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn champ_saisie(
+    ui: &mut Ui,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    valeur: &str,
+    indice: &str,
+    focus: bool,
+    secret: bool,
+    t: f32,
+) {
+    ui.rect(x, y, w, h, hex(0x0c1120, 0.95));
+    ui.frame(x, y, w, h, if focus { BRASS } else { LINE });
+    let montre = if secret {
+        "*".repeat(valeur.chars().count())
+    } else {
+        valeur.to_string()
+    };
+    if montre.is_empty() && !focus {
+        ui.text(
+            x + 6.0,
+            y + (h - 7.0) / 2.0,
+            indice,
+            [0.55, 0.60, 0.72, 0.75],
+        );
+    } else {
+        let curseur = focus && (t * 2.0) as i32 % 2 == 0;
+        let s = if curseur {
+            format!("{montre}_")
+        } else {
+            montre
+        };
+        ui.text(
+            x + 6.0,
+            y + (h - 7.0) / 2.0,
+            &Ui::court(&s, ((w - 12.0) / 5.0).max(4.0) as usize),
+            CREAM,
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Écran de création de profil
+// ---------------------------------------------------------------------------
+
+fn ecran_creation(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
+    let (w, h) = (ui.w, ui.h);
+    ui.rect(0.0, 0.0, w, h, hex(0x050912, 0.35));
+    let (pw, ph) = (372.0f32.min(w - 16.0), 286.0f32.min(h - 16.0));
+    let (x, y) = ((w - pw) / 2.0, (h - ph) / 2.0);
+    ui.panel(x, y, pw, ph);
+    ui.center(x + pw / 2.0, y + 14.0, "CRÉER VOTRE PROFIL", BRASS);
+    let expl = "Compte local sur ce PC. Aucun compte en ligne, aucune inscription.";
+    for (i, l) in ui.wrap(expl, pw - 36.0).iter().enumerate() {
+        ui.center(x + pw / 2.0, y + 28.0 + i as f32 * 10.0, l, DIM);
+    }
+    // nom
+    let ny = y + 58.0;
+    ui.text(x + 18.0, ny, "Nom du joueur", DIM);
+    let nf = (x + 18.0, ny + 11.0, pw - 36.0, 20.0);
+    if ui.click && ui.over(nf.0, nf.1, nf.2, nf.3) {
+        e.focus = Champ::Nom;
+    }
+    if e.focus == Champ::Nom {
+        e.saisir_texte(&inp.text, Champ::Nom, 20, false);
+        if inp.hit(KeyCode::Backspace) {
+            e.form_nom.pop();
+        }
+    }
+    champ_saisie(
+        ui,
+        nf.0,
+        nf.1,
+        nf.2,
+        nf.3,
+        &e.form_nom,
+        "Ex. Rudy",
+        e.focus == Champ::Nom,
+        false,
+        t,
+    );
+    // couleurs
+    ui.text(x + 18.0, ny + 43.0, "Couleur", DIM);
+    for (i, (c, nom)) in TEINTES.iter().enumerate() {
+        let sx = x + 18.0 + i as f32 * 30.0;
+        let sy = ny + 56.0;
+        let hov = ui.over(sx, sy, 24.0, 20.0);
+        ui.rect(
+            sx,
+            sy,
+            24.0,
+            20.0,
+            [c[0] * 0.60, c[1] * 0.60, c[2] * 0.60, 1.0],
+        );
+        ui.frame(
+            sx,
+            sy,
+            24.0,
+            20.0,
+            if e.form_teinte == i as u8 || hov {
+                BRASS
+            } else {
+                LINE
+            },
+        );
+        if hov && ui.click {
+            e.form_teinte = i as u8;
+        }
+        if e.form_teinte == i as u8 {
+            ui.rect(sx + 9.0, sy + 7.0, 6.0, 6.0, CREAM);
+        }
+        let _ = nom;
+    }
+    // PIN
+    let py = ny + 86.0;
+    if ui.button(x + 18.0, py, 178.0, 18.0, "Code PIN (facultatif)", true) {
+        e.form_pin_actif = !e.form_pin_actif;
+        if !e.form_pin_actif {
+            e.form_pin.clear();
+        } else {
+            e.focus = Champ::Pin;
+        }
+    }
+    if e.form_pin_actif {
+        ui.frame(x + 18.0, py, 178.0, 18.0, BRASS);
+    }
+    if e.form_pin_actif {
+        ui.text(x + 18.0, py + 24.0, "Code PIN (4 à 8 chiffres)", DIM);
+        let pf = (x + 18.0, py + 35.0, 132.0, 20.0);
+        if ui.click && ui.over(pf.0, pf.1, pf.2, pf.3) {
+            e.focus = Champ::Pin;
+        }
+        if e.focus == Champ::Pin {
+            e.saisir_texte(&inp.text, Champ::Pin, 8, true);
+            if inp.hit(KeyCode::Backspace) {
+                e.form_pin.pop();
+            }
+        }
+        champ_saisie(
+            ui,
+            pf.0,
+            pf.1,
+            pf.2,
+            pf.3,
+            &e.form_pin,
+            "4 à 8 chiffres",
+            e.focus == Champ::Pin,
+            true,
+            t,
+        );
+        ui.text(
+            x + 158.0,
+            py + 42.0,
+            "PIN local, ce n'est pas un mot de passe.",
+            DIM,
+        );
+    } else {
+        for (i, l) in ui
+            .wrap("PIN local : protège ce profil sur ce PC.", 132.0)
+            .iter()
+            .enumerate()
+        {
+            ui.text(x + 204.0, py + 3.0 + i as f32 * 10.0, l, DIM);
+        }
+    }
+    if inp.hit(KeyCode::Tab) {
+        e.focus = if e.form_pin_actif && e.focus == Champ::Nom {
+            Champ::Pin
+        } else {
+            Champ::Nom
+        };
+    }
+    if !e.message.is_empty() {
+        ui.text(
+            x + 18.0,
+            y + ph - 52.0,
+            &Ui::court(&e.message, 56),
+            if e.message_ok {
+                TEAL
+            } else {
+                hex(0xe08a6a, 1.0)
+            },
+        );
+    }
+    let by = y + ph - 32.0;
+    let annuler = !e.profils.liste.is_empty();
+    if ui.button(
+        x + 18.0,
+        by,
+        150.0,
+        22.0,
+        if annuler { "Annuler" } else { "Quitter" },
+        true,
+    ) {
+        if annuler {
+            e.creer_ouvert = false;
+            e.message.clear();
+        } else {
+            e.quitter = true;
+        }
+    }
+    let creer = ui.button(x + pw - 168.0, by, 150.0, 22.0, "Créer le profil", true)
+        || inp.hit(KeyCode::Enter);
+    if creer {
+        e.creer_profil();
+    }
+    // petite note de bas de panneau
+    ui.center(
+        x + pw / 2.0,
+        y + ph + 12.0,
+        "FANAL · launcher local",
+        [0.80, 0.84, 0.93, 0.55],
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Barre latérale
+// ---------------------------------------------------------------------------
+
+fn barre_laterale(ui: &mut Ui, e: &mut Etat, t: f32) {
+    let w = ui.w;
+    ui.rect(0.0, 0.0, w, 46.0, hex(0x070c18, 0.72));
+    ui.rect(0.0, 46.0, w, 1.0, hex(0x4a5778, 0.55));
+    // marque
+    ui.text_k(18.0, 11.0, "FANAL", BRASS, 1.7, true);
+    ui.text(95.0, 21.0, "LAUNCHER", DIM);
+    ui.text(95.0, 11.0, "veilleur de nuit", [0.62, 0.68, 0.82, 0.80]);
+    // pastille de la lampe
+    let puls = 0.55 + 0.35 * (t * 1.8).sin();
+    ui.rect(159.0, 13.0, 4.0, 4.0, hex(0xffd76a, puls));
+    // onglets
+    let labels = [
+        (Onglet::Jouer, "Jouer"),
+        (Onglet::Actualites, "Actualités"),
+        (Onglet::Profils, "Profils"),
+    ];
+    let mut x = 228.0;
+    for (onglet, label) in labels {
+        let bw = ui.width(label) + 24.0;
+        let actif = e.onglet == onglet && e.profils.actif().is_some() && !e.creer_ouvert;
+        let hov = ui.over(x, 14.0, bw, 20.0) && e.profils.actif().is_some() && !e.creer_ouvert;
+        ui.rect(
+            x,
+            14.0,
+            bw,
+            20.0,
+            if actif {
+                hex(0x2e3b5e, 0.96)
+            } else if hov {
+                hex(0x24304e, 0.9)
+            } else {
+                hex(0x10182a, 0.55)
+            },
+        );
+        ui.frame(
+            x,
+            14.0,
+            bw,
+            20.0,
+            if actif {
+                BRASS
+            } else if hov {
+                LINE
+            } else {
+                hex(0x2a3450, 0.8)
+            },
+        );
+        ui.center(
+            x + bw / 2.0,
+            21.0,
+            label,
+            if actif || hov { CREAM } else { DIM },
+        );
+        if hov && ui.click && e.profils.actif().is_some() && !e.creer_ouvert {
+            e.onglet = onglet;
+            e.message.clear();
+        }
+        x += bw + 6.0;
+    }
+    // profil actif à droite
+    if let Some(p) = e.profils.actif().cloned() {
+        let nom = Ui::court(&p.nom, 16);
+        let bw = 28.0 + ui.width(&nom) + (if p.pin_hash.is_empty() { 0.0 } else { 26.0 });
+        let x = w - bw - 14.0;
+        ui.rect(x, 10.0, bw, 26.0, hex(0x0c1120, 0.85));
+        ui.frame(x, 10.0, bw, 26.0, LINE);
+        avatar(ui, x + 5.0, 14.0, 18.0, &p, true);
+        ui.text(x + 29.0, 20.0, &nom, CREAM);
+        if !p.pin_hash.is_empty() {
+            ui.text(x + 29.0 + ui.width(&nom) + 6.0, 20.0, "PIN", BRASS);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Onglet Profils (liste, verrouillage, code PIN)
+// ---------------------------------------------------------------------------
+
+fn ecran_profils(ui: &mut Ui, e: &mut Etat, _inp: &Entrees, _t: f32) {
+    let (w, h) = (ui.w, ui.h);
+    let (x, y, pw, ph) = (16.0, 58.0, w - 32.0, h - 74.0);
+    ui.panel(x, y, pw, ph);
+    ui.text(x + 16.0, y + 14.0, "PROFILS LOCAUX", BRASS);
+    ui.right(
+        x + pw - 16.0,
+        y + 14.0,
+        &format!("{} profil(s) · 12 au plus", e.profils.liste.len()),
+        DIM,
+    );
+    ui.rect(x + 12.0, y + 28.0, pw - 24.0, 1.0, LINE);
+    // liste à gauche
+    let lx = x + 14.0;
+    let lw = 226.0f32.min((pw - 40.0) * 0.48);
+    let mut py = y + 38.0;
+    let mut choisir: Option<String> = None;
+    for p in &e.profils.liste {
+        let actif = e.profils.actif.as_deref() == Some(p.id.as_str());
+        let hov = ui.over(lx, py, lw, 32.0);
+        ui.rect(
+            lx,
+            py,
+            lw,
+            32.0,
+            if actif {
+                hex(0x26324f, 0.96)
+            } else if hov {
+                hex(0x1c2740, 0.94)
+            } else {
+                hex(0x101828, 0.72)
+            },
+        );
+        ui.frame(
+            lx,
+            py,
+            lw,
+            32.0,
+            if actif {
+                BRASS
+            } else if hov {
+                LINE
+            } else {
+                hex(0x2a3450, 0.8)
+            },
+        );
+        avatar(ui, lx + 7.0, py + 6.0, 20.0, p, actif);
+        ui.text(lx + 34.0, py + 7.0, &Ui::court(&p.nom, 20), CREAM);
+        let info = match &p.derniere_version {
+            Some(v) => format!("dernière version : {v}"),
+            None => format!("créé le {}", p.cree),
+        };
+        ui.text(lx + 34.0, py + 19.0, &info, DIM);
+        if !p.pin_hash.is_empty() {
+            ui.text(lx + lw - 28.0, py + 7.0, "PIN", BRASS);
+        }
+        if hov && ui.click && !actif {
+            choisir = Some(p.id.clone());
+        }
+        py += 35.0;
+        if py > y + ph - 44.0 {
+            break;
+        }
+    }
+    if let Some(id) = choisir {
+        e.choisir_profil(&id);
+    }
+    // détail à droite
+    let dx = lx + lw + 14.0;
+    let dw = x + pw - 14.0 - dx;
+    if let Some(p) = e.profils.actif().cloned() {
+        avatar(ui, dx, y + 40.0, 34.0, &p, true);
+        ui.text(dx + 44.0, y + 42.0, &p.nom, CREAM);
+        ui.text(
+            dx + 44.0,
+            y + 55.0,
+            &format!("Profil local · créé le {}", p.cree),
+            DIM,
+        );
+        let mut ly = y + 88.0;
+        ui.text(dx, ly, "Mondes et réglages séparés", BRASS);
+        ly += 13.0;
+        let chemin = format!("profils/{}/mondes", p.id);
+        for l in ui.wrap(&format!("Dossier : {chemin}"), dw) {
+            ui.text(dx, ly, &l, DIM);
+            ly += 11.0;
+        }
+        ly += 5.0;
+        let texte = "Chaque profil garde ses propres mondes, réglages, photos et sons. Le launcher transmet ce dossier au jeu au lancement (FANAL_MONDES).";
+        for l in ui.wrap(texte, dw) {
+            ui.text(dx, ly, &l, DIM);
+            ly += 11.0;
+        }
+        ly += 6.0;
+        let pin_txt = if p.pin_hash.is_empty() {
+            "Aucun code PIN : ce profil s'ouvre directement."
+        } else {
+            "Code PIN actif. Il verrouille l'accès au profil sur ce PC ; ce n'est pas un mot de passe fort."
+        };
+        for l in ui.wrap(pin_txt, dw) {
+            ui.text(dx, ly, &l, DIM);
+            ly += 11.0;
+        }
+        ui.text(
+            dx,
+            ly + 4.0,
+            &format!(
+                "Dernière version jouée : {}",
+                p.derniere_version.as_deref().unwrap_or("aucune")
+            ),
+            DIM,
+        );
+    } else {
+        ui.text(dx, y + 46.0, "Choisissez un profil pour jouer.", CREAM);
+        let texte = "Sélectionnez un profil dans la liste. S'il possède un code PIN, le launcher le demandera. Chaque profil a ses propres mondes.";
+        let mut ly = y + 64.0;
+        for l in ui.wrap(texte, dw) {
+            ui.text(dx, ly, &l, DIM);
+            ly += 11.0;
+        }
+    }
+    // actions
+    let by = y + ph - 34.0;
+    if ui.button(x + 14.0, by, 126.0, 22.0, "Nouveau profil", true) {
+        e.ouvrir_creation();
+    }
+    if e.profils.actif().is_some() && ui.button(x + 146.0, by, 108.0, 22.0, "Verrouiller", true) {
+        e.verrouiller();
+    }
+    if !e.message.is_empty() {
+        ui.right(
+            x + pw - 16.0,
+            by + 8.0,
+            &Ui::court(&e.message, 46),
+            if e.message_ok {
+                TEAL
+            } else {
+                hex(0xe08a6a, 1.0)
+            },
+        );
+    }
+}
+
+fn fenetre_pin(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
+    let Some(id) = e.profil_en_attente.clone() else {
+        return;
+    };
+    let Some(p) = e.profils.par_id(&id).cloned() else {
+        e.profil_en_attente = None;
+        return;
+    };
+    let (w, h) = (ui.w, ui.h);
+    ui.rect(0.0, 0.0, w, h, hex(0x04070e, 0.62));
+    let (pw, ph) = (300.0f32.min(w - 20.0), 146.0);
+    let (x, y) = ((w - pw) / 2.0, (h - ph) / 2.0);
+    ui.panel(x, y, pw, ph);
+    ui.center(x + pw / 2.0, y + 14.0, "PROFIL VERROUILLÉ", BRASS);
+    avatar(ui, x + 18.0, y + 32.0, 24.0, &p, true);
+    ui.text(x + 50.0, y + 36.0, &Ui::court(&p.nom, 22), CREAM);
+    ui.text(x + 50.0, y + 48.0, "Entrez le code PIN", DIM);
+    let f = (x + 18.0, y + 66.0, pw - 36.0, 20.0);
+    if ui.click && ui.over(f.0, f.1, f.2, f.3) {
+        e.focus = Champ::Code;
+    }
+    e.saisir_texte(&inp.text, Champ::Code, 8, true);
+    if inp.hit(KeyCode::Backspace) {
+        e.code.pop();
+    }
+    champ_saisie(ui, f.0, f.1, f.2, f.3, &e.code, "Code PIN", true, true, t);
+    if !e.message.is_empty() {
+        ui.text(
+            x + 18.0,
+            y + 92.0,
+            &Ui::court(&e.message, 42),
+            hex(0xe08a6a, 1.0),
+        );
+    } else {
+        ui.text(
+            x + 18.0,
+            y + 92.0,
+            "PIN local : protège le profil sur ce PC.",
+            [0.66, 0.72, 0.84, 0.8],
+        );
+    }
+    if ui.button(x + 18.0, y + ph - 34.0, 120.0, 22.0, "Annuler", true) || inp.hit(KeyCode::Escape)
+    {
+        e.profil_en_attente = None;
+        e.code.clear();
+        e.message.clear();
+        e.focus = Champ::Nom;
+    }
+    if ui.button(
+        x + pw - 138.0,
+        y + ph - 34.0,
+        120.0,
+        22.0,
+        "Déverrouiller",
+        true,
+    ) || inp.hit(KeyCode::Enter)
+    {
+        e.valider_code();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Onglets Jouer et Actualités (leur contenu arrive aux étapes suivantes)
+// ---------------------------------------------------------------------------
+
+fn ecran_jouer(ui: &mut Ui, e: &mut Etat, _inp: &Entrees) {
+    let (w, h) = (ui.w, ui.h);
+    let (x, y, pw, ph) = (16.0, 58.0, w - 32.0, h - 74.0);
+    ui.panel(x, y, pw, ph);
+    ui.text(x + 16.0, y + 14.0, "JOUER", BRASS);
+    if let Some(p) = e.profils.actif().cloned() {
+        ui.right(
+            x + pw - 16.0,
+            y + 14.0,
+            &format!("Profil : {}", Ui::court(&p.nom, 22)),
+            CREAM,
+        );
+        ui.rect(x + 12.0, y + 28.0, pw - 24.0, 1.0, LINE);
+        ui.text(x + 18.0, y + 44.0, "Versions du jeu", BRASS);
+        let texte = "Le launcher va lire versions.json et afficher ici les versions publiées : notes de mise à jour, version installée, bouton pour télécharger ou jouer.";
+        let mut ly = y + 62.0;
+        for l in ui.wrap(texte, pw - 40.0) {
+            ui.text(x + 18.0, ly, &l, DIM);
+            ly += 11.0;
+        }
+        ui.frame(x + 18.0, ly + 10.0, pw - 36.0, 76.0, LINE);
+        ui.center(
+            x + pw / 2.0,
+            ly + 34.0,
+            "Catalogue des versions — prochaine étape",
+            DIM,
+        );
+        ui.center(
+            x + pw / 2.0,
+            ly + 50.0,
+            "Les profils locaux sont prêts.",
+            TEAL,
+        );
+    }
+    if !e.message.is_empty() {
+        ui.text(
+            x + 18.0,
+            y + ph - 22.0,
+            &Ui::court(&e.message, 72),
+            if e.message_ok {
+                TEAL
+            } else {
+                hex(0xe08a6a, 1.0)
+            },
+        );
+    }
+}
+
+fn ecran_actualites(ui: &mut Ui, e: &mut Etat) {
+    let (w, h) = (ui.w, ui.h);
+    let (x, y, pw, ph) = (16.0, 58.0, w - 32.0, h - 74.0);
+    ui.panel(x, y, pw, ph);
+    ui.text(x + 16.0, y + 14.0, "ACTUALITÉS", BRASS);
+    ui.rect(x + 12.0, y + 28.0, pw - 24.0, 1.0, LINE);
+    let texte = "Les actualités du jeu, les nouveautés et les notes de version s'afficheront ici, avec une copie locale pour lire hors ligne.";
+    let mut ly = y + 46.0;
+    for l in ui.wrap(texte, pw - 40.0) {
+        ui.text(x + 18.0, ly, &l, DIM);
+        ly += 11.0;
+    }
+    let _ = e;
+    ui.center(
+        x + pw / 2.0,
+        ly + 26.0,
+        "Flux d'actualités — prochaine étape",
+        DIM,
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Dessin de l'écran courant
+// ---------------------------------------------------------------------------
+
+fn dessiner(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
+    fond(ui, t);
+    // création forcée quand aucun profil n'existe
+    if e.creer_ouvert || e.profils.liste.is_empty() {
+        barre_laterale(ui, e, t);
+        ecran_creation(ui, e, inp, t);
+        return;
+    }
+    barre_laterale(ui, e, t);
+    match e.onglet {
+        Onglet::Jouer => ecran_jouer(ui, e, inp),
+        Onglet::Actualites => ecran_actualites(ui, e),
+        Onglet::Profils => ecran_profils(ui, e, inp, t),
+    }
+    fenetre_pin(ui, e, inp, t);
+}
+
+// ---------------------------------------------------------------------------
+// Fenêtre et boucle d'événements
+// ---------------------------------------------------------------------------
+
+struct Fenetre {
+    win: Arc<Window>,
+    gfx: Gfx,
+    atlas: Atlas,
+    etat: Etat,
+    size: (u32, u32),
+    debut: Instant,
+    active: bool,
+}
+struct Appli {
+    inst: wgpu::Instance,
+    fenetre: Option<Fenetre>,
+    inp: Entrees,
+    erreur: Option<String>,
+}
+impl ApplicationHandler for Appli {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.fenetre.is_some() {
+            return;
+        }
+        let attr = Window::default_attributes()
+            .with_title("FANAL — Launcher")
+            .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
+            .with_min_inner_size(winit::dpi::LogicalSize::new(880.0, 540.0));
+        let win = match el.create_window(attr) {
+            Ok(w) => Arc::new(w),
+            Err(e) => {
+                self.erreur = Some(e.to_string());
+                el.exit();
+                return;
+            }
+        };
+        let atlas = Atlas::new();
+        let gfx = match Gfx::avec_fenetre(&self.inst, win.clone(), &atlas) {
+            Ok(g) => g,
+            Err(e) => {
+                self.erreur = Some(e);
+                el.exit();
+                return;
+            }
+        };
+        let size = win.inner_size();
+        self.fenetre = Some(Fenetre {
+            win,
+            gfx,
+            atlas,
+            etat: Etat::charger(),
+            size: (size.width, size.height),
+            debut: Instant::now(),
+            active: true,
+        });
+    }
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
+        let Some(f) = &mut self.fenetre else {
+            return;
+        };
+        match e {
+            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::Resized(s) => {
+                f.size = (s.width, s.height);
+                f.gfx.redimensionner(s.width, s.height);
+            }
+            WindowEvent::Focused(a) => f.active = a,
+            WindowEvent::CursorMoved { position, .. } => {
+                self.inp.mouse = (position.x as f32, position.y as f32);
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                if button == MouseButton::Left && state == ElementState::Pressed {
+                    self.inp.click = true;
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(k) = event.physical_key {
+                    if event.state == ElementState::Pressed
+                        && (!event.repeat || k == KeyCode::Backspace)
+                    {
+                        self.inp.pressed.push(k);
+                    }
+                }
+                if event.state == ElementState::Pressed {
+                    if let Some(t) = event.text {
+                        self.inp.text.push_str(&t);
+                    }
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                if f.size.0 == 0 || f.size.1 == 0 {
+                    return;
+                }
+                let (w, h) = f.size;
+                let mut ui = Ui::new(&f.atlas, w, h, self.inp.mouse);
+                ui.click = self.inp.click;
+                let t = f.debut.elapsed().as_secs_f32();
+                dessiner(&mut ui, &mut f.etat, &self.inp, t);
+                if f.etat.quitter {
+                    el.exit();
+                    return;
+                }
+                if f.active {
+                    let _ = f.gfx.rendre(&ui.v);
+                }
+                self.inp.click = false;
+                self.inp.text.clear();
+                self.inp.pressed.clear();
+            }
+            _ => {}
+        }
+    }
+    fn about_to_wait(&mut self, _: &ActiveEventLoop) {
+        // le faisceau et les étoiles animent le fond
+        if let Some(f) = &self.fenetre {
+            f.win.request_redraw();
+        }
+    }
+}
+
+/// Mode capture hors écran : `--capture fichier.png [--ecran creation|profils|pin|jouer|actualites] [--size 1280x720]`
+fn capture(args: &[String]) -> i32 {
+    let mut chemin: Option<PathBuf> = None;
+    let mut ecran = "profils".to_string();
+    let mut taille = (1280u32, 720u32);
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--capture" if i + 1 < args.len() => {
+                chemin = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--ecran" if i + 1 < args.len() => {
+                ecran = args[i + 1].clone();
+                i += 2;
+            }
+            "--size" if i + 1 < args.len() => {
+                if let Some((a, b)) = args[i + 1].split_once('x') {
+                    if let (Ok(a), Ok(b)) = (a.parse::<u32>(), b.parse::<u32>()) {
+                        taille = (a, b);
+                    }
+                }
+                i += 2;
+            }
+            _ => i += 1,
+        }
+    }
+    let Some(chemin) = chemin else {
+        eprintln!("usage : fanal-launcher --capture fichier.png [--ecran nom] [--size LxH]");
+        return 2;
+    };
+    let mut etat = Etat::charger();
+    // pour les captures : ne jamais écrire dans le dossier réel du joueur
+    etat.profils = Profils::default();
+    if ecran != "creation" {
+        let _ = etat.profils.creer("Rudy", 0, "");
+        let _ = etat.profils.creer("Maëlle", 1, "2468");
+        etat.profils.actif = Some("rudy".into());
+    }
+    etat.onglet = match ecran.as_str() {
+        "actualites" => Onglet::Actualites,
+        "profils" | "pin" => Onglet::Profils,
+        _ => Onglet::Jouer,
+    };
+    if ecran == "pin" {
+        etat.profil_en_attente = Some("ma-lle".into());
+    }
+    if ecran == "creation" {
+        etat.creer_ouvert = true;
+    }
+    let atlas = Atlas::new();
+    let inst = Gfx::instance();
+    let mut g = match Gfx::sans_fenetre(&inst, taille.0, taille.1, &atlas) {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("capture impossible : {e}");
+            return 1;
+        }
+    };
+    let mut ui = Ui::new(&atlas, taille.0, taille.1, (-100.0, -100.0));
+    let inp = Entrees::default();
+    dessiner(&mut ui, &mut etat, &inp, 1.4);
+    match g.capturer(&ui.v, &chemin) {
+        Ok(()) => {
+            println!("capture : {}", chemin.display());
+            0
+        }
+        Err(e) => {
+            eprintln!("capture impossible : {e}");
+            1
+        }
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--capture") {
+        std::process::exit(capture(&args));
+    }
+    if args.iter().any(|a| a == "--version") {
+        println!("Fanal Launcher {}", env!("CARGO_PKG_VERSION"));
+        std::process::exit(0);
+    }
+    let el = EventLoop::new().expect("boucle d'événements");
+    el.set_control_flow(ControlFlow::Poll);
+    let mut appli = Appli {
+        inst: Gfx::instance(),
+        fenetre: None,
+        inp: Entrees::default(),
+        erreur: None,
+    };
+    let _ = el.run_app(&mut appli);
+    if let Some(e) = appli.erreur {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}

@@ -7,6 +7,9 @@ license = "MIT"
 authors = ["Rudy Gimenez <rudy.gimenez.perso@gmail.com>"]
 repository = "https://github.com/RudyOfficiel/Fanal-Voxel"
 
+[workspace]
+members = ["launcher"]
+
 [features]
 # essais automatiques : jamais dans le jeu distribué
 robot = []

@@ -27,6 +27,8 @@ jobs:
         run: cargo clippy --locked -- -D warnings
       - name: Clippy, avec le robot
         run: cargo clippy --locked --features robot -- -D warnings
+      - name: Clippy du launcher
+        run: cargo clippy --locked -p fanal-launcher -- -D warnings
   tests-linux:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -36,6 +38,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Tests sans GPU
         run: cargo test --locked
+      - name: Tests du launcher
+        run: cargo test --locked -p fanal-launcher
   fumee-robot:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -67,3 +71,5 @@ jobs:
         run: cargo test --locked --release
       - name: Compilation du jeu livré
         run: cargo build --release --locked
+      - name: Compilation du launcher
+        run: cargo build --release --locked -p fanal-launcher
