@@ -2356,7 +2356,6 @@ fn hud(ui: &mut Ui, g: &Game, debug: bool, fps: f32, r: &Renderer) {
     if !g.meta.creative {
         vitals(ui, g, cx, h - 37.0);
     }
-    tide(ui, g);
     compass(ui, g);
     // étape en cours, puis annonce quand elle est franchie
     if let (Some((i, t)), None) = (g.fait, g.open) {
@@ -2613,64 +2612,6 @@ fn vitals(ui: &mut Ui, g: &Game, cx: f32, y: f32) {
             [0.05, 0.02, 0.12, v],
         );
     }
-}
-/// Échelle de la marée : altitude de l'encre par rapport au joueur.
-fn tide(ui: &mut Ui, g: &Game) {
-    let (lvl, d) = g.ink();
-    let t = env::tod(g.time);
-    let (x, y, h) = (ui.w - 14.0, 24.0, 70.0);
-    // cadran du jour
-    let a = (t - 0.25) * std::f32::consts::TAU;
-    let (cx, cy) = (ui.w - 13.0, 13.0);
-    let (dx, dy) = (-(a.cos()) * 8.0, -(a.sin()) * 8.0);
-    ui.rect(cx - 10.0, cy, 21.0, 1.0, hex(0x7e88a4, 0.7));
-    ui.rect(
-        cx + dx.round() - 1.0,
-        cy + dy.round() - 1.0,
-        3.0,
-        3.0,
-        if dy < 0.0 {
-            hex(0xffd76a, 1.0)
-        } else {
-            hex(0x7a5a2c, 0.8)
-        },
-    );
-    ui.rect(
-        cx - dx.round() - 1.0,
-        cy - dy.round() - 1.0,
-        3.0,
-        3.0,
-        if dy > 0.0 {
-            hex(0xe8eefc, 1.0)
-        } else {
-            hex(0x4a5778, 0.6)
-        },
-    );
-    if d < 0.02
-        || g.world.sky_light(
-            g.pl.pos.x.floor() as i32,
-            g.pl.pos.y as i32 + 1,
-            g.pl.pos.z.floor() as i32,
-        ) < 3
-    {
-        return;
-    }
-    let rel = (lvl as f64 - g.pl.pos.y) as f32;
-    if rel < -24.0 {
-        return;
-    }
-    let al = (d * 3.0).min(1.0);
-    ui.rect(x, y, 6.0, h, [0.06, 0.08, 0.15, 0.7 * al]);
-    let k = (0.5 + rel / 40.0).clamp(0.02, 1.0);
-    ui.grad(
-        x + 1.0,
-        y + 1.0 + (h - 2.0) * (1.0 - k),
-        4.0,
-        (h - 2.0) * k,
-        [0.50, 0.40, 0.95, al],
-        [0.14, 0.09, 0.30, al],
-    );
-    ui.rect(x - 3.0, y + h * 0.5, 12.0, 1.0, [1.0, 0.95, 0.8, al]);
 }
 /// Petite tour de phare (8 px de haut, 5 de large), centrée sur `x`.
 fn icone_tour(ui: &mut Ui, x: f32, top: f32, col: crate::ui::Col, lit: bool, a: f32) {
