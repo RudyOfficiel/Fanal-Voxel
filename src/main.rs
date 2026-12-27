@@ -60,6 +60,8 @@ use winit::application::ApplicationHandler;
 use winit::event::*;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
+#[cfg(windows)]
+use winit::platform::windows::WindowAttributesExtWindows;
 use winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowId};
 
 struct Win {
@@ -115,10 +117,15 @@ impl ApplicationHandler for Main {
             return;
         }
         let mk = || -> Result<Win, String> {
+            let ic = icon();
             let attr = Window::default_attributes()
                 .with_title("FANAL")
                 .with_inner_size(winit::dpi::LogicalSize::new(1600.0, 900.0))
-                .with_window_icon(icon());
+                .with_window_icon(ic.clone());
+            // sous Windows, with_window_icon ne règle que la petite icône (barre de titre) :
+            // la barre des tâches lit l'icône « taskbar » (ICON_BIG), à donner à part.
+            #[cfg(windows)]
+            let attr = attr.with_taskbar_icon(ic);
             let win = Arc::new(el.create_window(attr).map_err(|e| e.to_string())?);
             let surf = self
                 .inst

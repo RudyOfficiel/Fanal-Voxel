@@ -38,7 +38,9 @@ use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{Window, WindowId};
+#[cfg(windows)]
+use winit::platform::windows::WindowAttributesExtWindows;
+use winit::window::{Icon, Window, WindowId};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Onglet {
@@ -1696,15 +1698,47 @@ struct Appli {
     inp: Entrees,
     erreur: Option<String>,
 }
+/// Icône FANAL (barre de titre et barre des tâches), réduite depuis le PNG 1024×1024 du dépôt.
+fn icone() -> Option<Icon> {
+    const PNG: &[u8] = include_bytes!("../../outils/paquets/icone.png");
+    let mut dec = png::Decoder::new(PNG);
+    dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut lecteur = dec.read_info().ok()?;
+    let mut buf = vec![0u8; lecteur.output_buffer_size()];
+    let info = lecteur.next_frame(&mut buf).ok()?;
+    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+        return None;
+    }
+    let (l, h) = (info.width as usize, info.height as usize);
+    if l == 0 || h == 0 {
+        return None;
+    }
+    // réduction au plus proche voisin : le dessin est une grille de pixels nets
+    let n = 64usize;
+    let mut px = vec![0u8; n * n * 4];
+    for y in 0..n {
+        for x in 0..n {
+            let s = ((y * h / n) * l + x * l / n) * 4;
+            let o = (y * n + x) * 4;
+            px[o..o + 4].copy_from_slice(&buf[s..s + 4]);
+        }
+    }
+    Icon::from_rgba(px, n as u32, n as u32).ok()
+}
 impl ApplicationHandler for Appli {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.fenetre.is_some() {
             return;
         }
+        let ic = icone();
         let attr = Window::default_attributes()
             .with_title("FANAL — Launcher")
             .with_inner_size(winit::dpi::LogicalSize::new(800.0, 450.0))
-            .with_min_inner_size(winit::dpi::LogicalSize::new(640.0, 360.0));
+            .with_min_inner_size(winit::dpi::LogicalSize::new(640.0, 360.0))
+            .with_window_icon(ic.clone());
+        // sous Windows, la barre des tâches lit l'icône « taskbar » (ICON_BIG), réglée à part.
+        #[cfg(windows)]
+        let attr = attr.with_taskbar_icon(ic);
         let win = match el.create_window(attr) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -1933,6 +1967,14 @@ mod verrou_essai {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icone_fanal_valide() {
+        assert!(
+            icone().is_some(),
+            "le PNG d'icône du dépôt donne une icône winit valide"
+        );
+    }
 
     #[test]
     fn profil_actif_avec_pin_redemande_le_code_au_demarrage() {
