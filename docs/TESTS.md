@@ -27,7 +27,7 @@ cargo test --locked
 
 Aucun matériel particulier n'est nécessaire. C'est la commande que la CI lance sous Linux et Windows.
 
-Le launcher a ses propres tests unitaires (profils et PIN, cache du manifeste et des actualités, relecture de `versions.json` et `actualites.json`, SHA-256, CRC-32, extraction ZIP rangée et dégonflée, refus du zip-slip, du CRC abîmé, du repère robot et des empreintes fausses, sauvegarde des mondes avant changement de version) :
+Le launcher a ses propres tests unitaires (profils et PIN, cache du manifeste et des actualités, relecture de `versions.json` et `actualites.json`, validation du bloc launcher, comparaison des versions, vérification horaire des mises à jour, SHA-256, CRC-32, extraction ZIP rangée et dégonflée, refus du zip-slip, du CRC abîmé, du repère robot et des empreintes fausses, sauvegarde des mondes avant changement de version) :
 
 ```sh
 cargo test --locked -p fanal-launcher

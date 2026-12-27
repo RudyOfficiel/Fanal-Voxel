@@ -2,6 +2,13 @@
   "schema": 1,
   "entrees": [
     {
+      "id": "v1.4.0-verif-horaire",
+      "date": "2026-12-27",
+      "titre": "FANAL v1.4.0 : le launcher vérifie ses mises à jour",
+      "version": "1.4.0",
+      "texte": "Le launcher vérifie désormais toutes les heures si une nouvelle release est sortie. L'onglet Jouer indique « Jeu à jour » ou la version disponible, et la barre du haut montre la version du launcher avec « MAJ » quand une version plus récente est publiée.\n\nChaque release publie dans versions.json la version, la taille et l'empreinte SHA-256 de Fanal-Launcher-Windows.exe pour permettre cette comparaison. Le launcher ne se met pas à jour tout seul : il signale la nouvelle version, et le bouton Installer le launcher du site pointe toujours sur la dernière.\n\nCette version rassemble aussi les corrections du rapport d'analyse : validation réseau côté hôte, sauvegarde zlib bornée, réglages bornés, option Journées plus courtes, carnet sans ruines, PIN itéré et redemandé au démarrage, listes défilantes, site avec CSP et menu mobile au clavier."
+    },
+    {
       "id": "v1.3.0-site",
       "date": "2026-12-27",
       "titre": "FANAL v1.3.0 : le site du jeu et la release complète",

@@ -2,7 +2,7 @@
 
 Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance : 18:34:00.
 
-Cet historique garde les **33 versions** publiées (v0.1.0 → v1.3.0) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
+Cet historique garde les **34 versions** publiées (v0.1.0 → v1.4.0) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
 
 Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'architecture](docs/ARCHITECTURE.md), [les tests](docs/TESTS.md) et le [rapport d'analyse](RAPPORT-ANALYSE.md). Les images de référence sont dans [`captures/`](captures/).
 
@@ -252,3 +252,14 @@ Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'a
   - **Mouvement réduit et sans JavaScript** : les animations s'arrêtent si le système le demande ; le contenu reste lisible sans JavaScript.
 - **Aussi** : site statique dans `site/` du même dépôt, servi par GitHub Pages (`.github/workflows/pages.yml`) ; `outils/site/verifier.py` contrôle fichiers, liens, ressources et fraîcheur de la police, et tourne en CI ; `outils/paquets/site_zip.py` fabrique `Fanal-site-<version>.zip` ; README, architecture, tests et guide de contribution mis à jour.
 - **Défauts connus** : le site a été vérifié dans un navigateur automatisé (Chromium) sur ordinateur, tablette et téléphone, mais pas sur téléphone réel ni sur Firefox ou Safari ; le launcher n'a toujours pas été essayé dans une vraie fenêtre sur deux PC physiques ni avec un vrai téléchargement GitHub ; le launcher n'est pas signé (avertissement SmartScreen possible au premier lancement).
+
+## v1.4.0 — Vérifications horaires et finitions
+
+- **Date** : 27 décembre 2026 (hors défi)
+- **Visible** : le launcher vérifie tout seul, toutes les heures, si une nouvelle release est sortie, et le dit clairement. Dans l'onglet Jouer, l'en-tête affiche « Jeu à jour · v1.4.0 » ou « Jeu : v1.4.0 disponible ». Dans la barre du haut, la version du launcher s'affiche (`LAUNCHER 0.2.0`) et ajoute `· MAJ <version>` quand `versions.json` annonce un launcher plus récent. La vérification de départ, le bouton Actualiser et F5 font la même comparaison ; une vérification horaire silencieuse n'écrase pas le message en cours, sauf s'il y a du nouveau.
+- **Launcher 0.2.0** : `versions.json` porte désormais un bloc `launcher` (version, taille et SHA-256 de `Fanal-Launcher-Windows.exe`), rempli par la CI à chaque release. Le launcher compare sa propre version à celle de ce bloc ; il signale une mise à jour mais ne se remplace pas tout seul et ne télécharge rien sans clic.
+- **Jeu et robustesse** : validation côté hôte des coffres, fourneaux et créatures des invités, contrôle de l'adresse source UDP, sauvegarde zlib bornée, réglages bornés, option « Journées plus courtes » (× 1,4), mélodies malformées sans panique, carnet sans étapes impossibles dans un monde sans ruines.
+- **Launcher** : PIN itéré en 10 000 tours SHA-256 et redemandé au démarrage, téléchargements limités à HTTPS avec taille et durée bornées, listes défilantes (molette et boutons Haut/Bas), `profils.json` assaini, mise en page corrigée en 1080p et 1440×900.
+- **Site** : CSP, focus du menu mobile au clavier, boutons de la visionneuse sur petits écrans, alt et légende du Multijoueur, adresses de release vérifiées ; le site a été contrôlé dans Chromium.
+- **Aussi** : scénario robot `contenu` ajouté à la CI, actions GitHub épinglées par SHA, rapport d'analyse marqué historique, TODO et TESTS mis à jour.
+- **Défauts connus** : le launcher signale une nouvelle version mais ne se remplace pas tout seul ; il n'est pas signé (avertissement SmartScreen possible) et n'a toujours pas été essayé dans une vraie fenêtre sur deux PC physiques avec un vrai téléchargement GitHub ; le site n'a pas été testé sur Firefox ni Safari.

@@ -39,7 +39,7 @@ FANAL est un jeu original écrit en **Rust** avec **wgpu** (Vulkan ou DirectX 12
 
 Le jeu n'a pas de signature payante chez Microsoft, d'où un avertissement possible au premier lancement : *Informations complémentaires* → *Exécuter quand même*. L'installateur installe le jeu dans `%LOCALAPPDATA%\Programs\Fanal`.
 
-Chaque release fournit aussi `Fanal-Launcher-Windows.exe` (le launcher séparé décrit ci-dessous), un ZIP portable par version, un fichier `versions.json` (liste des versions, notes, taille et SHA-256 du ZIP) et `Fanal-site-<version>.zip` (copie du site statique). Le launcher et les outils s'appuient sur ce manifeste ; il est mis à jour automatiquement par la CI à chaque tag `v*`.
+Chaque release fournit aussi `Fanal-Launcher-Windows.exe` (le launcher séparé décrit ci-dessous), un ZIP portable par version, un fichier `versions.json` (liste des versions, notes, taille et SHA-256 du ZIP, plus la version du launcher) et `Fanal-site-<version>.zip` (copie du site statique). Le launcher et les outils s'appuient sur ce manifeste ; il est mis à jour automatiquement par la CI à chaque tag `v*`.
 
 Le [site du jeu](https://rudofficiel.github.io/Fanal-Voxel/) installe le launcher en un clic : son bouton **Installer le launcher** pointe toujours vers la dernière release publiée (`releases/latest`), sans modification du site.
 
@@ -57,11 +57,12 @@ Le lien de téléchargement pointe vers la dernière release GitHub. Hors de Git
 - **Mondes séparés** : chaque profil possède son dossier `profils\<id>\mondes`. Au lancement, le launcher transmet ce dossier au jeu avec la variable `FANAL_MONDES`.
 - **Actualités** : l'onglet Actualités lit `actualites.json` et garde une copie locale pour lire hors ligne. Le bouton **Actualiser** (ou F5) relit les fichiers du dépôt.
 - **Versions** : l'onglet Jouer liste les versions publiées dans `versions.json` (titre, date, notes) et reconnaît celles déjà installées. **Installer** télécharge le ZIP portable, vérifie sa taille et son SHA-256, puis l'extrait dans `versions\<version>\Fanal.exe`. **Jouer** lance la version choisie avec le profil actif.
+- **Mises à jour** : toutes les heures, comme au lancement et avec **Actualiser** (F5), le launcher relit `versions.json` et compare la dernière version publiée au jeu installé (« Jeu à jour · vX » ou « Jeu : vX disponible »). La barre du haut affiche `LAUNCHER 0.2.0` et ajoute `· MAJ <version>` si `versions.json` annonce un launcher plus récent ; il signale la mise à jour sans se remplacer tout seul.
 - **Sauvegarde automatique** : quand un profil change de version, ses mondes sont d'abord copiés dans `sauvegardes\<id>\<horodatage>-v<ancienne>-vers-v<nouvelle>\`.
 
 Le dossier de données est `%LOCALAPPDATA%\FanalLauncher` sous Windows (surcharge possible avec `FANAL_LAUNCHER_DOSSIER`). Il contient `profils.json`, `profils\`, `versions\`, `sauvegardes\` et `cache\`. Le code source du launcher est dans `launcher/` : `cargo build --release --locked -p fanal-launcher`. Ses captures d'écran hors fenêtre se font avec `--capture fichier.png --ecran creation|profils|pin|jouer|actualites`.
 
-Limites actuelles : le launcher vise Windows 10/11 64 bits. Sur ce dépôt, il a été vérifié par compilation, tests unitaires et captures hors écran ; il n'a pas encore été essayé sur deux PC physiques ni avec un vrai téléchargement GitHub dans une fenêtre.
+Limites actuelles : le launcher vise Windows 10/11 64 bits. Il signale une nouvelle version de lui-même mais ne se remplace pas tout seul. Sur ce dépôt, il a été vérifié par compilation, tests unitaires et captures hors écran ; il n'a pas encore été essayé sur deux PC physiques ni avec un vrai téléchargement GitHub dans une fenêtre.
 
 ## Site web
 

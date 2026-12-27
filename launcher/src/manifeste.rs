@@ -31,6 +31,19 @@ pub struct Version {
     #[serde(default)]
     pub windows_x64: Option<PaquetWindows>,
 }
+/// Paquet du launcher publié dans la même release que le jeu : permet à un launcher
+/// plus ancien de savoir qu'une version plus récente existe.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct PaquetLauncher {
+    pub version: String,
+    #[serde(default)]
+    pub file: String,
+    pub url: String,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub sha256: String,
+}
 fn schema_un() -> u32 {
     1
 }
@@ -42,6 +55,8 @@ pub struct Manifeste {
     pub updated: String,
     #[serde(default)]
     pub versions: Vec<Version>,
+    #[serde(default)]
+    pub launcher: Option<PaquetLauncher>,
 }
 impl Default for Manifeste {
     fn default() -> Self {
@@ -49,6 +64,7 @@ impl Default for Manifeste {
             schema: 1,
             updated: String::new(),
             versions: vec![],
+            launcher: None,
         }
     }
 }
@@ -126,6 +142,35 @@ pub fn trier_versions(m: &mut Manifeste) {
     });
     m.versions
         .sort_by_key(|v| std::cmp::Reverse(cle_version(&v.version)));
+    if let Some(l) = &m.launcher {
+        let ok = version_valide(&l.version)
+            && url_https_valide(&l.url)
+            && l.file.ends_with(".exe")
+            && !l.file.contains('/')
+            && !l.file.contains('\\')
+            && !l.file.contains("..")
+            && l.sha256.len() == 64
+            && l.sha256.chars().all(|c| c.is_ascii_hexdigit())
+            && l.size > 0;
+        if !ok {
+            m.launcher = None;
+        }
+    }
+}
+
+/// Version la plus récente du jeu publiée dans le manifeste.
+pub fn derniere_version(m: &Manifeste) -> Option<&Version> {
+    m.versions
+        .iter()
+        .filter(|v| version_valide(&v.version))
+        .max_by_key(|v| cle_version(&v.version))
+}
+
+/// Vrai si `actuelle` est au moins aussi récente que `publiee`.
+pub fn version_a_jour(actuelle: &str, publiee: &str) -> bool {
+    version_valide(actuelle)
+        && version_valide(publiee)
+        && cle_version(actuelle) >= cle_version(publiee)
 }
 
 pub fn dossier_cache() -> PathBuf {
@@ -436,6 +481,7 @@ mod tests {
                     windows_x64: None,
                 },
             ],
+            launcher: None,
         };
         trier_versions(&mut m);
         assert_eq!(
@@ -503,6 +549,7 @@ mod tests {
                     sha256: "c".repeat(64),
                 }),
             }],
+            launcher: None,
         };
         std::fs::write(&src, serde_json::to_string(&m).unwrap()).unwrap();
         std::env::set_var("FANAL_LAUNCHER_MANIFESTE", &src);
@@ -573,9 +620,76 @@ mod tests {
                     sha256: "a".repeat(64),
                 }),
             }],
+            launcher: None,
         };
         trier_versions(&mut m);
         assert!(m.versions.is_empty(), "adresse HTTP refusée");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn version_launcher_et_derniere_version() {
+        let mut m = Manifeste {
+            schema: 1,
+            updated: String::new(),
+            versions: vec![Version {
+                version: "1.3.0".into(),
+                tag: "v1.3.0".into(),
+                date: String::new(),
+                title: String::new(),
+                channel: String::new(),
+                notes: String::new(),
+                windows_x64: None,
+            }],
+            launcher: Some(PaquetLauncher {
+                version: "0.2.0".into(),
+                file: "Fanal-Launcher-Windows.exe".into(),
+                url: "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.4.0/Fanal-Launcher-Windows.exe".into(),
+                size: 100,
+                sha256: "c".repeat(64),
+            }),
+        };
+        trier_versions(&mut m);
+        assert_eq!(
+            m.launcher.as_ref().map(|l| l.version.as_str()),
+            Some("0.2.0")
+        );
+        assert!(version_a_jour("0.2.0", "0.2.0"));
+        assert!(version_a_jour("0.10.0", "0.9.0"));
+        assert!(!version_a_jour("0.1.0", "0.2.0"));
+        assert!(!version_a_jour("pas-une-version", "0.2.0"));
+        assert_eq!(
+            derniere_version(&m).map(|v| v.version.as_str()),
+            Some("1.3.0")
+        );
+        // un bloc launcher invalide est écarté
+        for mauvais in [
+            PaquetLauncher {
+                version: "../evade".into(),
+                file: "Fanal-Launcher-Windows.exe".into(),
+                url: "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.4.0/Fanal-Launcher-Windows.exe".into(),
+                size: 100,
+                sha256: "c".repeat(64),
+            },
+            PaquetLauncher {
+                version: "0.2.0".into(),
+                file: "Fanal-Launcher-Windows.exe".into(),
+                url: "http://example.org/Fanal-Launcher-Windows.exe".into(),
+                size: 100,
+                sha256: "c".repeat(64),
+            },
+            PaquetLauncher {
+                version: "0.2.0".into(),
+                file: "Fanal-Launcher-Windows.exe".into(),
+                url: "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.4.0/Fanal-Launcher-Windows.exe".into(),
+                size: 0,
+                sha256: "c".repeat(64),
+            },
+        ] {
+            let mut m = m.clone();
+            m.launcher = Some(mauvais);
+            trier_versions(&mut m);
+            assert!(m.launcher.is_none(), "bloc launcher invalide écarté");
+        }
     }
 }

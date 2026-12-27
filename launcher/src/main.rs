@@ -16,10 +16,23 @@ enum MessageTache {
     Etape(String),
     Fini(Result<PathBuf, String>),
 }
+/// Intervalle entre deux vérifications automatiques de mise à jour : une heure.
+const VERIF_INTERVALLE: Duration = Duration::from_secs(3600);
+
+/// État de mise à jour : dernière version publiée comparée au jeu installé,
+/// et version de ce launcher comparée à celle du manifeste.
+#[derive(Clone, Debug, PartialEq)]
+struct Bilan {
+    jeu_publie: Option<String>,
+    jeu_a_jour: bool,
+    launcher_actuel: String,
+    launcher_publie: Option<String>,
+    launcher_a_jour: bool,
+}
 use profils::{Profil, Profils, TEINTES};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use ui::{hex, Atlas, Ui, BRASS, CREAM, DIM, LINE, TEAL};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, WindowEvent};
@@ -76,6 +89,8 @@ struct Etat {
     version_choisie: Option<String>,
     actu_sel: usize,
     actualisation: Option<mpsc::Receiver<Result<(Manifeste, Actualites), String>>>,
+    actualisation_auto: bool,
+    derniere_verif: Option<Instant>,
     tache: Option<mpsc::Receiver<MessageTache>>,
     statut: String,
     statut_ok: bool,
@@ -127,6 +142,8 @@ impl Etat {
             version_choisie: None,
             actu_sel: 0,
             actualisation: None,
+            actualisation_auto: false,
+            derniere_verif: Some(Instant::now()),
             tache: None,
             statut: String::new(),
             statut_ok: true,
@@ -177,15 +194,82 @@ impl Etat {
         }
         self.version_choisie = Some(v[0].version.clone());
     }
+    /// Compare le manifeste aux versions installées et à la version de ce launcher.
+    fn bilan(&self) -> Bilan {
+        let jeu_publie = manifeste::derniere_version(&self.manifeste).map(|v| v.version.clone());
+        let jeu_installee = manifeste::versions_installees().into_iter().next();
+        let jeu_a_jour = match (&jeu_publie, &jeu_installee) {
+            (None, _) => true,
+            (Some(p), Some(i)) => manifeste::version_a_jour(i, p),
+            (Some(_), None) => false,
+        };
+        let launcher_actuel = env!("CARGO_PKG_VERSION").to_string();
+        let launcher_publie = self.manifeste.launcher.as_ref().map(|l| l.version.clone());
+        let launcher_a_jour = launcher_publie
+            .as_deref()
+            .is_none_or(|p| manifeste::version_a_jour(&launcher_actuel, p));
+        Bilan {
+            jeu_publie,
+            jeu_a_jour,
+            launcher_actuel,
+            launcher_publie,
+            launcher_a_jour,
+        }
+    }
+    /// Texte court de l'état du jeu pour l'en-tête de l'onglet Jouer.
+    fn texte_jeu(&self, b: &Bilan) -> String {
+        match (&b.jeu_publie, b.jeu_a_jour) {
+            (None, _) => "Jeu : versions indisponibles".into(),
+            (Some(p), true) => format!("Jeu à jour · v{p}"),
+            (Some(p), false) => format!("Jeu : v{p} disponible"),
+        }
+    }
+    /// Texte court de la version du launcher pour la barre du haut.
+    fn texte_launcher(&self, b: &Bilan) -> String {
+        match &b.launcher_publie {
+            Some(p) if !b.launcher_a_jour => {
+                format!("LAUNCHER {} · MAJ {p}", b.launcher_actuel)
+            }
+            _ => format!("LAUNCHER {}", b.launcher_actuel),
+        }
+    }
+    /// Phrase de statut après une actualisation.
+    fn resume_maj(&self, b: &Bilan) -> String {
+        let mut maj: Vec<String> = vec![];
+        if !b.jeu_a_jour {
+            if let Some(p) = &b.jeu_publie {
+                maj.push(format!("jeu v{p}"));
+            }
+        }
+        if !b.launcher_a_jour {
+            if let Some(p) = &b.launcher_publie {
+                maj.push(format!("launcher v{p}"));
+            }
+        }
+        if !maj.is_empty() {
+            return format!("Mise à jour disponible : {}.", maj.join(", "));
+        }
+        match &b.jeu_publie {
+            Some(p) => format!("À jour · jeu v{p}, launcher v{}.", b.launcher_actuel),
+            None if self.manifeste.versions.is_empty() => {
+                "Aucune version publiée dans versions.json pour l'instant.".into()
+            }
+            None => format!("À jour · launcher v{}.", b.launcher_actuel),
+        }
+    }
     /// Lance la lecture de versions.json et actualites.json dans un fil, sans bloquer l'interface.
     fn lancer_actualisation(&mut self) {
-        if self.actualisation.is_some() {
+        self.lancer_actualisation_mode(false);
+    }
+    fn lancer_actualisation_mode(&mut self, auto: bool) {
+        if self.actualisation.is_some() || (auto && self.tache.is_some()) {
             return;
         }
-        if self.tache.is_none() {
+        if !auto && self.tache.is_none() {
             self.statut = "Actualisation en cours…".into();
             self.statut_ok = true;
         }
+        self.actualisation_auto = auto;
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let res = match manifeste::rafraichir_manifeste() {
@@ -202,6 +286,23 @@ impl Etat {
         });
         self.actualisation = Some(rx);
     }
+    /// Vérifie toutes les heures si une nouvelle release du jeu ou du launcher est sortie.
+    fn verif_horaire(&mut self) {
+        self.verif_horaire_a(Instant::now());
+    }
+    fn verif_horaire_a(&mut self, maintenant: Instant) {
+        let Some(t) = self.derniere_verif else {
+            return;
+        };
+        if maintenant.saturating_duration_since(t) < VERIF_INTERVALLE {
+            return;
+        }
+        if self.tache.is_some() || self.actualisation.is_some() {
+            return;
+        }
+        self.derniere_verif = Some(maintenant);
+        self.lancer_actualisation_mode(true);
+    }
     /// Regarde si le fil d'actualisation a fini (sans attendre).
     fn poll_actualisation(&mut self) {
         let recu = match &self.actualisation {
@@ -216,7 +317,10 @@ impl Etat {
         };
         match recu {
             Some(Some(Ok((m, a)))) => {
+                let auto = self.actualisation_auto;
                 self.actualisation = None;
+                self.actualisation_auto = false;
+                self.derniere_verif = Some(Instant::now());
                 self.manifeste = m;
                 self.actualites = a.entrees;
                 if self.actu_sel >= self.actualites.len() {
@@ -231,20 +335,21 @@ impl Etat {
                     self.choisir_version_defaut();
                 }
                 if self.tache.is_none() {
-                    self.statut = if self.manifeste.versions.is_empty() {
-                        "Aucune version publiée dans versions.json pour l'instant.".into()
-                    } else {
-                        format!(
-                            "À jour · {} version(s) publiée(s)",
-                            self.manifeste.versions.len()
-                        )
-                    };
-                    self.statut_ok = true;
+                    let b = self.bilan();
+                    let maj = !b.jeu_a_jour || !b.launcher_a_jour;
+                    // une vérification horaire silencieuse ne remplace le statut que s'il y a du nouveau
+                    if !auto || maj || self.statut.is_empty() {
+                        self.statut = self.resume_maj(&b);
+                        self.statut_ok = true;
+                    }
                 }
             }
             Some(Some(Err(e))) => {
+                let auto = self.actualisation_auto;
                 self.actualisation = None;
-                if self.tache.is_none() {
+                self.actualisation_auto = false;
+                self.derniere_verif = Some(Instant::now());
+                if !auto && self.tache.is_none() {
                     let cache = if self.manifeste.versions.is_empty() && self.actualites.is_empty()
                     {
                         ""
@@ -881,19 +986,32 @@ fn barre_laterale(ui: &mut Ui, e: &mut Etat, t: f32) {
     ui.rect(0.0, 0.0, w, 46.0, hex(0x070c18, 0.72));
     ui.rect(0.0, 46.0, w, 1.0, hex(0x4a5778, 0.55));
     // marque
+    let bilan = e.bilan();
+    let txt_launcher = e.texte_launcher(&bilan);
     ui.text_k(18.0, 11.0, "FANAL", BRASS, 1.7, true);
-    ui.text(95.0, 21.0, "LAUNCHER", DIM);
     ui.text(95.0, 11.0, "veilleur de nuit", [0.62, 0.68, 0.82, 0.80]);
+    ui.text(
+        95.0,
+        21.0,
+        &txt_launcher,
+        if bilan.launcher_a_jour { DIM } else { BRASS },
+    );
     // pastille de la lampe
     let puls = 0.55 + 0.35 * (t * 1.8).sin();
-    ui.rect(159.0, 13.0, 4.0, 4.0, hex(0xffd76a, puls));
+    ui.rect(
+        95.0 + ui.width("veilleur de nuit") + 4.0,
+        13.0,
+        4.0,
+        4.0,
+        hex(0xffd76a, puls),
+    );
     // onglets
     let labels = [
         (Onglet::Jouer, "Jouer"),
         (Onglet::Actualites, "Actualités"),
         (Onglet::Profils, "Profils"),
     ];
-    let mut x = 228.0;
+    let mut x = (95.0 + ui.width(&txt_launcher) + 14.0).max(228.0);
     for (onglet, label) in labels {
         let bw = ui.width(label) + 24.0;
         let actif = e.onglet == onglet && e.profils.actif().is_some() && !e.creer_ouvert;
@@ -1198,6 +1316,19 @@ fn ecran_jouer(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
     let (x, y, pw, ph) = (16.0, 58.0, w - 32.0, h - 74.0);
     ui.panel(x, y, pw, ph);
     ui.text(x + 16.0, y + 14.0, "JOUER", BRASS);
+    let bilan = e.bilan();
+    ui.text(
+        x + 76.0,
+        y + 14.0,
+        &e.texte_jeu(&bilan),
+        if bilan.jeu_publie.is_some() && bilan.jeu_a_jour {
+            TEAL
+        } else if bilan.jeu_publie.is_some() {
+            BRASS
+        } else {
+            DIM
+        },
+    );
     if ui.button(x + pw - 104.0, y + 8.0, 88.0, 18.0, "Actualiser", true) || inp.hit(KeyCode::F5) {
         e.lancer_actualisation();
     }
@@ -1527,6 +1658,7 @@ fn ecran_actualites(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
 // ---------------------------------------------------------------------------
 
 fn dessiner(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
+    e.verif_horaire();
     e.poll_actualisation();
     e.poll_tache();
     fond(ui, t);
@@ -1901,5 +2033,97 @@ mod tests {
         );
         // liste courte : aucun bouton
         assert_eq!(pager(&mut ui_bas, 0.0, 0.0, 0, 4, 6), None);
+    }
+
+    #[test]
+    fn verif_horaire_detecte_les_mises_a_jour() {
+        let _g = crate::verrou_essai::VERROU.lock().unwrap();
+        let d = std::env::temp_dir().join(format!("fanal-launcher-horaire-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::env::set_var("FANAL_LAUNCHER_DOSSIER", &d);
+        let manifeste = serde_json::json!({
+            "schema": 1,
+            "updated": "2026-12-27",
+            "versions": [{
+                "version": "9.8.0",
+                "tag": "v9.8.0",
+                "date": "2026-12-27",
+                "title": "Essai",
+                "channel": "stable",
+                "notes": "note",
+                "windows_x64": {
+                    "file": "Fanal-9.8.0-windows-x64.zip",
+                    "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v9.8.0/Fanal-9.8.0-windows-x64.zip",
+                    "size": 10,
+                    "sha256": "a".repeat(64)
+                }
+            }],
+            "launcher": {
+                "version": "9.9.9",
+                "file": "Fanal-Launcher-Windows.exe",
+                "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v9.8.0/Fanal-Launcher-Windows.exe",
+                "size": 10,
+                "sha256": "b".repeat(64)
+            }
+        });
+        let src_m = d.join("manifeste-source.json");
+        std::fs::write(&src_m, serde_json::to_vec(&manifeste).unwrap()).unwrap();
+        let src_a = d.join("actualites-source.json");
+        std::fs::write(&src_a, br#"{"schema":1,"entrees":[]}"#).unwrap();
+        std::env::set_var("FANAL_LAUNCHER_MANIFESTE", &src_m);
+        std::env::set_var("FANAL_LAUNCHER_ACTUALITES", &src_a);
+        let mut e = Etat::charger();
+        assert!(e.actualisation.is_none());
+        assert_eq!(e.bilan().jeu_publie, None);
+        // avant une heure : rien ne se lance
+        let t = e.derniere_verif.unwrap();
+        e.verif_horaire_a(t + Duration::from_secs(3599));
+        assert!(e.actualisation.is_none());
+        // une heure après le dernier contrôle : actualisation silencieuse
+        e.verif_horaire_a(t + Duration::from_secs(3600));
+        assert!(e.actualisation.is_some());
+        assert!(
+            e.statut.is_empty(),
+            "la vérification horaire ne remplace pas le statut par « en cours »"
+        );
+        for _ in 0..500 {
+            e.poll_actualisation();
+            if e.actualisation.is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(e.actualisation.is_none(), "l'actualisation se termine");
+        let b = e.bilan();
+        assert_eq!(b.jeu_publie.as_deref(), Some("9.8.0"));
+        assert!(!b.jeu_a_jour, "aucune version du jeu installée");
+        assert_eq!(b.launcher_publie.as_deref(), Some("9.9.9"));
+        assert!(!b.launcher_a_jour, "launcher 0.2.0 plus ancien que 9.9.9");
+        assert!(e.texte_launcher(&b).contains("MAJ 9.9.9"));
+        assert!(
+            e.statut.contains("9.8.0") && e.statut.contains("9.9.9"),
+            "le statut annonce les deux mises à jour : {}",
+            e.statut
+        );
+        // la vérification suivante attend une nouvelle heure
+        let t2 = e.derniere_verif.unwrap();
+        e.verif_horaire_a(t2 + Duration::from_secs(10));
+        assert!(e.actualisation.is_none());
+        // jeu installé dans la dernière version et launcher courant : tout est à jour
+        let inst = manifeste::dossier_version("9.8.0");
+        std::fs::create_dir_all(&inst).unwrap();
+        std::fs::write(inst.join("Fanal.exe"), b"MZ").unwrap();
+        if let Some(l) = &mut e.manifeste.launcher {
+            l.version = env!("CARGO_PKG_VERSION").into();
+        }
+        let b2 = e.bilan();
+        assert!(b2.jeu_a_jour && b2.launcher_a_jour);
+        assert!(e.texte_jeu(&b2).starts_with("Jeu à jour"));
+        assert!(e.resume_maj(&b2).starts_with("À jour"));
+        std::env::remove_var("FANAL_LAUNCHER_MANIFESTE");
+        std::env::remove_var("FANAL_LAUNCHER_ACTUALITES");
+        std::env::remove_var("FANAL_LAUNCHER_DOSSIER");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

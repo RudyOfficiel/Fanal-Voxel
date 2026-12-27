@@ -104,6 +104,7 @@ jobs:
           ZIP="paquets/Fanal-${VERSION}-windows-x64.zip"
           python3 outils/paquets/versions.py \
             --tag "$GITHUB_REF_NAME" --version "$VERSION" --zip "$ZIP" \
+            --launcher paquets/Fanal-Launcher-Windows.exe \
             --base versions.json --sortie versions.json --depot "$GITHUB_REPOSITORY"
           cp versions.json paquets/versions.json
           git config user.name "github-actions[bot]"
