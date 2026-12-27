@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "fanal"
-version = "1.4.4"
+version = "1.4.5"
 dependencies = [
  "bytemuck",
  "cpal",
@@ -529,7 +529,7 @@ dependencies = [
 
 [[package]]
 name = "fanal-launcher"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "bytemuck",
  "flate2",

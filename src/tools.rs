@@ -841,7 +841,7 @@ pub fn run(args: &[String]) -> i32 {
                 }
                 Some("mort") => {
                     g.hp = 0.0;
-                    g.death = "L'encre vous a emporté.";
+                    g.death = "L'encre vous a emporté.".into();
                 }
                 _ => {}
             }

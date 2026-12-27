@@ -49,6 +49,7 @@ mod tools;
 mod touches;
 mod truelle;
 mod ui;
+mod upnp;
 mod world;
 
 use app::App;
@@ -63,6 +64,12 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 #[cfg(windows)]
 use winit::platform::windows::WindowAttributesExtWindows;
 use winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowId};
+
+/// Icône de la barre des tâches sous Windows (voir `outils/paquets/icone_fenetre.rs`).
+#[cfg_attr(not(windows), allow(dead_code))]
+mod icone_fenetre {
+    include!("../outils/paquets/icone_fenetre.rs");
+}
 
 struct Win {
     win: Arc<Window>,
@@ -124,9 +131,15 @@ impl ApplicationHandler for Main {
                 .with_window_icon(ic.clone());
             // sous Windows, with_window_icon ne règle que la petite icône (barre de titre) :
             // la barre des tâches lit l'icône « taskbar » (ICON_BIG), à donner à part.
+            // La fenêtre naît cachée : l'icône est posée sur la classe avant de l'afficher.
             #[cfg(windows)]
-            let attr = attr.with_taskbar_icon(ic);
+            let attr = attr.with_taskbar_icon(ic).with_visible(false);
             let win = Arc::new(el.create_window(attr).map_err(|e| e.to_string())?);
+            #[cfg(windows)]
+            {
+                icone_fenetre::poser_icone_classe(&win);
+                win.set_visible(true);
+            }
             let surf = self
                 .inst
                 .create_surface(win.clone())

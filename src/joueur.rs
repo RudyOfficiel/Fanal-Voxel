@@ -37,7 +37,7 @@ pub struct Joueur {
     pub open: Option<Open>,
     pub sleeping: Option<f32>,
     pub eating: f32,
-    pub death: &'static str,
+    pub death: String,
     pub deaths: u32,
     /// barque occupée
     pub bord: Option<usize>,
@@ -101,7 +101,7 @@ impl Joueur {
             open: None,
             sleeping: None,
             eating: 0.0,
-            death: "",
+            death: String::new(),
             deaths: 0,
             bord: None,
             helm: None,

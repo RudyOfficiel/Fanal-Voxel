@@ -2,7 +2,7 @@
 
 Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance : 18:34:00.
 
-Cet historique garde les **38 versions** publiées (v0.1.0 → v1.4.4) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
+Cet historique garde les **39 versions** publiées (v0.1.0 → v1.4.5) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
 
 Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'architecture](docs/ARCHITECTURE.md), [les tests](docs/TESTS.md) et le [rapport d'analyse](RAPPORT-ANALYSE.md). Les images de référence sont dans [`captures/`](captures/).
 
@@ -298,3 +298,14 @@ Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'a
 - **Jeu** : inchangé ; la version 1.4.4 ne modifie que le launcher et le site. Les profils, les mondes et les versions déjà installées sont conservés.
 - **Vérifications** : 23 tests du launcher (dont préparation SHA-256, refus des mauvais paquets, remplacement avec essais, état de mise à jour), Clippy, vérification du site, captures hors écran 800×450, 640×360 et 1280×720. Le remplacement de l'exécutable en conditions réelles sous Windows n'a pas pu être exécuté ici ; la compilation et les tests Windows tournent en CI.
 - **Défauts connus** : la mise à jour automatique du launcher n'a pas encore été essayée sur un vrai PC Windows avec un vrai téléchargement GitHub (à confirmer avec une version ultérieure) ; le launcher n'est pas signé (avertissement SmartScreen possible).
+
+## v1.4.5 — Multijoueur en ligne, PVP et synchronisation complète
+
+- **Date** : 27 décembre 2026 (hors défi)
+- **Jeu 1.4.5 — jouer par Internet** : l'écran **Héberger** ouvre le port 7777 (TCP et UDP) sur la box par UPnP quand elle l'accepte et affiche l'adresse publique à donner à l'invité (par exemple `82.64.1.20:7777`) ; sans UPnP, il affiche l'adresse publique et le port à rediriger. L'invité saisit cette adresse dans **Rejoindre**. L'hôte apprend l'adresse UDP réelle de l'invité derrière sa box ; si l'UDP de l'invité ne passe pas, ses entrées et les instantanés d'état prennent le relais par TCP sur la connexion déjà ouverte. L'état du serveur (adresse publique, port ouvert ou non) est rappelé en pause.
+- **PVP réglable à la création** : une case **PVP** dans « Héberger » (cochée par défaut) l'active ou le désactive pour le serveur. Activé, un joueur blesse et tue les autres (armure et répit de 0,45 s comme en solo), lâche son sac et l'invité mort voit **Rallumer** puis renaît chez l'hôte ; désactivé, aucun coup ne passe entre joueurs.
+- **Synchronisation complète** : en plus des avatars, sacs, blocs, créatures, conteneurs, néfs, carillons et chantiers, l'état du monde porte maintenant les objets au sol et leur ramassage par les invités, les barques et leur rame, le Léviathan et ses lumières, les dards, les lanternes célestes, les cadres photo, les équerres, les braises, les lieux découverts, les sons et la mort de chaque joueur. Les entrées des invités sont fusionnées pour ne perdre ni clic ni renaissance.
+- **Barre des tâches Windows** : le jeu et le launcher posent l'icône FANAL sur la classe de fenêtre avant de l'afficher, pour que Windows 11 n'affiche pas une icône générique.
+- **Launcher 0.3.1** : même correction d'icône ; le launcher se met à jour tout seul depuis la 0.3.0.
+- **Limites et défauts connus** : le jeu en ligne dépend d'UPnP ou d'une redirection manuelle du port 7777 TCP+UDP, plus le pare-feu Windows ; pas de serveur relais public et le CGNAT n'est pas résolu (passer par Tailscale ou ZeroTier) ; les particules ne sont pas synchronisées, les créatures hostiles et le Léviathan ciblent l'hôte, le monde est chargé autour de l'hôte seulement et il n'y a pas de chat. UPnP, la traversée NAT et le jeu en ligne n'ont pas encore été essayés sur un vrai PC Windows ni sur une vraie box : à confirmer.
+- **Vérifications** : formatage, Clippy (jeu, robot, launcher), 36 tests du jeu et 23 tests du launcher, vérification du site et scénario robot `multi` (52 vérifications) : OK.

@@ -1,5 +1,5 @@
 //! Scénarios de test joués par le robot, dans un dossier de mondes jetable.
-use crate::app::{App, Screen};
+use crate::app::{App, Screen, Y_BOUTONS_TITRE};
 use crate::blocks::*;
 use crate::chargement::{But, Phase};
 use crate::game::{list_worlds, Game};
@@ -1550,7 +1550,7 @@ fn touches(b: &mut Bot) {
 fn coop(b: &mut Bot) {
     // entrée « Multijoueur » dans le menu titre, sous « Nouveau monde »
     b.hold(&[], 0.1);
-    let y_menu = 128.0 + if list_worlds().is_empty() { 0.0 } else { 24.0 };
+    let y_menu = Y_BOUTONS_TITRE + if list_worlds().is_empty() { 0.0 } else { 24.0 };
     b.click_ui(320.0, y_menu + 24.0 + 10.0);
     let f = b.a.tick(&mut b.r, &Input::default(), 1.0 / 60.0, b.w, b.h);
     let sommets = f.ui.len();
@@ -1845,7 +1845,7 @@ fn multi(b: &mut Bot) {
     b.a.set.radius = 5;
     b.hold(&[], 0.1);
     let h = b.h as f32;
-    let y_menu = 128.0 + if list_worlds().is_empty() { 0.0 } else { 24.0 };
+    let y_menu = Y_BOUTONS_TITRE + if list_worlds().is_empty() { 0.0 } else { 24.0 };
     b.click_ui(320.0, y_menu + 24.0 + 10.0);
     let f = b.a.tick(&mut b.r, &Input::default(), 1.0 / 60.0, b.w, b.h);
     let sommets = f.ui.len();
@@ -1868,6 +1868,14 @@ fn multi(b: &mut Bot) {
     );
     let ph = 190.0_f32.min(h - 18.0);
     let yh = ((h - ph) / 2.0).round();
+    b.click_ui(320.0, yh + 91.0 + 9.0);
+    let pvp_off = !b.a.pvp_hote;
+    b.click_ui(320.0, yh + 91.0 + 9.0);
+    let pvp_on = b.a.pvp_hote;
+    b.check(
+        "l'option PVP se décoche et se recoche dans « Héberger »",
+        pvp_off && pvp_on,
+    );
     b.click_ui(320.0, yh + ph - 28.0 + 9.0);
     b.check(
         "« Retour » depuis « Héberger » revient au menu multijoueur",
@@ -1928,7 +1936,7 @@ fn multi(b: &mut Bot) {
     s.a.set.radius = 5;
     s.a.set.sens = 1.0;
     s.hold(&[], 0.1);
-    let y_menu_s = 128.0 + if list_worlds().is_empty() { 0.0 } else { 24.0 };
+    let y_menu_s = Y_BOUTONS_TITRE + if list_worlds().is_empty() { 0.0 } else { 24.0 };
     s.click_ui(320.0, y_menu_s + 24.0 + 10.0);
     let ms = 150.0_f32.min(s.h as f32 - 18.0);
     let yms = ((s.h as f32 - ms) / 2.0).round();
@@ -2226,6 +2234,8 @@ fn multi(b: &mut Bot) {
             c[0].n = 1;
         }
         g.inv[2] = Stack::new(PL_AUBIER as u16, 2);
+        // comme en jeu : l'action locale précède l'envoi, les instantanés en retard ne l'écrasent pas
+        g.seq_invite_local = g.seq_invite_local.wrapping_add(1);
     }
     duo_vide(b, &mut s, 50);
     let (coffre_h, inv_h) = {
@@ -2438,6 +2448,159 @@ fn multi(b: &mut Bot) {
     drop(inv3);
     duo_vide(b, &mut s, 10);
 
+    // --- objets au sol : l'invité les voit, puis les ramasse (sac mis à jour par l'hôte)
+    {
+        let g = b.g();
+        let posg = g.joueurs[1].pl.pos;
+        g.drops.clear();
+        g.spill(
+            posg + DVec3::new(1.0, 0.8, 0.0),
+            Stack::new(crate::items::BAIES, 2),
+        );
+    }
+    duo_vide(b, &mut s, 12);
+    let drop_s = s
+        .g()
+        .drops
+        .iter()
+        .find(|d| d.s.id == crate::items::BAIES)
+        .map(|d| d.s.n);
+    b.check(
+        &format!("l'invité voit l'objet au sol de l'hôte (pile {drop_s:?})"),
+        drop_s == Some(2),
+    );
+    duo_vide(b, &mut s, 70);
+    let (baies_s, drop_restant) = {
+        let g = s.g();
+        (
+            crate::items::count(&g.inv, &|i| i == crate::items::BAIES),
+            g.drops.iter().any(|d| d.s.id == crate::items::BAIES),
+        )
+    };
+    let baies_h = crate::items::count(&b.g().joueurs[1].inv, &|i| i == crate::items::BAIES);
+    b.check(
+        &format!(
+            "l'invité ramasse l'objet et son sac est mis à jour (invité {baies_s}, hôte {baies_h})"
+        ),
+        baies_s == 2 && baies_h == 2 && !drop_restant,
+    );
+
+    // --- PVP : activé, l'hôte blesse l'invité ; désactivé, rien ne passe
+    // (le test de casse a laissé le monde en créatif, où l'on ne peut pas être blessé)
+    b.g().meta.creative = false;
+    {
+        let g = b.g();
+        g.meta.pvp = true;
+        g.joueurs[1].hp = 20.0;
+        g.joueurs[1].inv_t = 0.0;
+        let pos = g.joueurs[1].pl.pos;
+        g.blesser_joueur(1, 5.0, pos + DVec3::Y);
+    }
+    duo_vide(b, &mut s, 12);
+    let hp_s = s.g().hp;
+    let hp_h = b.g().joueurs[1].hp;
+    b.check(
+        &format!(
+            "PVP activé : l'hôte blesse l'invité, qui voit sa santé baisser ({hp_h} puis {hp_s})"
+        ),
+        hp_s < 19.9 && (hp_s - hp_h).abs() < 0.01,
+    );
+    let (touche_off, hp_off_h) = {
+        let g = b.g();
+        g.meta.pvp = false;
+        g.joueurs[1].inv_t = 0.0;
+        let pos = g.joueurs[1].pl.pos;
+        let t = g.blesser_joueur(1, 5.0, pos + DVec3::Y);
+        let hp = g.joueurs[1].hp;
+        g.meta.pvp = true;
+        (t, hp)
+    };
+    duo_vide(b, &mut s, 10);
+    b.check(
+        "PVP désactivé : aucun coup ne passe, la santé ne change pas",
+        !touche_off && (hp_off_h - hp_h).abs() < 0.01 && (s.g().hp - hp_s).abs() < 0.01,
+    );
+    // mort par PVP puis « Rallumer » : l'invité demande à renaître, l'hôte le replace
+    let pos_spawn = b.g().joueurs[1].pl.pos;
+    b.g().meta.spawn = pos_spawn.into();
+    {
+        let g = b.g();
+        g.joueurs[1].inv_t = 0.0;
+        g.joueurs[1].hp = 2.0;
+        g.blesser_joueur(1, 5.0, pos_spawn + DVec3::Y);
+    }
+    duo_vide(b, &mut s, 12);
+    let morte = s.g().hp <= 0.0 && s.g().death.contains("autre joueur");
+    s.click_ui(320.0, s.h as f32 * 0.6 + 10.0);
+    duo_vide(b, &mut s, 25);
+    let (hp_s2, ecart) = {
+        let g = s.g();
+        (g.hp, (g.pl.pos - pos_spawn).length())
+    };
+    b.check(
+        &format!(
+            "mort par PVP puis « Rallumer » : l'invité renaît chez l'hôte (santé {hp_s2}, écart {ecart:.2})"
+        ),
+        morte && (hp_s2 - 20.0).abs() < 0.01 && ecart < 1.5,
+    );
+    b.g().meta.creative = true;
+
+    // --- barque, Léviathan, lanternes célestes et cadres : tout arrive chez l'invité
+    let posg = b.g().joueurs[1].pl.pos;
+    let barque_posee = posg + DVec3::new(3.0, 0.0, 0.0);
+    {
+        let g = b.g();
+        g.meta.celestes.clear();
+        g.meta.cadres.clear();
+        g.meta
+            .celestes
+            .push(([posg.x, posg.y + 3.0, posg.z], g.time, 10.0));
+        g.meta.cadres.push(([1, 2, 3], "photo.png".into()));
+        g.barques.clear();
+        g.barques
+            .push(crate::barque::Barque::new(barque_posee, 0.4));
+        g.meta.levi = [4.0, 0.0, 26.0, 26.0, 26.0];
+        g.levi = Some(crate::leviathan::Levi::new(
+            posg + DVec3::new(0.0, 16.0, -12.0),
+            1.0,
+        ));
+    }
+    duo_vide(b, &mut s, 30);
+    let (barque_s, levi_s, vies_s, cel_s, cad_s) = {
+        let g = s.g();
+        (
+            g.barques.first().map(|b| b.p),
+            g.levi.as_ref().map(|l| l.p),
+            g.meta.levi,
+            g.meta.celestes.len(),
+            g.meta.cadres.len(),
+        )
+    };
+    let levi_h = b.g().levi.as_ref().map(|l| l.p);
+    let d_levi = levi_h.zip(levi_s).map_or(99.0, |(a, c)| (a - c).length());
+    b.check(
+        &format!(
+            "l'invité reçoit la barque, le Léviathan (écart {d_levi:.2}) et son état, le ciel et les cadres"
+        ),
+        barque_s.is_some_and(|p| (p - barque_posee).length() < 0.6)
+            && levi_s.is_some()
+            && d_levi < 1.5
+            && vies_s[0] == 4.0
+            && cel_s == 1
+            && cad_s == 1,
+    );
+    {
+        let g = b.g();
+        g.levi = None;
+        g.barques.clear();
+    }
+    duo_vide(b, &mut s, 15);
+    let oublie = s.g().levi.is_none() && s.g().barques.is_empty();
+    b.check(
+        "quand l'hôte retire le Léviathan et la barque, l'invité les oublie",
+        oublie,
+    );
+
     // --- sauvegarde : l'invité ne sauvegarde jamais, l'hôte sauvegarde toujours
     duo_vide(b, &mut s, 15);
     let avant = list_worlds().len();
@@ -2517,7 +2680,8 @@ fn multi(b: &mut Bot) {
 
     // --- hébergement par l'interface : « Héberger » → monde sauvegardé → serveur
     b.a.port_hote = 0;
-    let y_menu2 = 128.0 + if list_worlds().is_empty() { 0.0 } else { 24.0 };
+    b.a.pvp_hote = false;
+    let y_menu2 = Y_BOUTONS_TITRE + if list_worlds().is_empty() { 0.0 } else { 24.0 };
     b.click_ui(320.0, y_menu2 + 24.0 + 10.0);
     b.click_ui(320.0, ym + 38.0);
     b.click_ui(385.0, yh + 42.0 + 9.0);
@@ -2539,13 +2703,15 @@ fn multi(b: &mut Bot) {
     };
     let nom_h = b.a.game.as_ref().map(|g| g.meta.name.clone());
     let role_h = b.a.game.as_ref().map(|g| g.role);
+    let pvp_h = b.a.game.as_ref().map(|g| g.meta.pvp);
     b.check(
         &format!(
-            "« Créer un serveur » depuis « Héberger » charge le monde et écoute (port {port_ui:?})"
+            "« Créer un serveur » depuis « Héberger » charge le monde, applique PVP désactivé et écoute (port {port_ui:?})"
         ),
         charge
             && ok_h
             && role_h == Some(RoleJeu::Hote)
+            && pvp_h == Some(false)
             && port_ui.is_some_and(|p| p > 0)
             && nom_h.as_deref() == Some("Essai multi"),
     );
@@ -2556,6 +2722,7 @@ fn multi(b: &mut Bot) {
         b.a.screen == Screen::Title && b.a.reseau.is_none(),
     );
     b.a.port_hote = crate::reseau::PORT_DEFAUT;
+    b.a.pvp_hote = true;
     b.check(
         "l'hébergement par l'interface n'ajoute aucun monde",
         list_worlds().len() == n_w,
@@ -2577,7 +2744,7 @@ fn credits(b: &mut Bot) {
     // --- depuis le menu titre
     b.hold(&[], 0.1);
     let titre = b.a.screen == Screen::Title;
-    let y_titre = 128.0 + if list_worlds().is_empty() { 0.0 } else { 24.0 } + 96.0 + 10.0;
+    let y_titre = Y_BOUTONS_TITRE + if list_worlds().is_empty() { 0.0 } else { 24.0 } + 96.0 + 10.0;
     b.click_ui(320.0, y_titre);
     let ouvert = b.a.screen == Screen::Credits;
     let f = b.a.tick(&mut b.r, &Input::default(), 1.0 / 60.0, b.w, b.h);

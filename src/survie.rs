@@ -7,7 +7,7 @@ use crate::player::{sweep, Aabb, Ev};
 use glam::{DVec3, IVec3, Vec3};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Sfx {
     Step(Snd),
     Dig(Snd),
@@ -200,7 +200,6 @@ impl Game {
     }
     pub fn drops_step(&mut self, dt: f32) {
         let mut ds = std::mem::take(&mut self.drops);
-        let me = self.pl.pos + DVec3::Y * 0.7;
         ds.retain_mut(|d| {
             let mut p = DVec3::from(d.p);
             if !self.world.loaded(p.x.floor() as i32, p.z.floor() as i32) {
@@ -213,14 +212,55 @@ impl Game {
             if wet {
                 d.v *= 1.0 - 3.0 * dt;
             }
+            let m = sweep(
+                &self.world,
+                &[],
+                Aabb::feet(p, 0.12, 0.24),
+                (d.v * dt).as_dvec3(),
+                0.0,
+                &self.glow(),
+            );
+            p += m.d;
+            if m.hit[1] {
+                d.v = Vec3::new(d.v.x * 0.8, 0.0, d.v.z * 0.8);
+            }
+            if m.hit[0] {
+                d.v.x = 0.0;
+            }
+            if m.hit[2] {
+                d.v.z = 0.0;
+            }
+            d.p = p.into();
+            d.age < 600.0 && p.y > -10.0
+        });
+        self.drops.append(&mut ds);
+        // le joueur actif attire et ramasse les objets à sa portée
+        self.drops_pickup(dt);
+        for p in &mut self.picked {
+            p.1 -= dt;
+        }
+        self.picked.retain(|p| p.1 > 0.0);
+        if self.picked.len() > 6 {
+            self.picked.remove(0);
+        }
+    }
+    /// Attire et ramasse les objets au sol pour le joueur actif (`self.local`).
+    pub fn drops_pickup(&mut self, dt: f32) {
+        if self.hp <= 0.0 {
+            return;
+        }
+        // le retour visuel et le bruit ne concernent que le joueur local de cette machine
+        let moi = self.local == 0;
+        let me = self.pl.pos + DVec3::Y * 0.7;
+        let mut ds = std::mem::take(&mut self.drops);
+        ds.retain_mut(|d| {
+            let mut p = DVec3::from(d.p);
             let to = me - p;
             let dist = to.length();
-            let alive = self.hp > 0.0;
-            if d.age > 0.45 && dist < 2.1 && alive && items::room(&self.inv, &d.s) {
-                d.v = (to.normalize() * 9.0).as_vec3();
+            if d.age > 0.45 && dist < 2.1 && items::room(&self.inv, &d.s) {
                 if dist < 0.75 {
                     let left = items::give(&mut self.inv, d.s);
-                    if left.n < d.s.n {
+                    if left.n < d.s.n && moi {
                         self.sfx.push((Sfx::Pop, None, 0.5));
                         self.picked.push((
                             Stack {
@@ -235,37 +275,23 @@ impl Game {
                         return false;
                     }
                 }
-                p += (d.v * dt).as_dvec3();
-            } else {
-                let m = sweep(
-                    &self.world,
-                    &[],
-                    Aabb::feet(p, 0.12, 0.24),
-                    (d.v * dt).as_dvec3(),
-                    0.0,
-                    &self.glow(),
-                );
-                p += m.d;
-                if m.hit[1] {
-                    d.v = Vec3::new(d.v.x * 0.8, 0.0, d.v.z * 0.8);
-                }
-                if m.hit[0] {
-                    d.v.x = 0.0;
-                }
-                if m.hit[2] {
-                    d.v.z = 0.0;
-                }
+                p += to.normalize_or(DVec3::Y) * 9.0 * dt as f64;
+                d.p = p.into();
             }
-            d.p = p.into();
-            d.age < 600.0 && p.y > -10.0
+            true
         });
         self.drops.append(&mut ds);
-        for p in &mut self.picked {
-            p.1 -= dt;
-        }
-        self.picked.retain(|p| p.1 > 0.0);
-        if self.picked.len() > 6 {
-            self.picked.remove(0);
+    }
+    /// Côté hôte : chaque invité actif ramasse aussi les objets à sa portée.
+    pub fn drops_pickup_distants(&mut self, dt: f32) {
+        for i in 1..self.joueurs.len() {
+            if !self.actif(i) {
+                continue;
+            }
+            let sauve = self.local;
+            self.local = i;
+            self.drops_pickup(dt);
+            self.local = sauve;
         }
     }
 
@@ -318,7 +344,7 @@ impl Game {
         }
     }
 
-    pub fn hurt(&mut self, dmg: f32, from: Option<DVec3>, why: &'static str) -> bool {
+    pub fn hurt(&mut self, dmg: f32, from: Option<DVec3>, why: &str) -> bool {
         if self.meta.creative || self.hp <= 0.0 || (self.inv_t > 0.0 && from.is_some()) {
             return false;
         }
@@ -344,7 +370,7 @@ impl Game {
         }
         if self.hp <= 0.0 {
             self.hp = 0.0;
-            self.death = why;
+            self.death = why.to_string();
             self.deaths += 1;
             let at = self.pl.pos + DVec3::Y * 0.6;
             let j = &mut self.joueurs[self.local];
@@ -360,9 +386,50 @@ impl Game {
         }
         true
     }
+    /// Un joueur en frappe un autre (PVP activé par l'hôte). L'hôte seul appelle ceci.
+    pub fn blesser_joueur(&mut self, cible: usize, dmg: f32, de: DVec3) -> bool {
+        if !self.meta.pvp
+            || cible == self.local
+            || cible >= self.joueurs.len()
+            || !self.actif(cible)
+        {
+            return false;
+        }
+        let sauve = self.local;
+        self.local = cible;
+        let avant = self.hp;
+        let touche = self.hurt(dmg, Some(de), "Tué par un autre joueur.");
+        if touche && avant > 0.0 && self.hp <= 0.0 {
+            let nom = self
+                .noms
+                .get(cible)
+                .cloned()
+                .unwrap_or_else(|| format!("Joueur {}", cible + 1));
+            let par = self
+                .noms
+                .get(sauve)
+                .cloned()
+                .unwrap_or_else(|| format!("Joueur {}", sauve + 1));
+            self.say(format!("{nom} a été tué par {par}."));
+        }
+        self.local = sauve;
+        touche
+    }
+    /// Côté hôte : fait renaître un invité mort qui l'a demandé.
+    pub fn renaitre_joueur(&mut self, i: usize) {
+        if i == 0 || i >= self.joueurs.len() || !self.actif(i) || self.joueurs[i].hp > 0.0 {
+            return;
+        }
+        let (sauve, pret) = (self.local, self.ready);
+        self.local = i;
+        self.respawn();
+        self.local = sauve;
+        self.ready = pret;
+    }
     pub fn respawn(&mut self) {
         self.pl = crate::player::Player::new(DVec3::from(self.meta.spawn));
         self.bord = None;
+        self.helm = None;
         self.hp = 20.0;
         self.food = 20.0;
         self.air = 12.0;

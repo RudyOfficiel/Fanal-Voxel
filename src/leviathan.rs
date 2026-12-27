@@ -97,6 +97,102 @@ impl Levi {
             self.path.pop_back();
         }
     }
+    /// État réseau : tête, traînée du corps et phase (arrondi au 1/64 de bloc).
+    pub fn vers_reseau(&self) -> crate::reseau::LeviReseau {
+        let r = |v: f64| (v * 64.0).round() / 64.0;
+        crate::reseau::LeviReseau {
+            p: [r(self.p.x), r(self.p.y), r(self.p.z)],
+            vel: self.vel.into(),
+            path: self
+                .path
+                .iter()
+                .take(200)
+                .map(|q| [r(q.x), r(q.y), r(q.z)])
+                .collect(),
+            st: self.st.vers_u8(),
+            t: self.t,
+            jaw: self.jaw,
+            flash: self.flash,
+            gone: self.gone,
+            turn: self.turn,
+            age: self.age,
+        }
+    }
+    /// Reconstruit le Léviathan depuis l'instantané de l'hôte (côté invité).
+    pub fn depuis_reseau(r: &crate::reseau::LeviReseau) -> Option<Levi> {
+        if !r.p.iter().all(|v| v.is_finite()) || !r.vel.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        if r.path.len() < 2
+            || r.path.len() > 400
+            || !r.path.iter().flatten().all(|v| v.is_finite())
+            || !r.t.is_finite()
+            || !r.jaw.is_finite()
+        {
+            return None;
+        }
+        let st = Lv::depuis_u8(r.st)?;
+        let mut path = VecDeque::with_capacity(r.path.len());
+        for q in &r.path {
+            path.push_back(DVec3::from(*q));
+        }
+        let fini = |v: f32, max: f32| {
+            if v.is_finite() {
+                v.clamp(0.0, max)
+            } else {
+                0.0
+            }
+        };
+        Some(Levi {
+            p: DVec3::from(r.p),
+            vel: Vec3::from(r.vel),
+            path,
+            st,
+            t: fini(r.t, 1.0e4),
+            goal: DVec3::from(r.p),
+            turn: if r.turn.is_finite() { r.turn } else { 1.0 },
+            a: 0.0,
+            jaw: fini(r.jaw, 1.5),
+            flash: r.flash.map(|f| fini(f, 1.0)),
+            spit: 3.0,
+            gone: r.gone.min(SEG),
+            hit: false,
+            age: fini(r.age, 1.0e5),
+        })
+    }
+    /// Remplace l'état local par l'instantané de l'hôte.
+    pub fn appliquer_reseau(&mut self, r: &crate::reseau::LeviReseau) {
+        if let Some(n) = Levi::depuis_reseau(r) {
+            *self = n;
+        }
+    }
+}
+impl Lv {
+    fn vers_u8(self) -> u8 {
+        match self {
+            Lv::Leve => 0,
+            Lv::Cercle => 1,
+            Lv::Vise => 2,
+            Lv::Charge => 3,
+            Lv::Sonne => 4,
+            Lv::Plonge => 5,
+            Lv::Fuit => 6,
+            Lv::Meurt => 7,
+        }
+    }
+    fn depuis_u8(u: u8) -> Option<Lv> {
+        Some(match u {
+            0 => Lv::Leve,
+            1 => Lv::Cercle,
+            2 => Lv::Vise,
+            3 => Lv::Charge,
+            4 => Lv::Sonne,
+            5 => Lv::Plonge,
+            6 => Lv::Fuit,
+            7 => Lv::Meurt,
+            _ => return None,
+        })
+    }
 }
 fn girth(i: usize) -> f32 {
     let k = i as f32 / SEG as f32;

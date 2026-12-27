@@ -1,19 +1,25 @@
-//! Multijoueur en réseau local : l'hôte fait autorité, l'invité envoie ses entrées.
+//! Multijoueur, réseau local ou Internet : l'hôte fait autorité, l'invité envoie ses entrées.
 //!
 //! - TCP : arrivée d'un invité (`Bonjour`), monde initial (`Bienvenue`), blocs modifiés.
 //! - UDP : entrées de l'invité vers l'hôte, états de l'hôte vers les invités.
+//! - Internet : l'hôte ouvre son port sur la box en UPnP (`crate::upnp`) ; l'invité
+//!   peut traverser sa propre box par NAT : l'hôte retient l'adresse UDP réelle
+//!   du premier paquet reçu de l'adresse TCP de l'invité.
 //!
 //! Aucune dépendance réseau : `std::net` et `serde_json` suffisent.
 use crate::game::Meta;
 use crate::input::Input;
 use crate::items::Stack;
 use crate::nef::NefS;
-use crate::survie::{Furnace, Open};
+use crate::survie::{Furnace, Open, Sfx};
+use crate::upnp::ResultatOuvrir;
 use glam::IVec3;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode as K;
 
@@ -58,6 +64,9 @@ pub struct EntreeJoueur {
     pub annuler: bool,
     pub forme: bool,
     pub vol: bool,
+    /// le joueur demande à renaître après sa mort
+    #[serde(default)]
+    pub renaitre: bool,
 }
 
 const CASES: [K; 9] = [
@@ -95,6 +104,7 @@ impl EntreeJoueur {
             annuler: i.hit(K::KeyU),
             forme: i.hit(K::KeyR),
             vol: i.hit(K::KeyF),
+            renaitre: false,
         }
     }
     /// Efface les impulsions (une seule fois par paquet) et garde l'état tenu.
@@ -111,11 +121,36 @@ impl EntreeJoueur {
         self.annuler = false;
         self.forme = false;
         self.vol = false;
+        self.renaitre = false;
     }
     pub fn tenue(&self) -> EntreeJoueur {
         let mut e = self.clone();
         e.effacer_impulsions();
         e
+    }
+    /// Fusionne une entrée plus récente reçue avant le même pas de l'hôte : l'état tenu,
+    /// les directions et la case viennent de la plus récente ; le regard, la molette et
+    /// les impulsions (clics, touches, renaissance) des deux sont conservés.
+    pub fn fusionner(&mut self, nouvelle: &EntreeJoueur) {
+        let ancienne = std::mem::replace(self, nouvelle.clone());
+        self.saut_presse |= ancienne.saut_presse;
+        self.gauche_pressee |= ancienne.gauche_pressee;
+        self.droite_pressee |= ancienne.droite_pressee;
+        self.milieu_presse |= ancienne.milieu_presse;
+        self.molette = (self.molette + ancienne.molette).clamp(-10.0, 10.0);
+        self.regard = [
+            (self.regard[0] + ancienne.regard[0]).clamp(-4000.0, 4000.0),
+            (self.regard[1] + ancienne.regard[1]).clamp(-4000.0, 4000.0),
+        ];
+        if self.case < 0 {
+            self.case = ancienne.case;
+        }
+        self.lacher |= ancienne.lacher;
+        self.allumer |= ancienne.allumer;
+        self.annuler |= ancienne.annuler;
+        self.forme |= ancienne.forme;
+        self.vol |= ancienne.vol;
+        self.renaitre |= ancienne.renaitre;
     }
     /// Reconstruit une `Input` pour la simulation de l'hôte.
     pub fn vers_input(&self) -> Input {
@@ -332,6 +367,56 @@ pub struct NefReseau {
     pub turn: f32,
 }
 
+/// Objet au sol vu par les invités (l'hôte seul le simule et le ramasse).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DropReseau {
+    pub p: [f64; 3],
+    pub s: Stack,
+    #[serde(default)]
+    pub age: f32,
+}
+
+/// Barque vue par les invités.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BarqueReseau {
+    pub p: [f64; 3],
+    pub yaw: f32,
+    #[serde(default)]
+    pub v: [f32; 3],
+    #[serde(default)]
+    pub ram: [f32; 2],
+    #[serde(default)]
+    pub amp: [f32; 2],
+    #[serde(default)]
+    pub flot: bool,
+    #[serde(default)]
+    pub houle: f32,
+}
+
+/// Léviathan vu par les invités : tête, corps (chemin) et état.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LeviReseau {
+    pub p: [f64; 3],
+    pub vel: [f32; 3],
+    pub path: Vec<[f64; 3]>,
+    pub st: u8,
+    pub t: f32,
+    pub jaw: f32,
+    pub flash: [f32; 5],
+    pub gone: usize,
+    #[serde(default)]
+    pub turn: f32,
+    #[serde(default)]
+    pub age: f32,
+}
+
+/// Projectile visible (dard du lance-lueur).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DardReseau {
+    pub p: [f64; 3],
+    pub v: [f32; 3],
+}
+
 /// État complet d'un joueur dans un instantané de l'hôte.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct EtatJoueur {
@@ -354,6 +439,12 @@ pub struct EtatJoueur {
     pub swing: f32,
     pub sneak: f32,
     pub tenue: u16,
+    /// barque occupée par ce joueur
+    #[serde(default)]
+    pub bord: Option<u8>,
+    /// raison de la mort en cours (vide si vivant)
+    #[serde(default)]
+    pub mort: String,
 }
 
 /// Instantané autoritaire de la partie, envoyé en UDP par l'hôte.
@@ -379,6 +470,26 @@ pub struct EtatReseau {
     /// appareils optiques (lentilles, veilleuses)
     pub optiques: Vec<[i32; 3]>,
     pub aubes: Vec<[i32; 3]>,
+    /// objets au sol (96 au plus, les plus proches des joueurs)
+    pub drops: Vec<DropReseau>,
+    /// barques à flot
+    pub barques: Vec<BarqueReseau>,
+    /// Léviathan en cours et lumières qu'il garde
+    pub levi: Option<LeviReseau>,
+    pub levi_vies: [f32; 5],
+    /// dards en vol
+    pub dards: Vec<DardReseau>,
+    /// lanternes célestes : départ, heure du lâcher, hauteur
+    pub celestes: Vec<([f64; 3], f64, f32)>,
+    /// cadres photo posés : position, fichier
+    pub cadres: Vec<([i32; 3], String)>,
+    /// équerres et braises
+    pub equerres: Vec<[i32; 3]>,
+    pub braises: Vec<([i32; 3], f32)>,
+    /// lieux découverts (carnet)
+    pub lieux: Vec<([i32; 3], u8)>,
+    /// bruitages de la dernière image de l'hôte
+    pub sons: Vec<(Sfx, Option<[f64; 3]>, f32)>,
 }
 
 /// Messages fiables de l'hôte vers un invité (TCP).
@@ -402,6 +513,8 @@ pub enum MessageHote {
     Ferme {
         raison: String,
     },
+    /// instantané de repli quand l'UDP de l'invité ne passe pas (réseau filtré)
+    Etat(Box<EtatReseau>),
 }
 
 /// Messages fiables de l'invité vers l'hôte (TCP).
@@ -409,6 +522,8 @@ pub enum MessageHote {
 #[serde(tag = "t")]
 pub enum MessageInvite {
     EtatLocal(EtatLocalInvite),
+    /// entrée de repli quand l'UDP de l'invité ne passe pas (réseau filtré)
+    Entree(EntreeUdp),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -418,7 +533,7 @@ struct Bonjour {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct EntreeUdp {
+pub struct EntreeUdp {
     id: u8,
     seq: u32,
     entree: EntreeJoueur,
@@ -550,13 +665,16 @@ pub fn chercher_hotes(port: u16) -> Vec<HoteVu> {
     vus
 }
 
-/// Serveur local : écoute en TCP et en UDP sur le même port.
+/// Serveur : écoute en TCP et en UDP sur le même port, en local et sur Internet.
 pub struct Hote {
     cmd: Sender<CmdHote>,
     pub evts: Receiver<EvtHote>,
     pub port: u16,
+    /// adresse sur le réseau local
     pub adresse: String,
     pub joueurs: Vec<(u8, String)>,
+    /// résultat de l'ouverture automatique du port sur la box (thread de fond)
+    pub upnp: Option<Receiver<ResultatOuvrir>>,
 }
 
 impl Hote {
@@ -577,12 +695,23 @@ impl Hote {
             .name("fanal-hote".into())
             .spawn(move || serveur(tcp, udp, rx, etx, nom_serveur, port))
             .map_err(|e| e.to_string())?;
+        // port 0 : essai local, pas de box à configurer ; sinon UPnP en arrière-plan
+        let upnp = (port != 0).then(|| {
+            let (utx, urx) = mpsc::channel::<ResultatOuvrir>();
+            let _ = std::thread::Builder::new()
+                .name("fanal-upnp".into())
+                .spawn(move || {
+                    let _ = utx.send(crate::upnp::ouvrir(port));
+                });
+            urx
+        });
         Ok(Hote {
             cmd: tx,
             evts: erx,
             port,
             adresse,
             joueurs: vec![],
+            upnp,
         })
     }
     pub fn envoyer(&self, cible: Option<u8>, msg: &MessageHote) {
@@ -598,6 +727,13 @@ impl Hote {
 impl Drop for Hote {
     fn drop(&mut self) {
         let _ = self.cmd.send(CmdHote::Arreter);
+        if self.port != 0 {
+            // retire la redirection sur la box sans bloquer la fermeture du jeu
+            let port = self.port;
+            let _ = std::thread::Builder::new()
+                .name("fanal-upnp-fermer".into())
+                .spawn(move || crate::upnp::fermer(port));
+        }
     }
 }
 
@@ -627,6 +763,8 @@ struct FluxClient {
     id: Option<u8>,
     nom: String,
     udp: Option<SocketAddr>,
+    /// l'invité passe par TCP (son UDP est filtré)
+    tcp_etat: bool,
 }
 
 fn serveur(
@@ -669,13 +807,24 @@ fn serveur(
                     let Ok(j) = serde_json::to_vec(etat.as_ref()) else {
                         continue;
                     };
-                    // un datagramme UDP tient dans 65 507 octets : on n'envoie pas un état trop lourd
-                    if j.len() > 60_000 {
-                        continue;
-                    }
-                    for f in &clients {
-                        if let Some(a) = f.udp {
-                            let _ = udp.send_to(&j, a);
+                    let mut tcp: Option<Vec<u8>> = None;
+                    for f in &mut clients {
+                        if f.id.is_none() {
+                            continue;
+                        }
+                        if let Some(a) = f.udp.filter(|a| a.port() != 0) {
+                            // un datagramme UDP tient dans 65 507 octets : on n'envoie pas un état trop lourd
+                            if j.len() <= 60_000 {
+                                let _ = udp.send_to(&j, a);
+                            }
+                        } else if f.tcp_etat {
+                            // repli TCP : l'UDP de cet invité ne passe pas (réseau filtré)
+                            if tcp.is_none() {
+                                tcp = trame(&MessageHote::Etat(etat.clone())).ok();
+                            }
+                            if let Some(t) = &tcp {
+                                f.buf_out.extend_from_slice(t);
+                            }
                         }
                     }
                 }
@@ -694,7 +843,10 @@ fn serveur(
                         buf_out: vec![],
                         id: None,
                         nom: String::new(),
+                        // port 0 : on attend le premier paquet UDP de cet invité pour
+                        // connaître son adresse réelle (celle que sa box a ouverte).
                         udp: Some(SocketAddr::new(addr.ip(), 0)),
+                        tcp_etat: false,
                     });
                     occupe = true;
                 }
@@ -756,16 +908,24 @@ fn serveur(
                             } else {
                                 propre
                             };
-                            if let Some(ip) = f.udp.map(|a| a.ip()) {
-                                f.udp = Some(SocketAddr::new(ip, b.udp));
-                            }
                             let _ = evts.send(EvtHote::Connexion {
                                 id: id as u8,
                                 nom: f.nom.clone(),
                             });
                         } else if let Ok(m) = serde_json::from_slice::<MessageInvite>(&d) {
                             if let Some(id) = f.id {
-                                let _ = evts.send(EvtHote::Message { id, msg: m });
+                                if let MessageInvite::Entree(e) = m {
+                                    // repli TCP de l'entrée : l'UDP de cet invité ne passe pas
+                                    if e.id == id {
+                                        f.tcp_etat = true;
+                                        let _ = evts.send(EvtHote::Entree {
+                                            id,
+                                            entree: assainir_entree(e.entree),
+                                        });
+                                    }
+                                } else {
+                                    let _ = evts.send(EvtHote::Message { id, msg: m });
+                                }
                             }
                         }
                     }
@@ -821,11 +981,25 @@ fn serveur(
                             let _ = udp.send_to(&j, src);
                         }
                     } else if let Ok(m) = serde_json::from_slice::<EntreeUdp>(&tampon_udp[..n]) {
-                        // l'entrée doit venir du numéro et de l'adresse UDP déclarés à la connexion
-                        let legitime = m.id != 0
-                            && clients
-                                .iter()
-                                .any(|f| f.id == Some(m.id) && f.udp == Some(src));
+                        // L'entrée doit venir de l'adresse IP TCP de l'invité. Son premier
+                        // paquet UDP fixe son adresse réelle : derrière une box, le port
+                        // annoncé n'est pas le port public, mais la boîte NAT accepte
+                        // la réponse de l'hôte vers l'adresse d'où le paquet est parti.
+                        let mut legitime = false;
+                        if m.id != 0 {
+                            if let Some(f) = clients.iter_mut().find(|f| {
+                                f.id == Some(m.id) && f.udp.is_some_and(|a| a.ip() == src.ip())
+                            }) {
+                                if f.udp.is_some_and(|a| a.port() == 0) {
+                                    f.udp = Some(src);
+                                }
+                                legitime = f.udp == Some(src);
+                                if legitime {
+                                    // l'UDP passe : on reprend les instantanés par UDP
+                                    f.tcp_etat = false;
+                                }
+                            }
+                        }
                         if legitime {
                             let _ = evts.send(EvtHote::Entree {
                                 id: m.id,
@@ -873,6 +1047,9 @@ pub struct Invite {
     pub evts: Receiver<EvtInvite>,
     pub adresse: String,
     seq: u32,
+    debut: Instant,
+    /// instant (ms depuis `debut`) du dernier instantané reçu par UDP
+    dernier_udp: Arc<AtomicU64>,
 }
 
 impl Invite {
@@ -898,9 +1075,12 @@ impl Invite {
         let ecoute_udp = udp.try_clone().map_err(|e| e.to_string())?;
         let (tx, rx) = mpsc::channel::<CmdInvite>();
         let (etx, erx) = mpsc::channel::<EvtInvite>();
+        let debut = Instant::now();
+        let dernier_udp = Arc::new(AtomicU64::new(0));
+        let suivi = dernier_udp.clone();
         std::thread::Builder::new()
             .name("fanal-invite".into())
-            .spawn(move || client(tcp, ecoute_udp, cible, rx, etx))
+            .spawn(move || client(tcp, ecoute_udp, cible, rx, etx, debut, suivi))
             .map_err(|e| e.to_string())?;
         Ok(Invite {
             udp,
@@ -909,18 +1089,34 @@ impl Invite {
             evts: erx,
             adresse: cible.to_string(),
             seq: 0,
+            debut,
+            dernier_udp,
         })
     }
-    pub fn envoyer_entree(&mut self, id: u8, e: &EntreeJoueur) {
+    fn entree(&mut self, id: u8, e: &EntreeJoueur) -> EntreeUdp {
         let m = EntreeUdp {
             id,
             seq: self.seq,
             entree: e.clone(),
         };
         self.seq = self.seq.wrapping_add(1);
+        m
+    }
+    /// Vrai si les instantanés de l'hôte arrivent encore par UDP.
+    pub fn udp_actif(&self) -> bool {
+        let last = self.dernier_udp.load(Ordering::Relaxed);
+        last != 0 && (self.debut.elapsed().as_millis() as u64).saturating_sub(last) < 800
+    }
+    pub fn envoyer_entree(&mut self, id: u8, e: &EntreeJoueur) {
+        let m = self.entree(id, e);
         if let Ok(j) = serde_json::to_vec(&m) {
             let _ = self.udp.send_to(&j, self.cible);
         }
+    }
+    /// Repli TCP de l'entrée, quand l'UDP ne passe pas (réseau filtré).
+    pub fn envoyer_entree_tcp(&mut self, id: u8, e: &EntreeJoueur) {
+        let m = self.entree(id, e);
+        self.envoyer_local(&MessageInvite::Entree(m));
     }
     /// Envoie un message fiable (sac, panneau ouvert, conteneur) à l'hôte.
     pub fn envoyer_local(&mut self, m: &MessageInvite) {
@@ -939,6 +1135,8 @@ fn client(
     cible: SocketAddr,
     cmd: Receiver<CmdInvite>,
     evts: Sender<EvtInvite>,
+    debut: Instant,
+    dernier_udp: Arc<AtomicU64>,
 ) {
     let _ = udp.set_nonblocking(true);
     let mut buf = Vec::new();
@@ -1009,6 +1207,9 @@ fn client(
                             let _ = evts.send(EvtInvite::Ferme(raison));
                             return;
                         }
+                        Ok(MessageHote::Etat(e)) => {
+                            let _ = evts.send(EvtInvite::Etat(e));
+                        }
                         Err(_) => {}
                     }
                 }
@@ -1029,6 +1230,7 @@ fn client(
                         continue;
                     }
                     if let Ok(e) = serde_json::from_slice::<EtatReseau>(&tampon_udp[..n]) {
+                        dernier_udp.store(debut.elapsed().as_millis() as u64, Ordering::Relaxed);
                         let _ = evts.send(EvtInvite::Etat(Box::new(e)));
                     }
                 }
@@ -1222,6 +1424,65 @@ mod tests {
     }
 
     #[test]
+    fn udp_hote_retient_l_adresse_reelle_derriere_une_box() {
+        let hote = Hote::demarrer_nomme(0, "Essai").unwrap();
+        let port = hote.port;
+        let inv = UdpSocket::bind("127.0.0.1:0").unwrap();
+        inv.set_read_timeout(Some(Duration::from_millis(400)))
+            .unwrap();
+        // l'invité annonce un port UDP faux, comme derrière une box qui traduit le port
+        let mut tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        tcp.write_all(
+            &trame(&Bonjour {
+                nom: "Box".into(),
+                udp: 1,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let id = loop {
+            match attendre(&hote.evts, Duration::from_secs(3)) {
+                Some(EvtHote::Connexion { id, .. }) => break id,
+                Some(_) => continue,
+                None => panic!("connexion non reçue"),
+            }
+        };
+        // le premier paquet UDP réel fixe l'adresse : l'entrée est acceptée
+        let j = serde_json::to_vec(&EntreeUdp {
+            id,
+            seq: 0,
+            entree: EntreeJoueur {
+                avant: 1,
+                ..Default::default()
+            },
+        })
+        .unwrap();
+        inv.send_to(&j, ("127.0.0.1", port)).unwrap();
+        let mut recu = false;
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && !recu {
+            if let Some(EvtHote::Entree { id: r, entree }) =
+                attendre(&hote.evts, Duration::from_millis(100))
+            {
+                recu = r == id && entree.avant == 1;
+            }
+        }
+        assert!(recu, "l'entrée du premier paquet UDP réel est acceptée");
+        // et l'instantané de l'hôte repart vers cette adresse réelle, pas vers le port annoncé
+        hote.envoyer_etat(&EtatReseau {
+            tick: 9,
+            ..Default::default()
+        });
+        let mut buf = [0u8; 65536];
+        let (n, _) = inv
+            .recv_from(&mut buf)
+            .expect("instantané renvoyé à l'adresse apprise");
+        let e: EtatReseau = serde_json::from_slice(&buf[..n]).unwrap();
+        assert_eq!(e.tick, 9);
+        drop(tcp);
+    }
+
+    #[test]
     fn udp_invite_refuse_un_instantane_etranger() {
         let hote = Hote::demarrer_nomme(0, "Essai").unwrap();
         let port = hote.port;
@@ -1264,6 +1525,15 @@ mod tests {
             !matches!(vu, Some(EvtInvite::Etat(_))),
             "un instantané d'une autre source doit être ignoré"
         );
+        // l'hôte ne connaît l'adresse UDP réelle de l'invité qu'après son premier paquet
+        let premier = serde_json::to_vec(&EntreeUdp {
+            id,
+            seq: 0,
+            entree: EntreeJoueur::default(),
+        })
+        .unwrap();
+        inv.udp.send_to(&premier, ("127.0.0.1", port)).unwrap();
+        sleep(Duration::from_millis(80));
         hote.envoyer_etat(&EtatReseau {
             tick: 42,
             ..Default::default()
@@ -1281,5 +1551,141 @@ mod tests {
         }
         assert!(vu_42, "instantané de l'hôte non reçu");
         assert!(!vu_777, "l'instantané étranger n'est jamais remonté");
+    }
+
+    #[test]
+    fn tcp_repli_quand_l_udp_ne_passe_pas() {
+        let hote = Hote::demarrer_nomme(0, "Essai").unwrap();
+        let port = hote.port;
+        let mut tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        tcp.set_read_timeout(Some(Duration::from_millis(600)))
+            .unwrap();
+        // l'invité annonce un port UDP, mais aucun de ses paquets UDP n'arrive
+        tcp.write_all(
+            &trame(&Bonjour {
+                nom: "Filtre".into(),
+                udp: 1,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let id = loop {
+            match attendre(&hote.evts, Duration::from_secs(3)) {
+                Some(EvtHote::Connexion { id, .. }) => break id,
+                Some(_) => continue,
+                None => panic!("connexion non reçue"),
+            }
+        };
+        // l'invité envoie son entrée par TCP : elle est acceptée
+        tcp.write_all(
+            &trame(&MessageInvite::Entree(EntreeUdp {
+                id,
+                seq: 0,
+                entree: EntreeJoueur {
+                    avant: 1,
+                    ..Default::default()
+                },
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let mut recu = false;
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && !recu {
+            if let Some(EvtHote::Entree { id: r, entree }) =
+                attendre(&hote.evts, Duration::from_millis(100))
+            {
+                recu = r == id && entree.avant == 1;
+            }
+        }
+        assert!(recu, "l'entrée TCP de l'invité est acceptée");
+        // et l'hôte renvoie ses instantanés par TCP à cet invité
+        hote.envoyer_etat(&EtatReseau {
+            tick: 5,
+            ..Default::default()
+        });
+        let mut buf = Vec::new();
+        let mut lu = [0u8; 4096];
+        let mut vu: Option<u32> = None;
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && vu.is_none() {
+            match tcp.read(&mut lu) {
+                Ok(0) => break,
+                Ok(n) => {
+                    buf.extend_from_slice(&lu[..n]);
+                    while let Ok(Some(d)) = extraire_trame(&mut buf) {
+                        if let Ok(MessageHote::Etat(e)) = serde_json::from_slice::<MessageHote>(&d)
+                        {
+                            vu = Some(e.tick);
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        assert_eq!(vu, Some(5), "instantané de repli TCP reçu");
+        // un vrai paquet UDP arrivé ensuite reprend le chemin UDP
+        let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+        udp.set_read_timeout(Some(Duration::from_millis(600)))
+            .unwrap();
+        let j = serde_json::to_vec(&EntreeUdp {
+            id,
+            seq: 1,
+            entree: EntreeJoueur {
+                avant: -1,
+                ..Default::default()
+            },
+        })
+        .unwrap();
+        udp.send_to(&j, ("127.0.0.1", port)).unwrap();
+        let mut pin = false;
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && !pin {
+            if let Some(EvtHote::Entree { id: r, entree }) =
+                attendre(&hote.evts, Duration::from_millis(100))
+            {
+                pin = r == id && entree.avant == -1;
+            }
+        }
+        assert!(pin, "entrée UDP acceptée");
+        hote.envoyer_etat(&EtatReseau {
+            tick: 6,
+            ..Default::default()
+        });
+        let mut b2 = [0u8; 65536];
+        let (n, _) = udp.recv_from(&mut b2).expect("instantané reparti en UDP");
+        let e: EtatReseau = serde_json::from_slice(&b2[..n]).unwrap();
+        assert_eq!(e.tick, 6);
+        drop(tcp);
+    }
+
+    #[test]
+    fn fusion_des_entrees_garde_les_impulsions() {
+        let mut a = EntreeJoueur {
+            avant: 1,
+            saut_presse: true,
+            renaitre: true,
+            regard: [3.0, -1.0],
+            molette: 1.0,
+            case: 2,
+            ..Default::default()
+        };
+        let b = EntreeJoueur {
+            avant: 0,
+            gauche_pressee: true,
+            regard: [2.0, 4.0],
+            molette: 1.0,
+            case: -1,
+            ..Default::default()
+        };
+        a.fusionner(&b);
+        assert_eq!(a.avant, 0, "état tenu le plus récent");
+        assert!(
+            a.saut_presse && a.gauche_pressee && a.renaitre,
+            "impulsions conservées"
+        );
+        assert_eq!(a.regard, [5.0, 3.0], "regard cumulé");
+        assert_eq!(a.molette, 2.0);
+        assert_eq!(a.case, 2, "case conservée si la nouvelle n'en choisit pas");
     }
 }

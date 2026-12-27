@@ -10,8 +10,8 @@ use crate::noise::Rng;
 use crate::player::*;
 use crate::render::{Camera, EInst, Frame, Renderer, EV};
 use crate::reseau::{
-    BlocReseau, ConteneurReseau, EntreeJoueur, EtatJoueur, EtatLocalInvite, EtatReseau, NefReseau,
-    PanneauReseau, RoleJeu,
+    BlocReseau, ConteneurReseau, DardReseau, DropReseau, EntreeJoueur, EtatJoueur, EtatLocalInvite,
+    EtatReseau, NefReseau, PanneauReseau, RoleJeu,
 };
 use crate::save::{root, Store};
 use crate::survie::*;
@@ -103,6 +103,9 @@ pub struct Meta {
     pub mort_definitive: bool,
     #[serde(default)]
     pub sans_ruines: bool,
+    /// les joueurs peuvent se blesser entre eux (choisi à la création du serveur)
+    #[serde(default)]
+    pub pvp: bool,
 }
 /// Options choisies dans l'écran « Nouveau monde ».
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -188,6 +191,7 @@ impl Default for Meta {
             jour_court: false,
             mort_definitive: false,
             sans_ruines: false,
+            pvp: true,
         }
     }
 }
@@ -220,6 +224,8 @@ pub struct Game {
     pub seqs_invites: Vec<u32>,
     /// dernier numéro d'état local envoyé par cet invité (invité)
     pub seq_invite_local: u32,
+    /// noms des joueurs pour les messages (« X a été tué par Y »)
+    pub noms: Vec<String>,
     /// accumulateur du pas fixe de l'hôte
     acc_hote: f32,
     /// blocs reçus de l'hôte en attente du chargement de leur colonne (invité)
@@ -474,6 +480,7 @@ impl Game {
             entrees_distantes: vec![None],
             seqs_invites: vec![0],
             seq_invite_local: 0,
+            noms: vec!["Joueur 1".into()],
             acc_hote: 0.0,
             blocs_attente: vec![],
             tick_reseau: 0,
@@ -654,7 +661,11 @@ impl Game {
         }
     }
     pub fn say(&mut self, t: impl Into<String>) {
-        self.toast.push((t.into(), 3.5));
+        self.say_duree(t, 3.5);
+    }
+    /// Message affiché plus longtemps (adresse du serveur, UPnP).
+    pub fn say_duree(&mut self, t: impl Into<String>, secs: f32) {
+        self.toast.push((t.into(), secs.clamp(1.0, 30.0)));
         if self.toast.len() > 5 {
             self.toast.remove(0);
         }
@@ -807,6 +818,10 @@ impl Game {
         self.survive(dt);
         self.sleep_step(dt);
         self.drops_step(dt);
+        // côté hôte, les invités ramassent aussi les objets au sol
+        if self.role == RoleJeu::Hote && self.local == 0 {
+            self.drops_pickup_distants(dt);
+        }
         self.furnaces_step(dt);
         self.mobs_step(dt);
         self.levi_step(dt);
@@ -922,6 +937,23 @@ impl Game {
         let lum = (sk * sk * day).max(self.world.block_light(e.x, e.y, e.z) as f32 / 15.0 * 0.45);
         1.15 + 1.6 * (1.0 - lum.sqrt()).powf(1.6)
     }
+    /// Autre joueur actif visé par le regard, dans la portée d'un coup et avant le bloc visé.
+    pub fn joueur_vise(&self) -> Option<(usize, f64)> {
+        let (o, d) = (self.pl.eye(1.0), self.pl.dir().as_dvec3());
+        let lim = self.aim.as_ref().map_or(3.8, |h| (h.t as f64).min(3.8));
+        self.joueurs
+            .iter()
+            .enumerate()
+            .filter(|(i, j)| *i != self.local && self.actif(*i) && j.hp > 0.0)
+            .filter_map(|(i, j)| {
+                let b = Aabb::feet(j.pl.pos - DVec3::Y * 0.05, 0.4, 1.9);
+                let k = DVec3::ONE / d;
+                let (t0, t1) = ((b.a - o) * k, (b.b - o) * k);
+                let (a, z) = (t0.min(t1).max_element().max(0.0), t0.max(t1).min_element());
+                (a <= z && a < lim).then_some((i, a))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
     fn act(&mut self, inp: &Input, dt: f32) {
         if inp.mmb_p {
             if let Some(h) = &self.aim {
@@ -980,6 +1012,23 @@ impl Game {
                 if crate::items::tool(self.held().id).is_some() {
                     self.wear(1);
                 }
+                self.breaking = None;
+                return;
+            }
+        }
+        // PVP : un autre joueur à portée de lame (si l'hôte a activé l'option)
+        if inp.lmb_p && self.meta.pvp {
+            if let Some((cible, _)) = self.joueur_vise() {
+                let f = (self.hit_t / 0.42).min(1.0);
+                self.hit_t = 0.0;
+                self.swing = 1.0;
+                self.cool = 0.25;
+                let dmg = crate::items::attack(self.held().id) * (0.3 + 0.7 * f);
+                if crate::items::tool(self.held().id).is_some() && !self.meta.creative {
+                    self.wear(1);
+                }
+                let de = self.pl.eye(1.0);
+                self.blesser_joueur(cible, dmg, de);
                 self.breaking = None;
                 return;
             }
@@ -1893,7 +1942,14 @@ impl Game {
         }
         for (i, e) in entrees {
             if *i > 0 && *i < self.entrees_distantes.len() && self.actif(*i) {
-                self.entrees_distantes[*i] = Some(e.clone());
+                if e.renaitre {
+                    self.renaitre_joueur(*i);
+                }
+                // pas encore simulée : on garde les impulsions de l'entrée en attente
+                match &mut self.entrees_distantes[*i] {
+                    Some(ancienne) => ancienne.fusionner(e),
+                    None => self.entrees_distantes[*i] = Some(e.clone()),
+                }
             }
         }
         self.acc_hote += dt.clamp(0.0, 0.1);
@@ -2037,6 +2093,9 @@ impl Game {
                 js[i].pl.step(world, &w, &g, &near, DVec3::ZERO);
             }
             js[i].pl.prev = p0;
+        }
+        if self.bord.is_some() {
+            self.barques_ramer(i, &w, dt);
         }
         if porte.is_some() {
             self.flag(crate::carnet::PORTE_AZUR);
@@ -2282,6 +2341,8 @@ impl Game {
                     swing: j.swing,
                     sneak: j.pl.sneak,
                     tenue: j.inv[j.sel.min(8)].id,
+                    bord: j.bord.map(|b| b as u8),
+                    mort: j.death.clone(),
                 }
             })
             .collect();
@@ -2347,6 +2408,28 @@ impl Game {
                 _ => {}
             }
         }
+        let mut proches_drops: Vec<(f64, DropReseau)> = self
+            .drops
+            .iter()
+            .filter_map(|d| {
+                let p = DVec3::from(d.p);
+                let d2 = positions
+                    .iter()
+                    .map(|q| (p - *q).length_squared())
+                    .fold(f64::INFINITY, f64::min);
+                (d2 < 48.0 * 48.0).then_some((
+                    d2,
+                    DropReseau {
+                        p: d.p,
+                        s: d.s,
+                        age: d.age,
+                    },
+                ))
+            })
+            .collect();
+        proches_drops.sort_by(|a, b| a.0.total_cmp(&b.0));
+        proches_drops.truncate(96);
+        let drops = proches_drops.into_iter().map(|x| x.1).collect();
         EtatReseau {
             tick: self.tick_reseau,
             temps: self.time,
@@ -2362,6 +2445,28 @@ impl Game {
             flags: self.meta.flags,
             optiques: self.meta.optiques.clone(),
             aubes: self.meta.aubes.clone(),
+            drops,
+            barques: self.barques.iter().map(|b| b.vers_reseau()).collect(),
+            levi: self.levi.as_ref().map(|l| l.vers_reseau()),
+            levi_vies: self.meta.levi,
+            dards: self
+                .darts
+                .iter()
+                .map(|s| DardReseau {
+                    p: s.p.into(),
+                    v: s.v.into(),
+                })
+                .collect(),
+            celestes: self.meta.celestes.clone(),
+            cadres: self.meta.cadres.clone(),
+            equerres: self.meta.equerres.clone(),
+            braises: self.meta.braises.clone(),
+            lieux: self.meta.lieux.clone(),
+            sons: self
+                .sfx
+                .iter()
+                .map(|(f, at, v)| (*f, at.map(|p| p.to_array()), *v))
+                .collect(),
         }
     }
 
@@ -2401,6 +2506,68 @@ impl Game {
             }
             if let Some(f) = &c.fourneau {
                 self.furnaces.insert(key(p), f.clone());
+            }
+        }
+        // --- tout le reste de l'état du monde vient de l'hôte
+        self.meta.celestes = e.celestes.clone();
+        self.meta.cadres = e.cadres.clone();
+        self.meta.equerres = e.equerres.clone();
+        self.meta.braises = e.braises.clone();
+        self.meta.lieux = e.lieux.clone();
+        self.meta.levi = e.levi_vies;
+        self.drops = e
+            .drops
+            .iter()
+            .filter_map(|d| {
+                if !d.p.iter().all(|v| v.is_finite()) {
+                    return None;
+                }
+                let s = items::assainir_pile(&d.s)?;
+                Some(Drop {
+                    p: d.p,
+                    v: Vec3::ZERO,
+                    s,
+                    age: if d.age.is_finite() {
+                        d.age.clamp(0.0, 600.0)
+                    } else {
+                        1.0
+                    },
+                })
+            })
+            .take(96)
+            .collect();
+        for (i, br) in e.barques.iter().take(32).enumerate() {
+            if let Some(b) = self.barques.get_mut(i) {
+                b.appliquer_reseau(br);
+            } else if let Some(b) = crate::barque::Barque::depuis_reseau(br) {
+                self.barques.push(b);
+            }
+        }
+        self.barques.truncate(e.barques.len().min(32));
+        match &e.levi {
+            Some(lr) => {
+                if let Some(l) = &mut self.levi {
+                    l.appliquer_reseau(lr);
+                } else if let Some(l) = crate::leviathan::Levi::depuis_reseau(lr) {
+                    self.levi = Some(l);
+                }
+            }
+            None => self.levi = None,
+        }
+        self.darts = e
+            .dards
+            .iter()
+            .filter(|d| d.p.iter().all(|v| v.is_finite()) && d.v.iter().all(|v| v.is_finite()))
+            .take(64)
+            .map(|d| crate::mobs::Shot {
+                p: DVec3::from(d.p),
+                v: Vec3::from(d.v),
+                life: 1.0,
+            })
+            .collect();
+        for (f, at, v) in &e.sons {
+            if self.sfx.len() < 64 && v.is_finite() {
+                self.sfx.push((*f, at.map(DVec3::from), v.clamp(0.0, 2.0)));
             }
         }
         let anciens = std::mem::take(&mut self.mobs);
@@ -2469,6 +2636,13 @@ impl Game {
             j.lit = ej.lit;
             j.swing = ej.swing;
             j.last_item = ej.tenue;
+            j.bord = ej.bord.map(|b| b as usize);
+            j.death = ej
+                .mort
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(80)
+                .collect();
             if recevoir_local {
                 j.sel = (ej.sel as usize).min(8);
                 j.inv = ej.inv.clone();
@@ -2747,6 +2921,149 @@ mod tests {
         assert_eq!(g.mobs.len(), 1);
         assert_eq!(g.mobs[0].k, crate::mobs::MOUTELLE);
         assert!(g.mobs[0].var <= 2);
+    }
+
+    #[test]
+    fn pvp_reglable_et_renaissance_des_invites() {
+        let d = Dossier::neuf("pvp");
+        let mut g = partie_essai(&d, "monde");
+        attendre_colonne(&mut g, 8, 8);
+        g.role = RoleJeu::Hote;
+        g.assurer_joueur(1);
+        g.noms.resize(2, String::new());
+        g.noms[0] = "Rudy".into();
+        g.noms[1] = "Ami".into();
+        let pos = DVec3::new(8.5, 100.0, 8.5);
+        let cible = DVec3::new(8.5, 100.0, 6.9);
+        for (i, p) in [(0, pos), (1, cible)] {
+            g.joueurs[i].pl.pos = p;
+            g.joueurs[i].pl.prev = p;
+        }
+        g.local = 0;
+        g.pl.yaw = 0.0;
+        g.pl.pitch = 0.0;
+        g.aim = None;
+        assert_eq!(g.joueur_vise().map(|v| v.0), Some(1), "l'invité est visé");
+        // PVP désactivé : aucun dégât
+        g.meta.pvp = false;
+        assert!(!g.blesser_joueur(1, 5.0, g.pl.eye(1.0)));
+        assert_eq!(g.joueurs[1].hp, 20.0);
+        // PVP activé : l'hôte blesse l'invité, puis le tue
+        g.meta.pvp = true;
+        assert!(g.blesser_joueur(1, 5.0, pos + DVec3::Y));
+        assert_eq!(g.joueurs[1].hp, 15.0);
+        assert!(g.joueurs[1].inv_t > 0.0, "répit après le coup");
+        assert!(!g.blesser_joueur(1, 5.0, pos + DVec3::Y), "répit respecté");
+        g.joueurs[1].inv_t = 0.0;
+        g.joueurs[1].inv[0] = Stack::new(items::BAIES, 4);
+        g.joueurs[1].hp = 2.0;
+        assert!(g.blesser_joueur(1, 5.0, pos + DVec3::Y));
+        assert_eq!(g.joueurs[1].hp, 0.0);
+        assert_eq!(g.local, 0, "le joueur local de l'hôte ne change pas");
+        assert!(g.joueurs[1].death.contains("autre joueur"));
+        assert!(g
+            .toast
+            .iter()
+            .any(|(t, _)| t.contains("Ami a été tué par Rudy")));
+        assert!(
+            g.drops.iter().any(|d| d.s.id == items::BAIES && d.s.n == 4),
+            "le sac du mort tombe au sol"
+        );
+        // l'invité demande à renaître : l'hôte le replace au point de départ
+        g.meta.spawn = [8.0, 100.0, 8.0];
+        g.renaitre_joueur(1);
+        assert_eq!(g.joueurs[1].hp, 20.0);
+        assert!((g.joueurs[1].pl.pos - DVec3::from(g.meta.spawn)).length() < 0.01);
+        assert_eq!(g.local, 0);
+        // vivant : une seconde demande ne change rien
+        g.joueurs[1].pl.pos = cible;
+        g.renaitre_joueur(1);
+        assert!((g.joueurs[1].pl.pos - cible).length() < 0.01);
+    }
+
+    #[test]
+    fn instantane_synchronise_tout_le_monde() {
+        let d = Dossier::neuf("sync");
+        let mut g = partie_essai(&d, "hote");
+        attendre_colonne(&mut g, 8, 8);
+        g.role = RoleJeu::Hote;
+        g.assurer_joueur(1);
+        g.joueurs[1].pl.pos = DVec3::new(8.5, 100.0, 8.5);
+        g.joueurs[1].bord = Some(0);
+        g.joueurs[1].death = "Tué par un autre joueur.".into();
+        let loin = DVec3::new(8.5, 100.2, 11.5);
+        g.spill(loin, Stack::new(items::BAIES, 3));
+        g.barques
+            .push(crate::barque::Barque::new(DVec3::new(9.0, 64.0, 9.0), 0.5));
+        g.levi = Some(crate::leviathan::Levi::new(
+            DVec3::new(20.0, 105.0, 20.0),
+            1.0,
+        ));
+        g.meta.levi = [3.0, 0.0, 26.0, 26.0, 26.0];
+        g.darts.push(crate::mobs::Shot {
+            p: DVec3::new(10.0, 101.0, 10.0),
+            v: Vec3::new(1.0, 0.0, 0.0),
+            life: 3.0,
+        });
+        g.meta.celestes.push(([8.5, 100.0, 8.5], g.time, 10.0));
+        g.meta.cadres.push(([1, 2, 3], "photo.png".into()));
+        g.meta.equerres.push([4, 5, 6]);
+        g.meta.braises.push(([7, 8, 9], 12.0));
+        g.meta.lieux.push(([10, 11, 12], 2));
+        g.sfx
+            .push((Sfx::Lamp, Some(DVec3::new(8.5, 101.0, 8.5)), 0.7));
+        let etat = g.etat_reseau();
+        let brut = serde_json::to_vec(&etat).unwrap();
+        assert!(brut.len() < 60_000, "instantané {} octets", brut.len());
+        let relu: EtatReseau = serde_json::from_slice(&brut).unwrap();
+        // côté invité
+        let mut s = partie_essai(&d, "invite");
+        s.role = RoleJeu::Invite;
+        s.local = 1;
+        s.assurer_joueur(1);
+        s.appliquer_etat(&relu);
+        assert_eq!(s.drops.len(), 1);
+        assert_eq!(s.drops[0].s, Stack::new(items::BAIES, 3));
+        assert_eq!(s.barques.len(), 1);
+        assert!((s.barques[0].p - DVec3::new(9.0, 64.0, 9.0)).length() < 0.01);
+        assert!((s.barques[0].yaw - 0.5).abs() < 0.01);
+        let l = s.levi.as_ref().expect("Léviathan reçu");
+        assert!((l.p - DVec3::new(20.0, 105.0, 20.0)).length() < 0.05);
+        assert!((l.seg(5) - l.p).length() > 5.0, "corps du Léviathan reçu");
+        assert_eq!(s.meta.levi, [3.0, 0.0, 26.0, 26.0, 26.0]);
+        assert_eq!(s.darts.len(), 1);
+        assert_eq!(s.meta.celestes.len(), 1);
+        assert_eq!(
+            s.meta.cadres.first().map(|c| c.1.as_str()),
+            Some("photo.png")
+        );
+        assert_eq!(s.meta.equerres, vec![[4, 5, 6]]);
+        assert_eq!(s.meta.braises, vec![([7, 8, 9], 12.0)]);
+        assert_eq!(s.meta.lieux, vec![([10, 11, 12], 2)]);
+        assert!(s.sfx.iter().any(|(f, ..)| matches!(f, Sfx::Lamp)));
+        assert_eq!(s.joueurs[1].bord, Some(0));
+        assert_eq!(s.joueurs[1].death, "Tué par un autre joueur.");
+        // l'hôte ne renvoie plus le Léviathan : l'invité l'oublie
+        let vide = EtatReseau::default();
+        s.appliquer_etat(&vide);
+        assert!(s.levi.is_none());
+        assert!(s.drops.is_empty() && s.barques.is_empty());
+        // côté hôte : l'invité ramasse un objet posé à ses pieds
+        g.spill(
+            g.joueurs[1].pl.pos + DVec3::new(0.3, 0.2, 0.0),
+            Stack::new(items::BAIES, 2),
+        );
+        if let Some(dr) = g.drops.last_mut() {
+            dr.age = 1.0;
+        }
+        g.drops_pickup_distants(0.1);
+        assert_eq!(items::count(&g.joueurs[1].inv, &|i| i == items::BAIES), 2);
+        assert!(
+            g.drops
+                .iter()
+                .any(|dr| dr.s.id == items::BAIES && dr.s.n == 3),
+            "l'objet lointain reste au sol"
+        );
     }
 
     #[test]

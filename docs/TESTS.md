@@ -140,7 +140,7 @@ Pour lister les vérifications d'une famille, le nom du scénario se passe aprè
 | `credits` | écran de crédits : ouverture depuis le menu et la pause, noms, outils, mention, retour | 7/7 |
 | `coop` | séparation de deux joueurs (`Joueur`), accès par `joueurs[i]`, sauvegarde de l'hôte, écrans Multijoueur, Héberger et Rejoindre, retours, annulation | 20/20 |
 | `contenu` | étape 3 : options de monde dans l'écran de création et leurs effets, album photo (liste, aperçu, suppression, encadrement), balises de carte, composeur de carillons, phare bâti | 19/19 |
-| `multi` | réseau local à deux robots sur `127.0.0.1` : écrans Héberger et Rejoindre, saisie d'adresse, accueil TCP, autorité de l'hôte, pas fixe, entrées UDP, regard et pose de l'invité, blocs de l'hôte, sauvegarde de l'hôte seul, départ de l'invité, hébergement par l'interface | 44/44 |
+| `multi` | réseau local à deux robots sur `127.0.0.1` : écrans Héberger et Rejoindre (dont la case PVP), saisie d'adresse, accueil TCP, autorité de l'hôte, pas fixe, entrées UDP, regard et pose de l'invité, blocs de l'hôte, objets au sol, PVP activé/désactivé, mort et renaissance de l'invité, barque et Léviathan, sauvegarde de l'hôte seul, départ de l'invité, hébergement par l'interface avec PVP désactivé | 52/52 |
 | `chargement` | écran de chargement : progression, création, ouverture, sortie vers le jeu | 10/10 |
 | `touches` | lecture des touches par position, réassignation, échange quand la touche est déjà prise | — |
 | `vitrail` | vitraux : garance brûle, mousse fait pousser, azur porte, couleurs au sol | — |
@@ -176,7 +176,7 @@ Le scénario `coop` (20 vérifications) a été ajouté avec la séparation de l
 7. Échap et « Retour » ramènent au menu précédent ou au menu titre ;
 8. aucun monde n'est créé ni modifié par ce parcours ; le jeu solo reste intact.
 
-Le scénario `multi` (44 vérifications) teste le **réseau local réel** avec deux robots dans le même processus — plus un troisième invité en fin de parcours : l'hôte et les invités ont chacun leur `Renderer` et leur `App`, et toutes les communications passent par TCP et UDP sur `127.0.0.1` avec un port éphémère. Il vérifie :
+Le scénario `multi` (52 vérifications) teste le **réseau local réel** avec deux robots dans le même processus — plus un troisième invité en fin de parcours : l'hôte et les invités ont chacun leur `Renderer` et leur `App`, et toutes les communications passent par TCP et UDP sur `127.0.0.1` avec un port éphémère. Il vérifie :
 
 1. les écrans « Héberger » et « Rejoindre » et la saisie de l'adresse au clavier ;
 2. l'accueil d'un invité : rôle `Invite`, joueur n° 1, même graine et même nom, présence du bloc posé avant la connexion, monde non sauvegardé côté invité ;
@@ -193,10 +193,11 @@ Le scénario `multi` (44 vérifications) teste le **réseau local réel** avec d
 13. la progression des hameaux arrive chez l'invité (objectifs, drapeaux, chantier, hameau) ;
 14. `chercher_hotes` retrouve l'hôte par son nom ; un troisième joueur est accueilli (n° 2) ;
 15. la pause de l'invité ne sauvegarde rien ; celle de l'hôte sauvegarde et liste le monde ;
-16. « Quitter la partie » chez l'invité le ramène au titre sans créer de monde ; l'hôte reçoit le départ (joueur 1 absent, liste des invités vide), puis quitte et arrête le serveur ; il ne reste qu'un seul monde, celui de l'hôte ;
-17. le parcours d'hébergement par l'interface : « Multijoueur » → « Créer un serveur » → « Suivant » (monde sauvegardé) → « Créer un serveur » lance le chargement, puis la partie avec un serveur qui écoute (port éphémère dans l'essai), et la sortie par la pause arrête le serveur sans ajouter de monde.
+16. les ajouts de l'étape 3 : un objet au sol de l'hôte arrive chez l'invité, qui le ramasse (son sac et celui de l'hôte baissent de 2) ; la case PVP de « Héberger » se décoche et se recoche ; PVP activé, l'hôte blesse l'invité (les deux voient la même santé, armure comprise) ; PVP désactivé, aucun coup ne passe ; l'hôte achève l'invité, qui voit l'écran de mort (« autre joueur ») et clique « Rallumer » : il renaît à 20 points de vie chez l'hôte ; la barque, le Léviathan et ses vies, la lanterne céleste et le cadre photo arrivent chez l'invité, puis disparaissent de son côté quand l'hôte les retire ;
+17. « Quitter la partie » chez l'invité le ramène au titre sans créer de monde ; l'hôte reçoit le départ (joueur 1 absent, liste des invités vide), puis quitte et arrête le serveur ; il ne reste qu'un seul monde, celui de l'hôte ;
+18. le parcours d'hébergement par l'interface : « Multijoueur » → « Créer un serveur » → case PVP décochée → « Suivant » (monde sauvegardé) → « Créer un serveur » lance le chargement, puis la partie avec un serveur qui écoute (port éphémère dans l'essai) et `meta.pvp == false`, et la sortie par la pause arrête le serveur sans ajouter de monde.
 
-C'est le scénario qui autorise l'activation du bouton **Créer un serveur** : il doit passer avant de livrer l'étape 2. Il vérifie aussi la synchronisation complète de l'étape 2 (conteneurs, créatures, néfs, carillons, chantiers, progression, découverte).
+C'est le scénario qui autorise l'activation du bouton **Créer un serveur** : il doit passer avant de livrer l'étape 2. Il vérifie aussi la synchronisation complète des étapes 2 et 3 (conteneurs, créatures, néfs, carillons, chantiers, progression, découverte, objets au sol, PVP, barques, Léviathan, ciel, cadres).
 
 ## Scénario `contenu` (étape 3)
 

@@ -139,7 +139,7 @@
           <li>
             <span class="chiffres__nombre" data-compteur="4">4</span>
             <span class="chiffres__unite">joueurs</span>
-            <span class="chiffres__legende">en coopératif sur réseau local</span>
+            <span class="chiffres__legende">en coopératif, en local ou en ligne</span>
           </li>
         </ul>
       </div>
@@ -254,14 +254,14 @@
         <article class="monde__rangee reveler">
           <figure class="monde__image">
             <div class="cadre">
-              <img src="assets/captures/multijoueur.webp" srcset="assets/captures/multijoueur.webp 960w" width="960" height="540" loading="lazy" decoding="async" alt="L'écran Multijoueur de FANAL : les boutons « Créer un serveur », « Rejoindre » et « Retour », et la mention « Réseau local. 2 à 4 joueurs. Le monde solo reste solo. »">
+              <img src="assets/captures/multijoueur.webp" srcset="assets/captures/multijoueur.webp 960w" width="960" height="540" loading="lazy" decoding="async" alt="L'écran Multijoueur de FANAL : les boutons « Créer un serveur », « Rejoindre » et « Retour ».">
             </div>
-            <figcaption>L'écran Multijoueur : héberger un monde ou rejoindre un hôte sur le réseau local.</figcaption>
+            <figcaption>L'écran Multijoueur : héberger un monde ou rejoindre un hôte, en local ou par Internet.</figcaption>
           </figure>
           <div class="monde__texte">
-            <h3><span class="puce" aria-hidden="true"></span>Le coopératif local</h3>
-            <p>De 2 à 4 joueurs sur le même réseau local, sans serveur en ligne. L'hôte choisit <em>Créer un serveur</em> et garde le monde ; les invités choisissent <em>Rejoindre</em>, saisissent son adresse locale (port 7777 en TCP et en UDP) ou utilisent <em>Chercher</em>. L'hôte fait autorité : les invités reçoivent l'état des blocs, des créatures, des conteneurs et des nefs.</p>
-            <p>Le monde solo reste strictement solo. Le jeu en ligne, hors réseau local, n'existe pas encore.</p>
+            <h3><span class="puce" aria-hidden="true"></span>Le coopératif, en local et en ligne</h3>
+            <p>De 2 à 4 joueurs sur le réseau local ou par Internet. L'hôte choisit <em>Créer un serveur</em>, garde le monde et coche l'option <em>PVP</em> (activée ou désactivée). Les invités choisissent <em>Rejoindre</em> et saisissent son adresse locale ou publique (port 7777 en TCP et en UDP), ou utilisent <em>Chercher</em> sur le réseau local. Sur Internet, le jeu tente d'ouvrir le port sur la box en UPnP et affiche l'adresse publique à partager ; sinon, il indique le port à rediriger.</p>
+            <p>L'hôte fait autorité : avatars, blocs, créatures, conteneurs, néfs, objets au sol, barques, Léviathan, ciel et sons sont synchronisés. Le monde solo reste strictement solo.</p>
           </div>
         </article>
       </div>
@@ -494,8 +494,8 @@
               <span class="faq__signe" aria-hidden="true"></span>
             </summary>
             <div class="faq__reponse">
-              <p>Le coopératif se joue de 2 à 4 joueurs sur le même réseau local, par exemple derrière la même box. L'hôte choisit <em>Créer un serveur</em> et garde le monde ; les invités choisissent <em>Rejoindre</em>, puis saisissent son adresse locale (comme <code>192.168.1.20:7777</code>) ou utilisent <em>Chercher</em>. Le port 7777 doit être autorisé en TCP et en UDP dans le pare-feu de l'hôte.</p>
-              <p>Le monde solo reste strictement solo. Il n'y a pas de jeu en ligne par Internet.</p>
+              <p>Le coopératif se joue de 2 à 4 joueurs, sur le même réseau local ou par Internet. L'hôte choisit <em>Créer un serveur</em> : il choisit le monde, active ou désactive le <em>PVP</em>, puis le jeu tente d'ouvrir le port 7777 (TCP et UDP) sur sa box avec UPnP et affiche l'adresse publique à partager (par exemple <code>82.64.1.20:7777</code>). Les invités choisissent <em>Rejoindre</em> et saisissent cette adresse, ou utilisent <em>Chercher</em> sur le réseau local.</p>
+              <p>Si la box n'accepte pas UPnP, il faut rediriger le port 7777 en TCP et en UDP vers l'ordinateur de l'hôte, et autoriser FANAL dans le pare-feu Windows de l'hôte, ou passer par un réseau virtuel privé (Tailscale, ZeroTier) entre les joueurs. Derrière une box en CGNAT (accès partagé sans vraie adresse publique), la redirection ne suffit pas toujours. Le monde solo reste strictement solo ; les particules ne sont pas synchronisées.</p>
             </div>
           </details>
           <details class="faq__item">

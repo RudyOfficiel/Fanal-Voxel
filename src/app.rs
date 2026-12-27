@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use winit::keyboard::KeyCode as K;
 
+/// Haut du premier bouton du menu titre (unités logiques de l'interface).
+pub const Y_BOUTONS_TITRE: f32 = 112.0;
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Settings {
@@ -227,6 +230,12 @@ pub struct App {
     seq_envoi_invite: u32,
     /// signature de la géométrie des néfs déjà envoyée par l'hôte
     nefs_envoyees: Vec<u8>,
+    /// option PVP cochée dans l'écran « Héberger » (activée par défaut)
+    pub pvp_hote: bool,
+    /// adresse publique du serveur (IP de la box et port), connue après UPnP
+    pub adresse_publique: Option<String>,
+    /// secondes restantes pour répéter la demande de renaissance de l'invité
+    renaissance_invite: f32,
 }
 
 impl App {
@@ -286,6 +295,9 @@ impl App {
             reference_invite: None,
             seq_envoi_invite: 0,
             nefs_envoyees: vec![],
+            pvp_hote: true,
+            adresse_publique: None,
+            renaissance_invite: 0.0,
         }
     }
     /// Application prête d'emblée (outils de test et scénarios du robot) : la scène du
@@ -416,6 +428,8 @@ impl App {
         self.reference_invite = None;
         self.seq_envoi_invite = 0;
         self.nefs_envoyees.clear();
+        self.adresse_publique = None;
+        self.renaissance_invite = 0.0;
     }
     fn etat_local_invite(g: &Game) -> crate::reseau::EtatLocalInvite {
         let conteneur = match g.open {
@@ -739,12 +753,18 @@ impl App {
                 // l'invité n'a pas d'autorité : il lit l'hôte et envoie ses entrées
                 g.update_invite(dt_jeu);
                 if let Some(Session::Invite(inv)) = sess.as_mut() {
-                    let e = if inp_jeu.is_some() {
+                    let mut e = if inp_jeu.is_some() {
                         crate::reseau::EntreeJoueur::depuis_input(inp)
                     } else {
                         crate::reseau::EntreeJoueur::default()
                     };
+                    e.renaitre = self.renaissance_invite > 0.0 && g.hp <= 0.0;
+                    self.renaissance_invite = (self.renaissance_invite - dt).max(0.0);
                     inv.envoyer_entree(self.id_invite, &e);
+                    if !inv.udp_actif() {
+                        // repli TCP : les instantanés UDP de l'hôte n'arrivent pas (réseau filtré)
+                        inv.envoyer_entree_tcp(self.id_invite, &e);
+                    }
                 }
             }
             crate::reseau::RoleJeu::Solo => {
@@ -785,6 +805,10 @@ impl App {
                 if g.hp <= 0.0 && death(&mut ui, g) {
                     if g.meta.mort_definitive {
                         sortie_mort = true;
+                    } else if g.role == crate::reseau::RoleJeu::Invite {
+                        // l'hôte seul fait renaître : on lui envoie la demande, répétée
+                        // un court instant pour qu'un paquet UDP perdu ne bloque rien
+                        self.renaissance_invite = 0.8;
                     } else {
                         g.respawn();
                     }
@@ -934,7 +958,7 @@ impl App {
                 logo(ui, cx, 34.0, self.t);
                 ui.center(cx, 96.0, "Ici, la lumière est une matière.", CREAM);
                 let (bw, x) = (150.0, cx - 75.0);
-                let mut y = 128.0;
+                let mut y = Y_BOUTONS_TITRE;
                 if let Some((p, m)) = self.worlds.first().cloned() {
                     if ui.button(
                         x,
@@ -1478,7 +1502,7 @@ impl App {
                     self.multi_msg = None;
                     self.screen = Screen::Rejoindre;
                 }
-                ui.center(cx, y + 86.0, "Réseau local. 2 à 4 joueurs.", DIM);
+                ui.center(cx, y + 86.0, "Locale ou Internet. 2 à 4 joueurs.", DIM);
                 ui.center(cx, y + 98.0, "Le monde solo reste solo.", DIM);
                 if ui.button(cx - 55.0, y + ph - 28.0, 110.0, 18.0, "Retour", true) {
                     self.screen = Screen::Title;
@@ -1506,18 +1530,26 @@ impl App {
                 }
                 ui.center(
                     cx,
-                    y + 74.0,
-                    &format!("Port {} · réseau local", self.port_hote),
+                    y + 68.0,
+                    &format!("Port {} · local ou Internet", self.port_hote),
                     DIM,
                 );
                 ui.center(
                     cx,
-                    y + 86.0,
+                    y + 79.0,
                     "2 à 4 joueurs · le monde reste chez l'hôte.",
                     DIM,
                 );
+                let pvp = if self.pvp_hote {
+                    "PVP : Activé (cliquer pour changer)"
+                } else {
+                    "PVP : Désactivé (cliquer pour changer)"
+                };
+                if ui.button(cx - 118.0, y + 91.0, 236.0, 18.0, pvp, true) {
+                    self.pvp_hote = !self.pvp_hote;
+                }
                 if let Some(m) = &self.multi_msg {
-                    ui.center(cx, y + 100.0, m, hex(0xe08a6a, 1.0));
+                    ui.center(cx, y + 144.0, m, hex(0xe08a6a, 1.0));
                 }
                 if ui.button(cx - 80.0, y + 112.0, 160.0, 20.0, "Créer un serveur", true) {
                     self.lancer_hebergement();
@@ -1568,7 +1600,12 @@ impl App {
                         CREAM,
                     );
                 }
-                ui.center(cx, y + 68.0, "Réseau local · port 7777 par défaut", DIM);
+                ui.center(
+                    cx,
+                    y + 68.0,
+                    "Locale ou Internet · port 7777 par défaut",
+                    DIM,
+                );
                 if let Some(m) = &self.multi_msg {
                     ui.center(cx, y + 84.0, m, hex(0xe08a6a, 1.0));
                 }
@@ -1642,6 +1679,22 @@ impl App {
                     true,
                 ) {
                     self.leave();
+                }
+                // hôte : adresse à donner aux joueurs (publique si connue)
+                if self
+                    .game
+                    .as_ref()
+                    .is_some_and(|g| g.role == crate::reseau::RoleJeu::Hote)
+                {
+                    let a = self.adresse_publique.clone().or_else(|| {
+                        self.reseau.as_ref().and_then(|s| match s {
+                            Session::Hote(h) => Some(h.adresse.clone()),
+                            Session::Invite(_) => None,
+                        })
+                    });
+                    if let Some(a) = a {
+                        ui.center(cx, y + 164.0, &format!("Serveur : {a}"), BRASS);
+                    }
                 }
             }
             Screen::Play | Screen::Loading => {}
@@ -1877,6 +1930,14 @@ impl App {
         let p = h.port;
         let adresse = h.adresse.clone();
         g.role = crate::reseau::RoleJeu::Hote;
+        // l'option PVP cochée à la création du serveur s'applique au monde hébergé
+        g.meta.pvp = self.pvp_hote;
+        g.noms.resize(g.joueurs.len().max(1), String::new());
+        if g.noms[0].is_empty() {
+            g.noms[0] = "Joueur 1".into();
+        }
+        self.adresse_publique = None;
+        self.renaissance_invite = 0.0;
         g.world.journaliser = true;
         g.world.journal.clear();
         g.absents.resize(g.joueurs.len(), false);
@@ -1965,6 +2026,7 @@ impl App {
         self.game = Some(g);
         self.reference_invite = None;
         self.seq_envoi_invite = 0;
+        self.renaissance_invite = 0.0;
         self.multi_msg = None;
         self.chargement = Some(Chargement::monde(But::Ouverture, &nom));
         self.screen = Screen::Loading;
@@ -1979,6 +2041,31 @@ impl App {
         let mut fermer = false;
         match &mut sess {
             Session::Hote(h) => {
+                // résultat de l'ouverture automatique du port sur la box
+                let recu = h.upnp.as_ref().and_then(|rx| rx.try_recv().ok());
+                if recu.is_some() {
+                    h.upnp = None;
+                }
+                if let Some(r) = recu {
+                    let port = h.port;
+                    if let Some(ip) = &r.ip_publique {
+                        self.adresse_publique = Some(format!("{ip}:{port}"));
+                    }
+                    if let Some(g) = self.game.as_mut() {
+                        let msg = match (&r.ip_publique, r.port_ouvert) {
+                            (Some(ip), true) => format!(
+                                "Ouvert sur Internet : {ip}:{port} (UPnP)."
+                            ),
+                            (Some(ip), false) => format!(
+                                "IP publique : {ip}:{port} — ouvrez le port {port} TCP et UDP sur la box (UPnP indisponible)."
+                            ),
+                            (None, _) => format!(
+                                "Internet : ouvrez le port {port} TCP et UDP sur la box (UPnP indisponible)."
+                            ),
+                        };
+                        g.say_duree(msg, 12.0);
+                    }
+                }
                 while let Ok(evt) = h.evts.try_recv() {
                     match evt {
                         crate::reseau::EvtHote::Connexion { id, nom } => {
@@ -1987,6 +2074,10 @@ impl App {
                                     continue;
                                 }
                                 g.assurer_joueur(id as usize);
+                                if g.noms.len() <= id as usize {
+                                    g.noms.resize(id as usize + 1, String::new());
+                                }
+                                g.noms[id as usize] = nom.clone();
                                 let mut meta = g.meta.clone();
                                 meta.fresh = false;
                                 let modifs = g.blocs_modifies();
@@ -2012,7 +2103,7 @@ impl App {
                                 .iter_mut()
                                 .find(|(j, _)| *j == id as usize)
                             {
-                                *last = entree;
+                                last.fusionner(&entree);
                             } else {
                                 self.entrees_reseau.push((id as usize, entree));
                             }
@@ -2024,6 +2115,8 @@ impl App {
                                         crate::reseau::MessageInvite::EtatLocal(etat) => {
                                             g.appliquer_etat_local(id as usize, &etat);
                                         }
+                                        // les entrées de repli TCP arrivent déjà par EvtHote::Entree
+                                        crate::reseau::MessageInvite::Entree(_) => {}
                                     }
                                 }
                             }
@@ -2069,15 +2162,21 @@ impl App {
                             }
                         }
                         crate::reseau::EvtInvite::Etat(e) => {
-                            let mut reference = None;
                             if let Some(g) = self.game.as_mut() {
                                 if g.role == crate::reseau::RoleJeu::Invite {
                                     g.appliquer_etat(&e);
-                                    reference = Some(Self::etat_local_invite(g));
+                                    let apres = Self::etat_local_invite(g);
+                                    // ne pas effacer un changement local pas encore envoyé
+                                    let en_attente =
+                                        self.reference_invite.as_ref().is_some_and(|prev| {
+                                            let mut a = apres.clone();
+                                            a.seq = prev.seq;
+                                            a != *prev
+                                        });
+                                    if !en_attente {
+                                        self.reference_invite = Some(apres);
+                                    }
                                 }
-                            }
-                            if let Some(r) = reference {
-                                self.reference_invite = Some(r);
                             }
                         }
                         crate::reseau::EvtInvite::Ferme(raison) => {
@@ -2814,7 +2913,7 @@ fn death(ui: &mut Ui, g: &Game) -> bool {
         2.0,
         true,
     );
-    ui.center(cx, h * 0.3 + 28.0, g.death, DIM);
+    ui.center(cx, h * 0.3 + 28.0, &g.death, DIM);
     let fin = g.meta.mort_definitive;
     ui.center(
         cx,

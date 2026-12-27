@@ -43,6 +43,12 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::platform::windows::WindowAttributesExtWindows;
 use winit::window::{Icon, Window, WindowId};
 
+/// Icône de la barre des tâches sous Windows (voir `outils/paquets/icone_fenetre.rs`).
+#[cfg_attr(not(windows), allow(dead_code))]
+mod icone_fenetre {
+    include!("../../outils/paquets/icone_fenetre.rs");
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Onglet {
     Jouer,
@@ -1974,8 +1980,9 @@ impl ApplicationHandler for Appli {
             .with_min_inner_size(winit::dpi::LogicalSize::new(640.0, 360.0))
             .with_window_icon(ic.clone());
         // sous Windows, la barre des tâches lit l'icône « taskbar » (ICON_BIG), réglée à part.
+        // La fenêtre naît cachée : l'icône est posée sur la classe avant de l'afficher.
         #[cfg(windows)]
-        let attr = attr.with_taskbar_icon(ic);
+        let attr = attr.with_taskbar_icon(ic).with_visible(false);
         let win = match el.create_window(attr) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -1984,6 +1991,11 @@ impl ApplicationHandler for Appli {
                 return;
             }
         };
+        #[cfg(windows)]
+        {
+            icone_fenetre::poser_icone_classe(&win);
+            win.set_visible(true);
+        }
         let atlas = Atlas::new();
         let gfx = match Gfx::avec_fenetre(&self.inst, win.clone(), &atlas) {
             Ok(g) => g,

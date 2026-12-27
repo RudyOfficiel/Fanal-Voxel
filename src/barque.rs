@@ -52,6 +52,49 @@ impl Barque {
     pub fn corps(&self) -> Aabb {
         Aabb::feet(self.p, 0.62, 0.6)
     }
+    pub fn vers_reseau(&self) -> crate::reseau::BarqueReseau {
+        crate::reseau::BarqueReseau {
+            p: self.p.into(),
+            yaw: self.yaw,
+            v: self.v.into(),
+            ram: self.ram,
+            amp: self.amp,
+            flot: self.flot,
+            houle: self.houle,
+        }
+    }
+    pub fn depuis_reseau(r: &crate::reseau::BarqueReseau) -> Option<Barque> {
+        if !r.p.iter().all(|v| v.is_finite()) || !r.yaw.is_finite() {
+            return None;
+        }
+        let mut b = Barque::new(DVec3::from(r.p), r.yaw);
+        b.appliquer_reseau(r);
+        Some(b)
+    }
+    /// Applique l'instantané de l'hôte (côté invité).
+    pub fn appliquer_reseau(&mut self, r: &crate::reseau::BarqueReseau) {
+        if !r.p.iter().all(|v| v.is_finite())
+            || !r.yaw.is_finite()
+            || !r.v.iter().all(|v| v.is_finite())
+        {
+            return;
+        }
+        self.prev = self.p;
+        self.prev_yaw = self.yaw;
+        self.p = DVec3::from(r.p);
+        self.yaw = r.yaw;
+        self.v = Vec3::from(r.v);
+        self.ram = r.ram.map(|v| if v.is_finite() { v } else { 0.0 });
+        self.amp = r.amp.map(|v| {
+            if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        });
+        self.flot = r.flot;
+        self.houle = if r.houle.is_finite() { r.houle } else { 0.0 };
+    }
 }
 impl Game {
     /// Hauteur de la surface à cet endroit, si le point est au voisinage de l'eau.
@@ -186,6 +229,48 @@ impl Game {
             self.pl.dip *= 0.8;
             self.pl.tilt *= 0.9;
         }
+    }
+    /// Côté hôte : rame d'un invité assis dans une barque. La physique des barques
+    /// reste avancée une seule fois par `barques_step` (pour le joueur local de
+    /// l'hôte) ; ici on ajoute la poussée de ses rames et on l'assoit au siège.
+    pub fn barques_ramer(&mut self, i: usize, w: &Wish, dt: f32) {
+        let Some(k) = self.joueurs.get(i).and_then(|j| j.bord) else {
+            return;
+        };
+        let Some(b) = self.barques.get_mut(k) else {
+            if let Some(j) = self.joueurs.get_mut(i) {
+                j.bord = None;
+            }
+            return;
+        };
+        let (av, cote) = (w.fwd, w.side);
+        let tire = [av + cote * 0.8, av - cote * 0.8];
+        for n in 0..2 {
+            b.amp[n] += (tire[n].abs().min(1.0) - b.amp[n]) * dt * 5.0;
+            b.ram[n] += tire[n].clamp(-1.0, 1.0) * dt * if w.sprint { 6.4 } else { 4.8 };
+        }
+        if b.flot {
+            let c = b.cap();
+            b.v +=
+                c * av * dt * if w.sprint { 5.5 } else { 4.0 } * if av < 0.0 { 0.5 } else { 1.0 };
+            b.spin += -cote * dt * 3.6;
+        }
+        let (p, v) = (b.siege(), b.v);
+        let Some(j) = self.joueurs.get_mut(i) else {
+            return;
+        };
+        j.pl.prev = j.pl.pos;
+        j.pl.pos = p;
+        j.pl.vel = v;
+        j.pl.peak = p.y;
+        j.pl.fly = false;
+        (
+            j.pl.water,
+            j.pl.eye_water,
+            j.pl.ground,
+            j.pl.ladder,
+            j.pl.sprint,
+        ) = (false, false, false, false, false);
     }
     /// Barque visée, plus proche que tout bloc.
     fn barque_visee(&self) -> Option<usize> {

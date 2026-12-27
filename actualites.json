@@ -2,6 +2,13 @@
   "schema": 1,
   "entrees": [
     {
+      "id": "v1.4.5-multijoueur-en-ligne",
+      "date": "2026-12-27",
+      "titre": "FANAL v1.4.5 : multijoueur par Internet, PVP et tout le monde synchronisé",
+      "version": "1.4.5",
+      "texte": "Le multijoueur de FANAL sort du réseau local. L'hôte ouvre « Créer un serveur » et coche ou décoche l'option PVP : le serveur applique ce choix. Le jeu ouvre le port 7777 (TCP et UDP) sur la box quand elle accepte UPnP et affiche l'adresse publique à donner à votre ami (par exemple 82.64.1.20:7777). Sans UPnP, il indique le port à rediriger vers votre PC (TCP et UDP) et le pare-feu Windows. L'invité tape cette adresse dans « Rejoindre ».\n\nL'état du monde est synchronisé comme dans Minecraft : joueurs, sacs, blocs, créatures, conteneurs, néfs, carillons, chantiers, hameaux, objets au sol, barques, Léviathan, dards, lanternes célestes, cadres photo, équerres, braises, lieux découverts, sons et morts. En PVP, on blesse et on tue les autres joueurs ; l'invité mort clique sur « Rallumer » pour renaître chez l'hôte.\n\nLe launcher 0.3.1 et le jeu 1.4.5 corrigent aussi l'icône de la barre des tâches sous Windows 11. Limites : pas de serveur relais public ; sans UPnP il faut rediriger le port 7777 TCP et UDP ; le CGNAT demande Tailscale ou ZeroTier ; les particules ne sont pas synchronisées et il n'y a pas de chat. Le jeu en ligne n'a pas encore été essayé sur un vrai PC Windows : vos retours sont bienvenus."
+    },
+    {
       "id": "v1.4.4-faq-launcher",
       "date": "2026-12-27",
       "titre": "FANAL v1.4.4 : FAQ, launcher auto-mis à jour et nouvelle interface",
