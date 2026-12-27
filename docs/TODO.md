@@ -1,5 +1,12 @@
 # TODO — feuille de route de FANAL
 
+> **Feuille de route historique.** Cette liste a été établie pour la v1.1.0 (26 décembre 2026) et n'est plus le suivi courant des chantiers depuis la v1.3.0. Certains constats ci-dessous (nombre de tests unitaires, scénarios en CI, état du launcher) ont été corrigés depuis. Voir [VERSIONS.md](../VERSIONS.md) pour l'historique livré.
+
+### Mise à jour v1.3.0
+
+- **Priorité 0 du rapport d'analyse** : validation côté hôte des coffres, fourneaux et créatures envoyés par les invités ; contrôle de l'adresse source des entrées et instantanés UDP ; option « Journées plus courtes » (× 1,4) ; mélodies malformées sans panique ; mise en page du launcher en 1080p et 1440×900 ; validation de `profils.json`.
+- **Reste du rapport** : sauvegarde zlib bornée contre les bombes de décompression ; réglages bornés et assainis ; carnet sans étapes impossibles dans un monde sans ruines ; code PIN du launcher itéré (10 000 tours SHA-256, ancien format accepté puis mis à niveau) et redemandé au démarrage ; téléchargements limités à HTTPS avec taille et durée bornées ; listes du launcher défilantes (molette et boutons Haut/Bas) ; site (CSP, alt et légende du Multijoueur, boutons de la visionneuse sur petits écrans, focus du menu mobile, validation des adresses de release) ; documentation mise à jour ; scénario `contenu` ajouté à la CI et actions épinglées par SHA.
+
 Liste priorisée des chantiers, tirée du [rapport d'analyse](../RAPPORT-ANALYSE.md) (révisé pour la v1.0.8 puis complété après l'étape 3 « contenu », le 26 décembre 2026), complétée par les envies prioritaires et les idées de jeu. Chaque entrée indique le problème ou l'idée, **pourquoi** elle compte, les fichiers concernés quand ils sont connus, l'action proposée et l'effort estimé (S : quelques heures, M : une journée, L : plusieurs jours, XL : plusieurs semaines). Cochez au fur et à mesure.
 
 **Comment lire ces priorités :**
@@ -69,7 +76,7 @@ Cette liste garde la mémoire de ce qui a été livré, pour éviter de rouvrir 
 
 ## P1 — qualité et fiabilité
 
-- [x] **Scénarios du robot en CI** — le job `fumee-robot` de `.github/workflows/ci.yml` compile le robot en release sous Ubuntu et lance `coop`, `base` et `multi` sous Xvfb avec Vulkan logiciel (Mesa) à chaque pull request et sur `main`. *Reste* : couvrir aussi les écrans et la 3D lourde sur Windows. *Effort restant : S/M.*
+- [x] **Scénarios du robot en CI** — le job `fumee-robot` de `.github/workflows/ci.yml` compile le robot en release sous Ubuntu et lance `coop`, `base`, `multi` et `contenu` sous Xvfb avec Vulkan logiciel (Mesa) à chaque pull request et sur `main`. *Reste* : couvrir aussi les écrans et la 3D lourde sur Windows. *Effort restant : S/M.*
 
 - [ ] **Étendre les tests unitaires sans GPU** — 11 tests couvrent les sauvegardes, l'état des écrans de chargement et les textes des crédits ; reste : recettes, inventaire, `seed_from` et génération, touches, transformations. *Pourquoi* : ces règles pures sont rapides à tester et leurs erreurs sont coûteuses (une recette impossible, une graine qui change de monde, une touche mal traduite). *Action* : un petit test ciblé par règle, sans GPU, dans le module concerné. *Effort : M.*
 

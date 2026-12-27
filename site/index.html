@@ -7,6 +7,7 @@
   <meta name="description" content="FANAL est un jeu de survie et de construction en voxels à la première personne. Chaque nuit, une marée d'encre monte du sol ; la lumière la repousse et façonne le monde. Installez le launcher FANAL pour Windows 10/11.">
   <meta name="theme-color" content="#090e1a">
   <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'none'">
   <link rel="canonical" href="https://rudofficiel.github.io/Fanal-Voxel/">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="fr_FR">
@@ -163,19 +164,19 @@
             <figcaption>Un réseau de lentilles et de miroirs : les rayons traversent les vitraux et composent la pierre de veille à distance.</figcaption>
           </figure>
           <ul class="regles">
-            <li class="regle reveler" style="--c: var(--laiton)">
+            <li class="regle regle--laiton reveler">
               <h3>Lentille</h3>
               <p>Posée, elle vise où vous regardez et projette jusqu'à 24 blocs la lumière posée dans son dos. Le rayon solidifie la pierre de veille, chasse l'encre et se coupe dès qu'un corps le traverse.</p>
             </li>
-            <li class="regle reveler" style="--c: var(--azur)">
+            <li class="regle regle--azur reveler">
               <h3>Miroir</h3>
               <p>Un clic droit le tourne sur six orientations. Posé accroupi, il renvoie le rayon vers le haut et lui rend toute sa portée.</p>
             </li>
-            <li class="regle reveler" style="--c: var(--garance)">
+            <li class="regle regle--garance reveler">
               <h3>Vitrail</h3>
               <p>Il change la nature du rayon : garance brûle les bêtes, mousse fait pousser blé, arbres et baies, azur vous porte dans les airs.</p>
             </li>
-            <li class="regle reveler" style="--c: var(--mousse)">
+            <li class="regle regle--mousse reveler">
               <h3>Carillon</h3>
               <p>Une impulsion parcourt le rayon six fois par seconde et fait sonner les carillons traversés. Quinze notes, quatre timbres : tous les rayons jouent ensemble.</p>
             </li>
@@ -252,9 +253,9 @@
         <article class="monde__rangee reveler">
           <figure class="monde__image">
             <div class="cadre">
-              <img src="assets/captures/multijoueur.webp" width="960" height="540" loading="lazy" decoding="async" alt="L'écran Multijoueur de FANAL, avec les boutons pour créer un serveur ou rejoindre une partie.">
+              <img src="assets/captures/multijoueur.webp" width="960" height="540" loading="lazy" decoding="async" alt="L'ancien écran Multijoueur de FANAL (v1.0.7) : un bouton « Créer un serveur » grisé et le message « Bientôt disponible. Le monde solo reste solo. »">
             </div>
-            <figcaption>L'écran Multijoueur (v1.0.7) : héberger ou rejoindre une partie en réseau local.</figcaption>
+            <figcaption>L'écran Multijoueur de la v1.0.7, avant le coopératif local : « Créer un serveur » y était encore annoncé comme bientôt disponible.</figcaption>
           </figure>
           <div class="monde__texte">
             <h3><span class="puce" aria-hidden="true"></span>Le coopératif local</h3>

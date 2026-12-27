@@ -1058,9 +1058,15 @@ code {
 }
 
 .regle {
+  --c: var(--laiton);
   padding: 18px 0;
   border-top: 1px solid rgba(169, 176, 196, .16);
 }
+
+.regle--laiton { --c: var(--laiton); }
+.regle--azur { --c: var(--azur); }
+.regle--garance { --c: var(--garance); }
+.regle--mousse { --c: var(--mousse); }
 
 .regle:first-child {
   padding-top: 4px;
@@ -1666,6 +1672,12 @@ code {
 
 .visionneuse__nav--prec { left: -22px; }
 .visionneuse__nav--suiv { right: -22px; }
+
+/* sous cette largeur, les boutons sortis du cadre passent hors de l'écran */
+@media (max-width: 1125px) {
+  .visionneuse__nav--prec { left: 8px; }
+  .visionneuse__nav--suiv { right: 8px; }
+}
 
 body.visionneuse-ouverte {
   overflow: hidden;

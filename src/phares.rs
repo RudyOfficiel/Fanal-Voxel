@@ -118,6 +118,10 @@ impl Game {
                 || (PL_AUBIER as u16..=PL_SAULE as u16).contains(&i)
         });
         let tool = has(&|i| items::tool(i).is_some());
+        // monde sans ruines : aucun phare généré, le conseil de la tour éteinte est sauté
+        if self.meta.tips == 3 && self.meta.sans_ruines {
+            self.meta.tips = 4;
+        }
         let t: Option<String> = match self.meta.tips {
             0 if p > 2.5 => {
                 Some("Mains vides. Gardez le clic gauche sur un tronc pour l'abattre.".into())
@@ -239,3 +243,44 @@ impl Game {
 }
 #[allow(dead_code)]
 fn _m(_: &Meta) {}
+
+#[cfg(test)]
+mod tests {
+    use crate::game::{Game, Meta};
+
+    #[test]
+    fn conseil_boussole_saute_sans_ruines() {
+        let d = std::env::temp_dir().join(format!("fanal-phares-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let mut g = Game::open(
+            Some(d.join("sans")),
+            Meta {
+                sans_ruines: true,
+                tips: 3,
+                played: 100.0,
+                ..Default::default()
+            },
+            2,
+        );
+        g.near_ph.clear();
+        g.toast.clear();
+        g.tips();
+        assert_eq!(g.meta.tips, 4, "le conseil du phare éteint est sauté");
+        assert!(g.toast.is_empty(), "aucun conseil de boussole sans ruines");
+        // avec ruines, le même état attend un phare éteint proche au lieu de sauter
+        let mut g2 = Game::open(
+            Some(d.join("avec")),
+            Meta {
+                tips: 3,
+                played: 100.0,
+                ..Default::default()
+            },
+            2,
+        );
+        g2.near_ph.clear();
+        g2.toast.clear();
+        g2.tips();
+        assert_eq!(g2.meta.tips, 3);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

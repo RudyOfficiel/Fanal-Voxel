@@ -175,7 +175,7 @@ fn assainir(mut p: Profils) -> (Profils, usize, bool) {
                 pr.pin_sel.clear();
                 modifie = true;
             }
-        } else if !(hex_valide(&pr.pin_sel, 16..=64) && hex_valide(&pr.pin_hash, 64..=64)) {
+        } else if !(hex_valide(&pr.pin_sel, 16..=64) && pin_hash_valide(&pr.pin_hash)) {
             pr.pin_sel.clear();
             pr.pin_hash.clear();
             modifie = true;
@@ -306,8 +306,35 @@ fn pin_valide(pin: &str) -> bool {
     (4..=8).contains(&pin.chars().count()) && pin.chars().all(|c| c.is_ascii_digit())
 }
 
+/// Nombre de tours SHA-256 du format courant (`v2$10000$<hex>`).
+const PIN_TOURS: u32 = 10_000;
+/// Empreinte acceptée : ancien format (64 hexadécimaux) ou format itéré versionné.
+fn pin_hash_valide(h: &str) -> bool {
+    if hex_valide(h, 64..=64) {
+        return true;
+    }
+    let Some(reste) = h.strip_prefix("v2$") else {
+        return false;
+    };
+    let Some((tours, hash)) = reste.split_once('$') else {
+        return false;
+    };
+    !tours.is_empty()
+        && tours.len() <= 7
+        && tours.bytes().all(|b| b.is_ascii_digit())
+        && hex_valide(hash, 64..=64)
+}
+
 fn hacher_pin(sel: &str, pin: &str) -> String {
-    sha256::hex_texte(&format!("{sel}:{pin}"))
+    let mut h = sha256::somme(format!("{sel}:{pin}").as_bytes());
+    let mut bloc = Vec::with_capacity(32 + sel.len());
+    for _ in 1..PIN_TOURS {
+        bloc.clear();
+        bloc.extend_from_slice(&h);
+        bloc.extend_from_slice(sel.as_bytes());
+        h = sha256::somme(&bloc);
+    }
+    format!("v2${PIN_TOURS}${}", sha256::hex(&h))
 }
 
 impl Profils {
@@ -355,7 +382,11 @@ impl Profils {
         let sel = if pin.is_empty() {
             String::new()
         } else {
-            let graine = format!("{}:{}:{}:{}", maintenant(), self.liste.len(), nom, id);
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let graine = format!("{}:{}:{}:{}", nanos, self.liste.len(), nom, id);
             sha256::hex_texte(&graine)[..16].to_string()
         };
         let hash = if pin.is_empty() {
@@ -386,15 +417,31 @@ impl Profils {
         if p.pin_hash.is_empty() {
             return true;
         }
-        hacher_pin(&p.pin_sel, pin.trim()) == p.pin_hash
+        let pin = pin.trim();
+        if !pin_valide(pin) {
+            return false;
+        }
+        if p.pin_hash.starts_with("v2$") {
+            return pin_hash_valide(&p.pin_hash) && hacher_pin(&p.pin_sel, pin) == p.pin_hash;
+        }
+        // anciens profils : SHA-256 simple de `sel:code`
+        hex_valide(&p.pin_sel, 16..=64)
+            && sha256::hex_texte(&format!("{}:{pin}", p.pin_sel)) == p.pin_hash
     }
     /// Sélectionne un profil ; vide le code si le PIN est correct.
+    /// Une ancienne empreinte est réécrite au format itéré dès qu'un code correct est donné.
     pub fn selectionner(&mut self, id: &str, pin: &str) -> Result<(), String> {
         if self.par_id(id).is_none() {
             return Err("Profil introuvable.".into());
         }
         if !self.verifier_pin(id, pin) {
             return Err("Code PIN incorrect.".into());
+        }
+        let pin = pin.trim();
+        if let Some(p) = self.liste.iter_mut().find(|p| p.id == id) {
+            if !p.pin_hash.is_empty() && !p.pin_hash.starts_with("v2$") && pin_valide(pin) {
+                p.pin_hash = hacher_pin(&p.pin_sel, pin);
+            }
         }
         self.actif = Some(id.to_string());
         Ok(())
@@ -527,6 +574,49 @@ mod tests {
         std::fs::write(d.join("profils.json"), vec![b' '; 1024 * 1024 + 10]).unwrap();
         let (vide, msg) = charger();
         assert!(vide.liste.is_empty() && msg.is_some());
+        let _ = std::fs::remove_dir_all(&d);
+        std::env::remove_var("FANAL_LAUNCHER_DOSSIER");
+    }
+
+    #[test]
+    fn pin_ancien_format_accepte_et_mis_a_niveau() {
+        let _g = VERROU.lock().unwrap();
+        let d = dossier_essai("pin-legacy");
+        std::env::set_var("FANAL_LAUNCHER_DOSSIER", &d);
+        let sel = "0123456789abcdef";
+        let ancien = sha256::hex_texte(&format!("{sel}:1234"));
+        let mut p = Profils {
+            schema: 1,
+            actif: None,
+            liste: vec![Profil {
+                id: "ancien".into(),
+                nom: "Ancien".into(),
+                teinte: 0,
+                pin_sel: sel.into(),
+                pin_hash: ancien.clone(),
+                cree: String::new(),
+                derniere_version: None,
+            }],
+        };
+        enregistrer(&p).unwrap();
+        let (relu, err) = charger();
+        assert!(
+            err.is_none(),
+            "ancienne empreinte toujours acceptée : {err:?}"
+        );
+        assert!(relu.verifier_pin("ancien", "1234"));
+        assert!(!relu.verifier_pin("ancien", "0000"));
+        // le nouveau format est versionné et itéré
+        let mut neuf = Profils::default();
+        let c = neuf.creer("Neuf", 0, "5678").unwrap();
+        assert!(c.pin_hash.starts_with("v2$10000$"));
+        assert_eq!(c.pin_hash.len(), 3 + 5 + 1 + 64);
+        assert!(neuf.verifier_pin(&c.id, "5678"));
+        assert!(!neuf.verifier_pin(&c.id, "5679"));
+        // sélectionner un ancien profil réécrit son empreinte
+        p.selectionner("ancien", "1234").unwrap();
+        let h = &p.par_id("ancien").unwrap().pin_hash;
+        assert!(h.starts_with("v2$10000$") && h != &ancien);
         let _ = std::fs::remove_dir_all(&d);
         std::env::remove_var("FANAL_LAUNCHER_DOSSIER");
     }

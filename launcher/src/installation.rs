@@ -32,11 +32,11 @@ pub fn horodatage() -> String {
 /// Télécharge, vérifie la taille et le SHA-256, extrait le ZIP et installe `versions/<version>/`.
 /// `etape` reçoit un texte court pour l'affichage de la progression.
 pub fn installer(version: &Version, etape: &dyn Fn(&str)) -> Result<PathBuf, String> {
-    if let Some(e) = manifeste::exe_version(&version.version) {
-        return Ok(e);
-    }
     if !manifeste::version_valide(&version.version) {
         return Err("Numéro de version invalide.".into());
+    }
+    if let Some(e) = manifeste::exe_version(&version.version) {
+        return Ok(e);
     }
     let p = version
         .windows_x64
@@ -56,12 +56,20 @@ pub fn installer(version: &Version, etape: &dyn Fn(&str)) -> Result<PathBuf, Str
     if p.url.is_empty() {
         return Err("Adresse de paquet vide dans versions.json.".into());
     }
+    // seuls les essais locaux échappent à HTTPS ; toute adresse réseau doit être HTTPS
+    let local = !p.url.contains("://") || p.url.starts_with("file://");
+    if !local && !manifeste::url_https_valide(&p.url) {
+        return Err("Adresse de paquet refusée : HTTPS requis.".into());
+    }
+    if p.size > manifeste::MAX_PAQUET {
+        return Err("Paquet trop volumineux dans versions.json.".into());
+    }
     let dossier_tel = manifeste::dossier_cache().join("telechargements");
     std::fs::create_dir_all(&dossier_tel)
         .map_err(|e| format!("Dossier de téléchargement impossible : {e}"))?;
     let zip = dossier_tel.join(&p.file);
     etape("Téléchargement du paquet…");
-    if let Err(e) = manifeste::telecharger(&p.url, &zip) {
+    if let Err(e) = manifeste::telecharger(&p.url, &zip, p.size) {
         let _ = std::fs::remove_file(&zip);
         return Err(e);
     }
@@ -226,6 +234,17 @@ mod tests {
         let e = installer(&mauvais, &|_| {}).unwrap_err();
         assert!(e.contains("SHA-256"), "{e}");
         assert!(!manifeste::version_installee("1.2.1"));
+        // adresse HTTP refusée et numéro de version invalide refusé avant tout accès disque
+        let mut http = v.clone();
+        http.version = "1.2.2".into();
+        http.windows_x64.as_mut().unwrap().file = "Fanal-1.2.2-windows-x64.zip".into();
+        http.windows_x64.as_mut().unwrap().url = "http://example.org/fanal.zip".into();
+        assert!(installer(&http, &|_| {}).unwrap_err().contains("HTTPS"));
+        let mut invalide = v.clone();
+        invalide.version = "../evade".into();
+        assert!(installer(&invalide, &|_| {})
+            .unwrap_err()
+            .contains("invalide"));
         // sauvegarde avant changement de version
         let mut profil = Profil {
             id: "rudy".into(),

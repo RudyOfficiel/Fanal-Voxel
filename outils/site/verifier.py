@@ -44,6 +44,8 @@ class Page(HTMLParser):
         self.liens_launcher: list[str] = []
         self.images_galerie: list[str] = []
         self.externes_bloquants: list[str] = []
+        self.styles_inline: list[str] = []
+        self.csp: list[str] = []
         self.boutons_galerie = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -62,6 +64,10 @@ class Page(HTMLParser):
         if "data-image" in a:
             self.images_galerie.append(a["data-image"])
             self.boutons_galerie += 1
+        if a.get("style", "").strip():
+            self.styles_inline.append(f"<{tag}> {a['style']}")
+        if tag == "meta" and a.get("http-equiv", "").lower() == "content-security-policy":
+            self.csp.append(a.get("content", ""))
         for attribut in ("src", "poster"):
             if attribut in a and a[attribut]:
                 self.references.append((tag, a[attribut]))
@@ -138,6 +144,23 @@ def main() -> int:
 
     if page.externes_bloquants:
         erreurs.extend(f"ressource externe interdite : {x}" for x in page.externes_bloquants)
+    if not page.csp:
+        erreurs.append("meta Content-Security-Policy absente")
+    else:
+        csp = page.csp[0]
+        for directive in (
+            "default-src 'self'",
+            "script-src 'self'",
+            "style-src 'self'",
+            "connect-src 'self' https://api.github.com",
+            "object-src 'none'",
+        ):
+            if directive not in csp:
+                erreurs.append(f"CSP incomplète : {directive} manquant")
+    if page.styles_inline:
+        erreurs.extend(
+            f"attribut style inline interdit par la CSP : {x}" for x in page.styles_inline
+        )
 
     feuille = SITE / "style.css"
     if feuille.is_file():
@@ -160,6 +183,8 @@ def main() -> int:
             erreurs.append("la page ne prévoit pas le repli releases/latest/download")
         if "api.github.com/repos/" not in js or "releases/latest" not in js:
             erreurs.append("site.js n'interroge pas la dernière release GitHub")
+        if "lienRelease" not in js or "browser_download_url" not in js:
+            erreurs.append("site.js ne vérifie pas l'adresse GitHub des fichiers de release")
         if "prefers-reduced-motion" not in js:
             erreurs.append("site.js ne respecte pas prefers-reduced-motion")
 

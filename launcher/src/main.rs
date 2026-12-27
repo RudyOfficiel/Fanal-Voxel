@@ -43,6 +43,8 @@ enum Champ {
 struct Entrees {
     mouse: (f32, f32),
     click: bool,
+    /// crans de molette accumulés depuis la dernière image (positif = vers le haut)
+    molette: f32,
     text: String,
     pressed: Vec<KeyCode>,
 }
@@ -63,6 +65,9 @@ struct Etat {
     focus: Champ,
     profil_en_attente: Option<String>,
     code: String,
+    scroll_profils: usize,
+    scroll_jouer: usize,
+    scroll_actu: usize,
     message: String,
     message_ok: bool,
     quitter: bool,
@@ -77,11 +82,24 @@ struct Etat {
 }
 impl Etat {
     fn charger() -> Etat {
-        let (profils, err) = profils::charger();
+        let (mut profils, err) = profils::charger();
+        // un profil actif protégé par un code PIN redemande le code à chaque démarrage
+        let mut profil_en_attente = None;
+        if let Some(p) = profils.actif() {
+            if !p.pin_hash.is_empty() {
+                profil_en_attente = Some(p.id.clone());
+                profils.actif = None;
+            }
+        }
         let onglet = if profils.actif().is_some() {
             Onglet::Jouer
         } else {
             Onglet::Profils
+        };
+        let focus = if profil_en_attente.is_some() {
+            Champ::Code
+        } else {
+            Champ::Nom
         };
         let manifeste = manifeste::charger_manifeste_cache().unwrap_or_default();
         let actualites = manifeste::charger_actualites_cache()
@@ -95,9 +113,12 @@ impl Etat {
             form_teinte: 0,
             form_pin_actif: false,
             form_pin: String::new(),
-            focus: Champ::Nom,
-            profil_en_attente: None,
+            focus,
+            profil_en_attente,
             code: String::new(),
+            scroll_profils: 0,
+            scroll_jouer: 0,
+            scroll_actu: 0,
             message: err.unwrap_or_default(),
             message_ok: false,
             quitter: false,
@@ -582,6 +603,58 @@ fn avatar(ui: &mut Ui, x: f32, y: f32, taille: f32, p: &Profil, actif: bool) {
     ui.center(x + taille / 2.0, y + (taille - 7.0) / 2.0, &initiale, CREAM);
 }
 
+/// Applique la molette à une liste quand le curseur est au-dessus et borne la position.
+#[allow(clippy::too_many_arguments)]
+fn defiler(
+    inp: &Entrees,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    scroll: &mut usize,
+    total: usize,
+    max: usize,
+) {
+    let max = max.max(1);
+    let haut = total.saturating_sub(max);
+    *scroll = (*scroll).min(haut);
+    let (mx, my) = inp.mouse;
+    let dedans = mx >= x && my >= y && mx < x + w && my < y + h;
+    if total > max && dedans && inp.molette != 0.0 {
+        let pas = if inp.molette.abs() >= 1.0 {
+            inp.molette.round() as i32
+        } else {
+            inp.molette.signum() as i32
+        };
+        *scroll = (*scroll as i32 - pas).clamp(0, haut as i32) as usize;
+    }
+}
+
+/// Boutons « Haut » et « Bas » d'une liste paginée, avec la plage visible.
+/// Renvoie la nouvelle position quand un bouton est cliqué.
+fn pager(ui: &mut Ui, x: f32, y: f32, scroll: usize, total: usize, max: usize) -> Option<usize> {
+    let max = max.max(1);
+    let haut = total.saturating_sub(max);
+    if total <= max {
+        return None;
+    }
+    let scroll = scroll.min(haut);
+    let mut n = None;
+    if ui.button(x, y, 36.0, 14.0, "Haut", scroll > 0) {
+        n = Some(scroll - 1);
+    }
+    if ui.button(x + 40.0, y, 36.0, 14.0, "Bas", scroll < haut) {
+        n = Some((scroll + 1).min(haut));
+    }
+    ui.text(
+        x + 80.0,
+        y + 4.0,
+        &format!("{}-{}", scroll + 1, (scroll + max).min(total)),
+        DIM,
+    );
+    n
+}
+
 #[allow(clippy::too_many_arguments)]
 fn champ_saisie(
     ui: &mut Ui,
@@ -882,24 +955,57 @@ fn barre_laterale(ui: &mut Ui, e: &mut Etat, t: f32) {
 // Onglet Profils (liste, verrouillage, code PIN)
 // ---------------------------------------------------------------------------
 
-fn ecran_profils(ui: &mut Ui, e: &mut Etat, _inp: &Entrees, _t: f32) {
+fn ecran_profils(ui: &mut Ui, e: &mut Etat, inp: &Entrees, _t: f32) {
     let (w, h) = (ui.w, ui.h);
     let (x, y, pw, ph) = (16.0, 58.0, w - 32.0, h - 74.0);
     ui.panel(x, y, pw, ph);
     ui.text(x + 16.0, y + 14.0, "PROFILS LOCAUX", BRASS);
-    ui.right(
-        x + pw - 16.0,
-        y + 14.0,
-        &format!("{} profil(s) · 12 au plus", e.profils.liste.len()),
-        DIM,
-    );
-    ui.rect(x + 12.0, y + 28.0, pw - 24.0, 1.0, LINE);
-    // liste à gauche
+    // liste à gauche, défilante au-delà de la hauteur disponible
     let lx = x + 14.0;
     let lw = 226.0f32.min((pw - 40.0) * 0.48);
+    let bas_liste = y + ph - 44.0;
+    let maxp = (((bas_liste - (y + 38.0)) / 35.0).floor() as usize) + 1;
+    let total = e.profils.liste.len();
+    if total > maxp {
+        ui.right(
+            x + pw - 16.0 - 122.0,
+            y + 14.0,
+            &format!("{total} profil(s)"),
+            DIM,
+        );
+        if let Some(n) = pager(
+            ui,
+            x + pw - 16.0 - 112.0,
+            y + 8.0,
+            e.scroll_profils,
+            total,
+            maxp,
+        ) {
+            e.scroll_profils = n;
+        }
+    } else {
+        ui.right(
+            x + pw - 16.0,
+            y + 14.0,
+            &format!("{total} profil(s) · 12 au plus"),
+            DIM,
+        );
+    }
+    ui.rect(x + 12.0, y + 28.0, pw - 24.0, 1.0, LINE);
+    defiler(
+        inp,
+        lx,
+        y + 38.0,
+        lw,
+        bas_liste - (y + 38.0),
+        &mut e.scroll_profils,
+        total,
+        maxp,
+    );
     let mut py = y + 38.0;
     let mut choisir: Option<String> = None;
-    for p in &e.profils.liste {
+    let debut = e.scroll_profils.min(total.saturating_sub(maxp));
+    for p in e.profils.liste.iter().skip(debut).take(maxp) {
         let actif = e.profils.actif.as_deref() == Some(p.id.as_str());
         let hov = ui.over(lx, py, lw, 32.0);
         ui.rect(
@@ -942,9 +1048,6 @@ fn ecran_profils(ui: &mut Ui, e: &mut Etat, _inp: &Entrees, _t: f32) {
             choisir = Some(p.id.clone());
         }
         py += 35.0;
-        if py > y + ph - 44.0 {
-            break;
-        }
     }
     if let Some(id) = choisir {
         e.choisir_profil(&id);
@@ -1133,7 +1236,28 @@ fn ecran_jouer(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
     }
     let (lx, lw, ly0, rh, pas) = (x + 14.0, 216.0, y + 50.0, 40.0, 44.0);
     let max = 5usize;
-    for (i, v) in versions.iter().take(max).enumerate() {
+    let total = versions.len();
+    defiler(
+        inp,
+        lx,
+        ly0,
+        lw,
+        max as f32 * pas,
+        &mut e.scroll_jouer,
+        total,
+        max,
+    );
+    if let Some(n) = pager(
+        ui,
+        lx,
+        ly0 + max as f32 * pas - 2.0,
+        e.scroll_jouer,
+        total,
+        max,
+    ) {
+        e.scroll_jouer = n;
+    }
+    for (i, v) in versions.iter().skip(e.scroll_jouer).take(max).enumerate() {
         let ry = ly0 + i as f32 * pas;
         let sel = e.version_choisie.as_deref() == Some(v.version.as_str());
         let hov = ui.over(lx, ry, lw, rh);
@@ -1185,14 +1309,6 @@ fn ecran_jouer(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
         if hov && ui.click {
             e.version_choisie = Some(v.version.clone());
         }
-    }
-    if versions.len() > max {
-        ui.text(
-            lx + 6.0,
-            ly0 + max as f32 * pas - 2.0,
-            &format!("+ {} autre(s) version(s)", versions.len() - max),
-            DIM,
-        );
     }
     // détail de la version choisie
     let (dx, dw) = (lx + lw + 12.0, pw - 14.0 - (14.0 + lw + 12.0) - 14.0);
@@ -1308,11 +1424,38 @@ fn ecran_actualites(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
     if e.actu_sel >= e.actualites.len() {
         e.actu_sel = 0;
     }
-    let (lx, lw, ly0, rh, pas) = (x + 14.0, 204.0, y + 50.0, 34.0, 38.0);
+    let (lx, lw, ly0, rh, pas) = (x + 14.0, 204.0, y + 50.0, 32.0, 36.0);
     let max = 6usize;
-    for (i, a) in e.actualites.iter().take(max).enumerate() {
+    let total = e.actualites.len();
+    defiler(
+        inp,
+        lx,
+        ly0,
+        lw,
+        max as f32 * pas,
+        &mut e.scroll_actu,
+        total,
+        max,
+    );
+    if let Some(n) = pager(
+        ui,
+        lx,
+        ly0 + max as f32 * pas - 4.0,
+        e.scroll_actu,
+        total,
+        max,
+    ) {
+        e.scroll_actu = n;
+        e.actu_sel = n;
+    }
+    if e.actu_sel < e.scroll_actu || e.actu_sel >= e.scroll_actu + max {
+        e.actu_sel = e.scroll_actu;
+    }
+    let debut = e.scroll_actu;
+    for (i, a) in e.actualites.iter().skip(debut).take(max).enumerate() {
+        let idx = debut + i;
         let ry = ly0 + i as f32 * pas;
-        let sel = e.actu_sel == i;
+        let sel = e.actu_sel == idx;
         let hov = ui.over(lx, ry, lw, rh);
         ui.rect(
             lx,
@@ -1349,16 +1492,8 @@ fn ecran_actualites(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
         }
         ui.text(lx + 11.0, ry + 19.0, &Ui::court(&a.titre, 29), CREAM);
         if hov && ui.click {
-            e.actu_sel = i;
+            e.actu_sel = idx;
         }
-    }
-    if e.actualites.len() > max {
-        ui.text(
-            lx + 6.0,
-            ly0 + max as f32 * pas - 2.0,
-            &format!("+ {} autre(s) actualité(s)", e.actualites.len() - max),
-            DIM,
-        );
     }
     let (dx, dw) = (lx + lw + 12.0, pw - 14.0 - (14.0 + lw + 12.0) - 14.0);
     let Some(a) = e.actualites.get(e.actu_sel) else {
@@ -1487,6 +1622,12 @@ impl ApplicationHandler for Appli {
                     self.inp.click = true;
                 }
             }
+            WindowEvent::MouseWheel { delta, .. } => {
+                self.inp.molette += match delta {
+                    winit::event::MouseScrollDelta::LineDelta(_, y) => y,
+                    winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
+                };
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     if event.state == ElementState::Pressed
@@ -1518,6 +1659,7 @@ impl ApplicationHandler for Appli {
                     let _ = f.gfx.rendre(&ui.v);
                 }
                 self.inp.click = false;
+                self.inp.molette = 0.0;
                 self.inp.text.clear();
                 self.inp.pressed.clear();
             }
@@ -1654,4 +1796,110 @@ fn main() {
 #[cfg(test)]
 mod verrou_essai {
     pub static VERROU: std::sync::Mutex<()> = std::sync::Mutex::new(());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profil_actif_avec_pin_redemande_le_code_au_demarrage() {
+        let _g = crate::verrou_essai::VERROU.lock().unwrap();
+        let d =
+            std::env::temp_dir().join(format!("fanal-launcher-demarrage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::env::set_var("FANAL_LAUNCHER_DOSSIER", &d);
+        let mut p = profils::Profils::default();
+        p.creer("Rudy", 0, "").unwrap();
+        let avec_pin = p.creer("Maëlle", 1, "2468").unwrap();
+        profils::enregistrer(&p).unwrap();
+        let e = Etat::charger();
+        assert_eq!(e.profil_en_attente.as_deref(), Some(avec_pin.id.as_str()));
+        assert!(
+            e.profils.actif().is_none(),
+            "profil verrouillé au démarrage"
+        );
+        assert!(matches!(e.onglet, Onglet::Profils));
+        // le fichier garde le profil actif : le code est redemandé au prochain lancement
+        let (relu, _) = profils::charger();
+        assert_eq!(relu.actif.as_deref(), Some(avec_pin.id.as_str()));
+        // un bon code déverrouille et ouvre l'onglet Jouer
+        let mut e2 = Etat::charger();
+        e2.code = "2468".into();
+        e2.valider_code();
+        assert!(e2.profil_en_attente.is_none());
+        assert_eq!(e2.profils.actif().map(|p| p.id.as_str()), Some("ma-lle"));
+        assert!(matches!(e2.onglet, Onglet::Jouer));
+        // un profil actif sans code s'ouvre directement
+        let mut p2 = profils::Profils::default();
+        p2.creer("Zoé", 0, "").unwrap();
+        profils::enregistrer(&p2).unwrap();
+        let e3 = Etat::charger();
+        assert!(e3.profil_en_attente.is_none());
+        assert!(e3.profils.actif().is_some());
+        assert!(matches!(e3.onglet, Onglet::Jouer));
+        std::env::remove_var("FANAL_LAUNCHER_DOSSIER");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn listes_defilantes() {
+        let atlas = Atlas::new();
+        let mut ui = Ui::new(&atlas, 640, 360, (10.0, 10.0));
+        ui.click = true;
+        // molette vers le bas : avance, sans dépasser la fin
+        let bas = Entrees {
+            mouse: (10.0, 10.0),
+            molette: -2.0,
+            ..Default::default()
+        };
+        let mut scroll = 0usize;
+        defiler(&bas, 0.0, 0.0, 100.0, 100.0, &mut scroll, 12, 6);
+        assert_eq!(scroll, 2);
+        let encore = Entrees {
+            mouse: (10.0, 10.0),
+            molette: -50.0,
+            ..Default::default()
+        };
+        defiler(&encore, 0.0, 0.0, 100.0, 100.0, &mut scroll, 12, 6);
+        assert_eq!(scroll, 6);
+        // molette vers le haut : recule
+        let haut = Entrees {
+            mouse: (10.0, 10.0),
+            molette: 1.0,
+            ..Default::default()
+        };
+        defiler(&haut, 0.0, 0.0, 100.0, 100.0, &mut scroll, 12, 6);
+        assert_eq!(scroll, 5);
+        // hors de la liste : rien ne bouge
+        let hors = Entrees {
+            mouse: (500.0, 300.0),
+            molette: -3.0,
+            ..Default::default()
+        };
+        defiler(&hors, 0.0, 0.0, 100.0, 100.0, &mut scroll, 12, 6);
+        assert_eq!(scroll, 5);
+        // liste plus courte que la zone : pas de défilement
+        scroll = 0;
+        defiler(&bas, 0.0, 0.0, 100.0, 100.0, &mut scroll, 4, 6);
+        assert_eq!(scroll, 0);
+        // boutons Haut / Bas
+        assert_eq!(pager(&mut ui, 0.0, 0.0, 3, 12, 6), Some(2));
+        assert_eq!(
+            pager(&mut ui, 0.0, 0.0, 0, 12, 6),
+            None,
+            "Haut désactivé en tête"
+        );
+        let mut ui_bas = Ui::new(&atlas, 640, 360, (50.0, 4.0));
+        ui_bas.click = true;
+        assert_eq!(pager(&mut ui_bas, 0.0, 0.0, 0, 12, 6), Some(1));
+        assert_eq!(
+            pager(&mut ui_bas, 0.0, 0.0, 6, 12, 6),
+            None,
+            "Bas désactivé en fin"
+        );
+        // liste courte : aucun bouton
+        assert_eq!(pager(&mut ui_bas, 0.0, 0.0, 0, 4, 6), None);
+    }
 }

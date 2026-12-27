@@ -1,5 +1,7 @@
 # Rapport d'analyse — FANAL (révision du 26 décembre 2026, v1.0.7, complétée pour les v1.0.8 et v1.1.0)
 
+> **Document historique.** Ce rapport a été rédigé pour la v1.0.7 puis complété jusqu'à la v1.1.0 (26 décembre 2026). Il n'est plus tenu à jour depuis la v1.3.0 : les constats, les chiffres et les versions cités peuvent être dépassés. Pour l'état courant du dépôt, voir [VERSIONS.md](VERSIONS.md) et [docs/TODO.md](docs/TODO.md). Les problèmes de priorité 0 et le reste des points ouverts ont été traités dans les commits qui ont suivi la v1.3.0.
+
 - **Dépôt** : `RudyOfficiel/Fanal-Voxel`, branche `main` (l'ancien nom `Minecraft-Voxels` redirige vers ce dépôt).
 - **Version de référence** : v1.1.0 (étape 3 « contenu » : options de monde, album photo et cadres, balises de carte, composeur de carillons, phare constructible), publiée le 26 décembre 2026 ; elle suit la v1.0.8 (multijoueur en réseau local), la v1.0.7 (séparation de l'état joueur et menu Multijoueur, commit `9babf11`), la v1.0.6 (crédits et boussole) et la v1.0.5 (écrans de chargement).
 - **Note après l'étape 3 « contenu »** : la v1.1.0 livre les cinq ajouts de contenu demandés et le scénario `contenu` (19 vérifications). Les chiffres et l'état décrits ci-dessous sont mis à jour pour cette étape ; les constats datés v1.0.7 restent historiques.

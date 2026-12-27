@@ -12,7 +12,7 @@ Un jeu vidéo échoue rarement sur une fonction pure. Il échoue sur une **combi
 
 À l'inverse, tout tester de bout en bout coûte cher : il faut une carte graphique et un dossier de mondes jetable. D'où la séparation :
 
-- **Tests unitaires** (`cargo test --locked`) : sans GPU, ils verrouillent les formats et les règles fragiles — lecture/écriture des régions, refus de données abîmées, remplacement atomique, restauration de `monde.json.bak`, progression monotone de l'écran de chargement, textes de crédits.
+- **Tests unitaires** (`cargo test --locked`) : sans GPU, ils verrouillent les formats et les règles fragiles — lecture/écriture des régions et refus des bombes zlib, refus de données abîmées, remplacement atomique, restauration de `monde.json.bak`, progression monotone de l'écran de chargement, textes de crédits, validation réseau côté hôte (conteneurs, entrées, créatures, sources UDP), options de monde, mélodies malformées, réglages bornés et carnet sans ruines.
 - **Scénarios robot** (`--features robot`) : avec un adaptateur graphique, ils démarrent une vraie `App`, créent un vrai monde, simulent des touches et des clics, appellent `App::tick` et `Renderer::draw` comme la fenêtre, puis vérifient l'état du jeu.
 
 Cette combinaison donne un bon rapport coût/confiance : ce qui est lent à tester et facile à casser (les sauvegardes) est testé à chaque `cargo test` ; ce qui dépend du rendu et des entrées est testé par des scénarios rejouables.
@@ -65,14 +65,14 @@ target\release\fanal.exe --test nef
 
 Sans `FANAL_MONDES`, le harnais **refuse de démarrer** : un test ne doit jamais écrire dans les vrais mondes du joueur. Utilisez un dossier vide ou jetable, et supprimez-le entre deux essais si vous voulez un état neuf.
 
-Sous Windows, une machine sans carte graphique (ou une machine d'intégration continue) peut forcer DirectX 12 avec l'adaptateur logiciel :
+Sous Windows, pour forcer l'adaptateur logiciel DirectX 12 (WARP, « Microsoft Basic Render Driver ») — utile avec un pilote graphique capricieux ou sur une machine d'intégration continue sans GPU dédié :
 
 ```powershell
 $env:FANAL_API = "logiciel"
 target\release\fanal.exe --test nef
 ```
 
-Sous Linux, l'essai automatisé tourne avec llvmpipe (Vulkan logiciel). Les scénarios demandent un adaptateur compatible wgpu, avec assez de mémoire pour les arènes ; `FANAL_ARENE_ESSAI=1` réduit leurs réserves initiales pour éprouver leur croissance sur un petit adaptateur.
+Cette option demande quand même une session Windows avec DirectX 12 : une machine totalement dépourvue de pile graphique ne peut pas lancer les scénarios. Sous Linux, l'essai automatisé tourne avec llvmpipe (Vulkan logiciel). Les scénarios demandent un adaptateur compatible wgpu, avec assez de mémoire pour les arènes ; `FANAL_ARENE_ESSAI=1` réduit leurs réserves initiales pour éprouver leur croissance sur un petit adaptateur.
 
 Chaque scénario affiche une ligne `[ok]` ou `[ÉCHEC]` par vérification, puis un bilan `N vérifications, M échec(s)`, et rend le code de sortie 0 si tout passe (1 sinon). Un scénario qui panique est un échec.
 

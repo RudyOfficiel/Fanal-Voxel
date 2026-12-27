@@ -22,24 +22,33 @@
   const burger = document.getElementById('burger');
   const nav = document.getElementById('nav');
   if (burger && nav) {
-    const fermerMenu = () => {
+    const fermerMenu = (rendreFocus = false) => {
+      const etaitOuvert = nav.classList.contains('est-ouvert');
       nav.classList.remove('est-ouvert');
       burger.setAttribute('aria-expanded', 'false');
       burger.setAttribute('aria-label', 'Ouvrir le menu');
+      if (rendreFocus && etaitOuvert) burger.focus();
     };
     burger.addEventListener('click', () => {
       const ouvert = nav.classList.toggle('est-ouvert');
       burger.setAttribute('aria-expanded', String(ouvert));
       burger.setAttribute('aria-label', ouvert ? 'Fermer le menu' : 'Ouvrir le menu');
+      if (ouvert) {
+        // le clavier entre dans le menu dès son ouverture
+        const premier = nav.querySelector('a[href]');
+        if (premier) premier.focus();
+      } else {
+        burger.focus();
+      }
     });
     nav.addEventListener('click', (e) => {
-      if (e.target.closest('a')) fermerMenu();
+      if (e.target.closest('a')) fermerMenu(true);
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') fermerMenu();
+      if (e.key === 'Escape') fermerMenu(nav.contains(document.activeElement));
     });
     window.addEventListener('resize', () => {
-      if (window.innerWidth > 1060) fermerMenu();
+      if (window.innerWidth > 1060) fermerMenu(nav.contains(document.activeElement));
     });
   }
 
@@ -392,6 +401,13 @@
   /* ---------- Dernière version publiée (GitHub Releases) ---------- */
 
   const DEPOT = 'RudyOfficiel/Fanal-Voxel';
+  // seules les adresses GitHub de ce dépôt, sur le chemin officiel des releases, sont acceptées
+  const LIEN_RELEASE = new RegExp(
+    `^https://github\\.com/${DEPOT}/releases/download/[A-Za-z0-9._-]+/(Fanal-Launcher-Windows\\.exe|Fanal-Windows\\.exe)$`
+  );
+  const lienRelease = (url, fichier) =>
+    typeof url === 'string' && LIEN_RELEASE.test(url) && url.endsWith('/' + fichier);
+  const tagValide = (tag) => typeof tag === 'string' && /^[A-Za-z0-9._-]{1,32}$/.test(tag);
   const chercherDerniereVersion = async () => {
     try {
       const reponse = await fetch(`https://api.github.com/repos/${DEPOT}/releases/latest`, {
@@ -400,17 +416,18 @@
       });
       if (!reponse.ok) return;
       const release = await reponse.json();
-      const tag = typeof release.tag_name === 'string' ? release.tag_name : '';
+      const tag = tagValide(release.tag_name) ? release.tag_name : '';
       const actifs = Array.isArray(release.assets) ? release.assets : [];
       const launcher = actifs.find((a) => a.name === 'Fanal-Launcher-Windows.exe');
       const jeu = actifs.find((a) => a.name === 'Fanal-Windows.exe');
-      // Si l'API répond, on pointe directement sur les fichiers de cette release.
-      if (launcher && typeof launcher.browser_download_url === 'string') {
+      // Si l'API répond, on pointe directement sur les fichiers de cette release,
+      // après avoir vérifié l'hôte et le nom du fichier.
+      if (launcher && lienRelease(launcher.browser_download_url, 'Fanal-Launcher-Windows.exe')) {
         document.querySelectorAll('[data-lien-launcher]').forEach((a) => {
           a.href = launcher.browser_download_url;
         });
       }
-      if (jeu && typeof jeu.browser_download_url === 'string') {
+      if (jeu && lienRelease(jeu.browser_download_url, 'Fanal-Windows.exe')) {
         document.querySelectorAll('[data-lien-jeu]').forEach((a) => {
           a.href = jeu.browser_download_url;
         });

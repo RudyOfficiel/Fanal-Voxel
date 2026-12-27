@@ -86,9 +86,17 @@ impl Game {
             _ => m.flags & AUBE != 0,
         }
     }
-    /// Première étape encore à franchir.
+    /// Étape possible dans ce monde : celles qui dépendent des ruines et des phares
+    /// générés sont masquées quand le monde est créé sans ruines ni phares.
+    pub fn pas_actif(&self, i: usize) -> bool {
+        !(self.meta.sans_ruines && matches!(i, 6 | 7 | 9 | 10 | 11 | 12 | 16))
+    }
+    /// Première étape encore à franchir, parmi celles possibles dans ce monde.
     pub fn goal(&self) -> Option<usize> {
-        ORDRE.into_iter().find(|i| self.meta.goals >> i & 1 == 0)
+        ORDRE
+            .into_iter()
+            .filter(|i| self.pas_actif(*i))
+            .find(|i| self.meta.goals >> i & 1 == 0)
     }
     /// Suivi régulier : étapes, terrain vu, lieux approchés.
     pub fn carnet_step(&mut self) {
@@ -466,7 +474,8 @@ impl BagUi {
     fn etapes(&mut self, ui: &mut Ui, g: &Game, x0: f32, y0: f32, pw: f32) {
         let next = g.goal();
         let mut over = next;
-        for (n, i) in ORDRE.into_iter().enumerate() {
+        let dispo: Vec<usize> = ORDRE.into_iter().filter(|i| g.pas_actif(*i)).collect();
+        for (n, i) in dispo.iter().copied().enumerate() {
             let t = PAS[i].0;
             let cw = ((pw - 20.0) / 2.0).floor();
             let (x0, y) = (
@@ -493,11 +502,14 @@ impl BagUi {
             }
             ui.text(x0 + 26.0, y, t, c);
         }
-        let n = g.meta.goals.count_ones();
+        let n = dispo
+            .iter()
+            .filter(|i| g.meta.goals >> **i & 1 == 1)
+            .count();
         ui.right(
             x0 + pw - 14.0,
             y0 + 200.0,
-            &format!("{n}/{}", PAS.len()),
+            &format!("{n}/{}", dispo.len()),
             BRASS,
         );
         ui.rect(x0 + 10.0, y0 + 174.0, pw - 20.0, 1.0, LINE);
@@ -514,21 +526,21 @@ impl BagUi {
                 CREAM,
             );
         }
-        let l = &g.meta.lieux;
-        let c = |k: Lieu| l.iter().filter(|l| l.1 == k as u8).count();
-        ui.text(
-            x0 + 14.0,
-            y0 + 200.0,
-            &format!(
+        let lieux = if g.meta.sans_ruines {
+            format!("Phares bâtis {}", g.meta.phares.len())
+        } else {
+            let l = &g.meta.lieux;
+            let c = |k: Lieu| l.iter().filter(|l| l.1 == k as u8).count();
+            format!(
                 "Phares {} · hameaux {} · caveaux {} · épaves {} · autels {}",
                 g.meta.phares.len(),
                 c(Lieu::Hameau),
                 c(Lieu::Caveau),
                 c(Lieu::Epave),
                 c(Lieu::Autel)
-            ),
-            DIM,
-        );
+            )
+        };
+        ui.text(x0 + 14.0, y0 + 200.0, &lieux, DIM);
     }
     #[allow(clippy::too_many_arguments)]
     fn carte(
@@ -827,5 +839,45 @@ impl BagUi {
             &format!("x {:.0} · z {:.0}", g.pl.pos.x, g.pl.pos.z),
             DIM,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::Meta;
+
+    #[test]
+    fn carnet_sans_ruines_masque_les_etapes_impossibles() {
+        let d = std::env::temp_dir().join(format!("fanal-carnet-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let mut g = Game::open(
+            Some(d.join("sans")),
+            Meta {
+                sans_ruines: true,
+                ..Default::default()
+            },
+            2,
+        );
+        assert!(g.pas_actif(0));
+        for i in [6, 7, 9, 10, 11, 12, 16] {
+            assert!(!g.pas_actif(i), "étape {i} liée aux ruines");
+        }
+        // 0 à 5, 17 (prendre la mer) et 19 (bâtir en miroir) faits : l'étape suivante saute 6 et 7
+        for i in [0usize, 1, 2, 3, 4, 5, 17, 19] {
+            g.meta.goals |= 1 << i;
+        }
+        assert_eq!(g.goal(), Some(8));
+        let g2 = Game::open(
+            Some(d.join("avec")),
+            Meta {
+                seed: 2,
+                ..Default::default()
+            },
+            2,
+        );
+        assert!(g2.pas_actif(6) && g2.pas_actif(10) && g2.pas_actif(16));
+        assert_eq!(g2.goal(), Some(0));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

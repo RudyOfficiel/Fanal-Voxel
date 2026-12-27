@@ -159,8 +159,17 @@ impl Store {
     /// Décompresse une colonne. Refus strict : étiquettes de section 0 (Uni) ou 1 (Dense)
     /// seulement, taille exactement attendue, aucun octet en trop.
     fn decode(data: &[u8]) -> Option<(Secs, Vec<[u8; 4]>)> {
-        let mut raw = vec![];
-        ZlibDecoder::new(data).read_to_end(&mut raw).ok()?;
+        // une colonne décompressée ne dépasse jamais NS sections (4 octets, plus SEC valeurs
+        // pour une section dense) et 128 teintes : au-delà, on refuse sans tout décompresser
+        let limite = NS * (4 + SEC * 2) + 128 * 2;
+        let mut raw = Vec::new();
+        ZlibDecoder::new(data)
+            .take(limite as u64 + 1)
+            .read_to_end(&mut raw)
+            .ok()?;
+        if raw.len() > limite {
+            return None;
+        }
         let mut o = 0;
         let mut u16s = |n: usize| -> Option<Vec<u16>> {
             let s = raw.get(o..o + n * 2)?;
@@ -529,5 +538,20 @@ mod tests {
             let errs2 = st2.prendre_erreurs();
             assert!(errs2.is_empty(), "{nom}: {errs2:?}");
         }
+    }
+
+    #[test]
+    fn bombe_zlib_refusee() {
+        // 4 Mio de zéros compressés : minuscule sur le disque, démesuré une fois décompressé
+        let bombe = zlib(&vec![0u8; 4 * 1024 * 1024]);
+        assert!(bombe.len() < 64 * 1024, "la bombe reste petite");
+        assert!(
+            Store::decode(&bombe).is_none(),
+            "une colonne démesurée est refusée"
+        );
+        assert!(
+            Store::decode(&zlib(&brut(5, 0))).is_some(),
+            "une colonne valide passe toujours"
+        );
     }
 }

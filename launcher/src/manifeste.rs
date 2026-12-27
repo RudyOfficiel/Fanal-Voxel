@@ -98,6 +98,17 @@ pub fn version_valide(v: &str) -> bool {
             .all(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit()))
 }
 
+/// Taille maximale d'un paquet de jeu et d'une source JSON téléchargés.
+pub const MAX_PAQUET: u64 = 512 * 1024 * 1024;
+pub const MAX_SOURCE: u64 = 4 * 1024 * 1024;
+/// Adresse de téléchargement sûre : HTTPS, sans espace ni caractère de contrôle.
+pub fn url_https_valide(url: &str) -> bool {
+    url.len() <= 2048
+        && url.starts_with("https://")
+        && url.len() > "https://".len()
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 pub fn trier_versions(m: &mut Manifeste) {
     m.versions.retain(|v| {
         version_valide(&v.version)
@@ -106,10 +117,11 @@ pub fn trier_versions(m: &mut Manifeste) {
                     && !p.file.contains('/')
                     && !p.file.contains('\\')
                     && !p.file.contains("..")
-                    && (p.url.starts_with("https://") || p.url.starts_with("http://"))
+                    && url_https_valide(&p.url)
                     && p.sha256.len() == 64
                     && p.sha256.chars().all(|c| c.is_ascii_hexdigit())
                     && p.size > 0
+                    && p.size <= MAX_PAQUET
             })
     });
     m.versions
@@ -165,10 +177,10 @@ pub fn source_actualites() -> String {
 
 /// Lit un texte local ou le télécharge. `file://` et les chemins locaux sont acceptés pour les essais.
 pub fn lire_source(source: &str) -> Result<String, String> {
-    if source.starts_with("https://") || source.starts_with("http://") {
+    if source.starts_with("http://") || source.starts_with("https://") {
         let tmp =
             std::env::temp_dir().join(format!("fanal-launcher-source-{}.tmp", std::process::id()));
-        telecharger(source, &tmp)?;
+        telecharger(source, &tmp, MAX_SOURCE)?;
         let txt = std::fs::read_to_string(&tmp).map_err(|e| format!("Lecture impossible : {e}"))?;
         let _ = std::fs::remove_file(&tmp);
         Ok(txt)
@@ -178,24 +190,59 @@ pub fn lire_source(source: &str) -> Result<String, String> {
     }
 }
 
-/// Télécharge une URL http(s) ou copie un fichier local vers `dest`.
+fn copier_local(src: &Path, dest: &Path, taille_max: u64) -> Result<(), String> {
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("Dossier impossible : {e}"))?;
+    }
+    std::fs::copy(src, dest).map_err(|e| format!("Copie impossible : {e}"))?;
+    verifier_taille(dest, taille_max)
+}
+
+fn verifier_taille(dest: &Path, taille_max: u64) -> Result<(), String> {
+    let n = std::fs::metadata(dest).map(|m| m.len()).unwrap_or(u64::MAX);
+    if n > taille_max {
+        let _ = std::fs::remove_file(dest);
+        Err("Fichier téléchargé trop volumineux.".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Télécharge une URL HTTPS ou copie un fichier local vers `dest`, sans dépasser `taille_max`.
 /// Sous Windows, utilise `curl.exe` (présent depuis Windows 10) puis PowerShell en secours.
-pub fn telecharger(url: &str, dest: &Path) -> Result<(), String> {
+pub fn telecharger(url: &str, dest: &Path, taille_max: u64) -> Result<(), String> {
     if let Some(p) = url.strip_prefix("file://") {
-        std::fs::copy(p, dest).map_err(|e| format!("Copie impossible : {e}"))?;
-        return Ok(());
+        return copier_local(Path::new(p), dest, taille_max);
     }
     if !url.starts_with("http://") && !url.starts_with("https://") {
-        std::fs::copy(url, dest).map_err(|e| format!("Copie impossible : {e}"))?;
-        return Ok(());
+        return copier_local(Path::new(url), dest, taille_max);
+    }
+    if !url_https_valide(url) {
+        return Err("Adresse de téléchargement refusée : HTTPS requis.".into());
     }
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("Dossier impossible : {e}"))?;
     }
     let _ = std::fs::remove_file(dest);
-    // 1) curl (Windows 10/11 et Linux)
+    // 1) curl (Windows 10/11 et Linux) : HTTPS seul, taille et durée bornées
     let curl = std::process::Command::new("curl")
-        .args(["-fsSL", "--retry", "2", "--connect-timeout", "15", "-o"])
+        .args([
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--tlsv1.2",
+            "--retry",
+            "2",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "600",
+            "--max-redirs",
+            "3",
+            "--max-filesize",
+        ])
+        .arg(taille_max.to_string())
+        .arg("-o")
         .arg(dest)
         .arg(url)
         .stdin(std::process::Stdio::null())
@@ -203,7 +250,7 @@ pub fn telecharger(url: &str, dest: &Path) -> Result<(), String> {
         .stderr(std::process::Stdio::null())
         .status();
     if curl.is_ok_and(|s| s.success()) && dest.is_file() {
-        return Ok(());
+        return verifier_taille(dest, taille_max);
     }
     // 2) PowerShell sous Windows
     #[cfg(windows)]
@@ -215,7 +262,7 @@ pub fn telecharger(url: &str, dest: &Path) -> Result<(), String> {
                 "-ExecutionPolicy",
                 "Bypass",
                 "-Command",
-                "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -Uri $env:FANAL_URL -OutFile $env:FANAL_DEST -UseBasicParsing",
+                "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -Uri $env:FANAL_URL -OutFile $env:FANAL_DEST -UseBasicParsing -TimeoutSec 600",
             ])
             .env("FANAL_URL", url)
             .env("FANAL_DEST", dest)
@@ -224,14 +271,14 @@ pub fn telecharger(url: &str, dest: &Path) -> Result<(), String> {
             .stderr(std::process::Stdio::null())
             .status();
         if ps.is_ok_and(|s| s.success()) && dest.is_file() {
-            return Ok(());
+            return verifier_taille(dest, taille_max);
         }
     }
     // 3) wget sous Linux
     #[cfg(not(windows))]
     {
         let wget = std::process::Command::new("wget")
-            .args(["-q", "-O"])
+            .args(["--https-only", "-q", "-T", "30", "-t", "2", "-O"])
             .arg(dest)
             .arg(url)
             .stdin(std::process::Stdio::null())
@@ -239,7 +286,7 @@ pub fn telecharger(url: &str, dest: &Path) -> Result<(), String> {
             .stderr(std::process::Stdio::null())
             .status();
         if wget.is_ok_and(|s| s.success()) && dest.is_file() {
-            return Ok(());
+            return verifier_taille(dest, taille_max);
         }
     }
     Err("Téléchargement impossible : vérifiez la connexion Internet.".into())
@@ -286,6 +333,9 @@ pub fn dossier_version(version: &str) -> PathBuf {
 }
 /// Chemin de l'exécutable installé pour une version, s'il existe.
 pub fn exe_version(version: &str) -> Option<PathBuf> {
+    if !version_valide(version) {
+        return None;
+    }
     let d = dossier_version(version);
     for nom in ["Fanal.exe", "fanal.exe"] {
         let p = d.join(nom);
@@ -478,5 +528,54 @@ mod tests {
         assert!(exe_version("1.2.0").unwrap().ends_with("1.2.0/Fanal.exe"));
         let _ = std::fs::remove_dir_all(&d);
         std::env::remove_var("FANAL_LAUNCHER_DOSSIER");
+    }
+
+    #[test]
+    fn telechargements_et_adresses_refuses() {
+        let _g = VERROU.lock().unwrap();
+        let d = dossier_essai("url");
+        assert!(!url_https_valide("http://example.org/fanal.zip"));
+        assert!(!url_https_valide("https://example.org/a b.zip"));
+        assert!(!url_https_valide("https://"));
+        assert!(url_https_valide(
+            "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.3.0/Fanal-1.3.0-windows-x64.zip"
+        ));
+        let dest = d.join("sortie.bin");
+        assert!(telecharger("http://example.org/fanal.zip", &dest, 1024).is_err());
+        assert!(!dest.exists());
+        assert!(lire_source("http://example.org/versions.json").is_err());
+        // source locale trop grosse : refusée et effacée
+        let src = d.join("gros.bin");
+        std::fs::write(&src, vec![0u8; 2048]).unwrap();
+        assert!(telecharger(src.to_str().unwrap(), &dest, 1024).is_err());
+        assert!(!dest.exists());
+        // source locale correcte : copiée
+        std::fs::write(&src, b"ok").unwrap();
+        telecharger(src.to_str().unwrap(), &dest, 1024).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"ok");
+        // un numéro de version ne sort pas du dossier prévu
+        assert!(exe_version("../evade").is_none());
+        // un manifeste avec une adresse HTTP est écarté
+        let mut m = Manifeste {
+            schema: 1,
+            updated: String::new(),
+            versions: vec![Version {
+                version: "9.9.9".into(),
+                tag: String::new(),
+                date: String::new(),
+                title: String::new(),
+                channel: String::new(),
+                notes: String::new(),
+                windows_x64: Some(PaquetWindows {
+                    file: "a.zip".into(),
+                    url: "http://example.org/a.zip".into(),
+                    size: 1,
+                    sha256: "a".repeat(64),
+                }),
+            }],
+        };
+        trier_versions(&mut m);
+        assert!(m.versions.is_empty(), "adresse HTTP refusée");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

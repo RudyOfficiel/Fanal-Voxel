@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Vérifier le site
         run: python3 outils/site/verifier.py
       - name: Outils Rust
@@ -26,16 +26,16 @@ jobs:
       - name: Formatage
         run: cargo fmt --all --check
       - name: Clippy, jeu livré
-        run: cargo clippy --locked -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Clippy, avec le robot
-        run: cargo clippy --locked --features robot -- -D warnings
+        run: cargo clippy --locked --all-targets --features robot -- -D warnings
       - name: Clippy du launcher
-        run: cargo clippy --locked -p fanal-launcher -- -D warnings
+        run: cargo clippy --locked --all-targets -p fanal-launcher -- -D warnings
   tests-linux:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: ALSA (lien audio sous Linux)
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Tests sans GPU
@@ -46,21 +46,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Dépendances graphiques et audio
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev mesa-vulkan-drivers xvfb libxkbcommon-x11-0
       - name: Compiler le robot
         run: cargo build --release --locked --features robot
-      - name: Scénarios de fumée (coop, base, multi)
+      - name: Scénarios de fumée (coop, base, multi, contenu)
         run: |
           export FANAL_MONDES="$(mktemp -d)"
           export WGPU_BACKEND=vulkan
           Xvfb :99 -screen 0 1280x720x24 >/tmp/xvfb.log 2>&1 &
           export DISPLAY=:99
           sleep 1
-          for scenario in coop base multi; do
+          for scenario in coop base multi contenu; do
             echo "--- $scenario ---"
             target/release/fanal --test "$scenario"
           done
@@ -68,7 +68,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Tests sans GPU (sauvegardes répétées, format, restauration)
         run: cargo test --locked --release
       - name: Tests du launcher

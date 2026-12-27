@@ -53,11 +53,53 @@ impl Settings {
     fn path() -> PathBuf {
         crate::save::root().join("reglages.json")
     }
+    /// Borne les réglages lus sur le disque : jamais de valeur non finie, hors plage
+    /// ou de touche inconnue, fixe ou en double.
+    pub fn assainir(&mut self) {
+        let borne = |x: f32, lo: f32, hi: f32, defaut: f32| {
+            if x.is_finite() {
+                x.clamp(lo, hi)
+            } else {
+                defaut
+            }
+        };
+        self.fov = borne(self.fov, 50.0, 110.0, 75.0).round();
+        self.sens = borne(self.sens, 0.2, 2.5, 1.0);
+        self.radius = self.radius.clamp(5, 18);
+        self.scale = borne(self.scale, 0.5, 1.0, 1.0);
+        self.volume = borne(self.volume, 0.0, 1.0, 0.8);
+        self.music = borne(self.music, 0.0, 1.0, 0.6);
+        self.menu = self.menu.min(2);
+        let mut garde: Vec<crate::touches::Lien> = vec![];
+        for l in &self.touches {
+            if !crate::touches::ACTIONS.iter().any(|a| a.0 == l.0)
+                || crate::touches::fixe(l.1)
+                || l.0 == l.1
+                || garde.iter().any(|g| g.0 == l.0 || g.1 == l.1)
+            {
+                continue;
+            }
+            let nom: String = l.2.chars().filter(|c| !c.is_control()).take(16).collect();
+            if nom.is_empty() {
+                continue;
+            }
+            garde.push(crate::touches::Lien(l.0, l.1, nom));
+            if garde.len() >= crate::touches::ACTIONS.len() {
+                break;
+            }
+        }
+        self.touches = garde;
+    }
     pub fn load() -> Settings {
-        std::fs::read(Self::path())
+        let chemin = Self::path();
+        let mut s = std::fs::metadata(&chemin)
             .ok()
-            .and_then(|d| serde_json::from_slice(&d).ok())
-            .unwrap_or_default()
+            .filter(|m| m.len() <= 256 * 1024)
+            .and_then(|_| std::fs::read(&chemin).ok())
+            .and_then(|d| serde_json::from_slice::<Settings>(&d).ok())
+            .unwrap_or_default();
+        s.assainir();
+        s
     }
     pub fn store(&self) {
         let _ = std::fs::create_dir_all(crate::save::root());
@@ -2933,5 +2975,76 @@ fn build_items(r: &mut Renderer, a: &mut Atlas) {
                 r.item_models.insert(i as u32 | sh << 16, m);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reglages_assainis() {
+        let mut s = Settings {
+            fov: f32::NAN,
+            sens: 99.0,
+            radius: 1000,
+            scale: -2.0,
+            volume: 5.0,
+            music: f32::INFINITY,
+            menu: 200,
+            touches: vec![
+                crate::touches::Lien(K::KeyE, K::KeyI, "I".into()),
+                crate::touches::Lien(K::KeyE, K::KeyO, "O".into()),
+                crate::touches::Lien(K::Escape, K::KeyX, "X".into()),
+                crate::touches::Lien(K::KeyW, K::KeyZ, "Z".into()),
+                crate::touches::Lien(K::KeyS, K::KeyZ, "Z".into()),
+                crate::touches::Lien(K::KeyG, K::KeyH, "H\u{7}".into()),
+            ],
+            ..Default::default()
+        };
+        s.assainir();
+        assert_eq!(s.fov, 75.0);
+        assert_eq!(s.sens, 2.5);
+        assert_eq!(s.radius, 18);
+        assert_eq!(s.scale, 0.5);
+        assert_eq!(s.volume, 1.0);
+        assert_eq!(s.music, 0.6);
+        assert_eq!(s.menu, 2);
+        assert_eq!(
+            s.touches,
+            vec![
+                crate::touches::Lien(K::KeyE, K::KeyI, "I".into()),
+                crate::touches::Lien(K::KeyW, K::KeyZ, "Z".into()),
+                crate::touches::Lien(K::KeyG, K::KeyH, "H".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn reglages_json_abime_est_borne() {
+        let d = std::env::temp_dir().join(format!("fanal-reglages-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::env::set_var("FANAL_MONDES", &d);
+        let chemin = d.join("reglages.json");
+        std::fs::write(
+            &chemin,
+            br#"{"fov":9999,"sens":-50,"radius":-3,"scale":0.0,"volume":42,"music":-1,"menu":255}"#,
+        )
+        .unwrap();
+        let s = Settings::load();
+        assert!((50.0..=110.0).contains(&s.fov));
+        assert!((0.2..=2.5).contains(&s.sens));
+        assert!((5..=18).contains(&s.radius));
+        assert!((0.5..=1.0).contains(&s.scale));
+        assert!((0.0..=1.0).contains(&s.volume));
+        assert!((0.0..=1.0).contains(&s.music));
+        assert!(s.menu <= 2);
+        // un fichier démesuré est ignoré
+        std::fs::write(&chemin, vec![b'{'; 300 * 1024]).unwrap();
+        let s = Settings::load();
+        assert_eq!(s.fov, 75.0);
+        std::env::remove_var("FANAL_MONDES");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
