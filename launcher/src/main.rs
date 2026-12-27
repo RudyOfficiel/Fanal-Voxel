@@ -4,14 +4,21 @@
 // Les aides de rendu et de sauvegarde servent aux étapes suivantes du launcher.
 #![allow(dead_code)]
 mod gfx;
+mod manifeste;
 mod profils;
 mod sha256;
 mod ui;
 
+#[cfg(test)]
+mod verrou_essai {
+    pub static VERROU: std::sync::Mutex<()> = std::sync::Mutex::new(());
+}
+
 use gfx::Gfx;
+use manifeste::{Actualite, Actualites, Manifeste, Version};
 use profils::{Profil, Profils, TEINTES};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 use std::time::Instant;
 use ui::{hex, Atlas, Ui, BRASS, CREAM, DIM, LINE, TEAL};
 use winit::application::ApplicationHandler;
@@ -59,6 +66,13 @@ struct Etat {
     message: String,
     message_ok: bool,
     quitter: bool,
+    manifeste: Manifeste,
+    actualites: Vec<Actualite>,
+    version_choisie: Option<String>,
+    actu_sel: usize,
+    actualisation: Option<mpsc::Receiver<Result<(Manifeste, Actualites), String>>>,
+    statut: String,
+    statut_ok: bool,
 }
 impl Etat {
     fn charger() -> Etat {
@@ -68,7 +82,11 @@ impl Etat {
         } else {
             Onglet::Profils
         };
-        Etat {
+        let manifeste = manifeste::charger_manifeste_cache().unwrap_or_default();
+        let actualites = manifeste::charger_actualites_cache()
+            .map(|a| a.entrees)
+            .unwrap_or_default();
+        let mut e = Etat {
             profils,
             onglet,
             creer_ouvert: false,
@@ -82,6 +100,132 @@ impl Etat {
             message: err.unwrap_or_default(),
             message_ok: false,
             quitter: false,
+            manifeste,
+            actualites,
+            version_choisie: None,
+            actu_sel: 0,
+            actualisation: None,
+            statut: String::new(),
+            statut_ok: true,
+        };
+        e.choisir_version_defaut();
+        e
+    }
+    /// Toutes les versions connues : manifeste, plus celles installées localement.
+    fn versions(&self) -> Vec<Version> {
+        let mut v = self.manifeste.versions.clone();
+        let installees = manifeste::versions_installees();
+        for n in &installees {
+            if !v.iter().any(|x| &x.version == n) {
+                v.push(Version {
+                    version: n.clone(),
+                    tag: format!("v{n}"),
+                    date: String::new(),
+                    title: "Version installée localement".into(),
+                    channel: "stable".into(),
+                    notes: "Cette version est présente dans le dossier du launcher, mais pas dans versions.json.".into(),
+                    windows_x64: None,
+                });
+            }
+        }
+        v.sort_by_key(|x| std::cmp::Reverse(manifeste::cle_version(&x.version)));
+        v
+    }
+    /// Choix par défaut : la dernière version du profil si elle est installée, sinon une installée, sinon la plus récente publiée.
+    fn choisir_version_defaut(&mut self) {
+        let v = self.versions();
+        if v.is_empty() {
+            self.version_choisie = None;
+            return;
+        }
+        let pref = self
+            .profils
+            .actif()
+            .and_then(|p| p.derniere_version.clone());
+        if let Some(p) = pref {
+            if v.iter().any(|x| x.version == p) {
+                self.version_choisie = Some(p);
+                return;
+            }
+        }
+        if let Some(x) = v.iter().find(|x| manifeste::version_installee(&x.version)) {
+            self.version_choisie = Some(x.version.clone());
+            return;
+        }
+        self.version_choisie = Some(v[0].version.clone());
+    }
+    /// Lance la lecture de versions.json et actualites.json dans un fil, sans bloquer l'interface.
+    fn lancer_actualisation(&mut self) {
+        if self.actualisation.is_some() {
+            return;
+        }
+        self.statut = "Actualisation en cours…".into();
+        self.statut_ok = true;
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let res = match manifeste::rafraichir_manifeste() {
+                Ok(m) => {
+                    let actus = manifeste::rafraichir_actualites()
+                        .ok()
+                        .or_else(manifeste::charger_actualites_cache)
+                        .unwrap_or_default();
+                    Ok((m, actus))
+                }
+                Err(e) => Err(e),
+            };
+            let _ = tx.send(res);
+        });
+        self.actualisation = Some(rx);
+    }
+    /// Regarde si le fil d'actualisation a fini (sans attendre).
+    fn poll_actualisation(&mut self) {
+        let recu = match &self.actualisation {
+            Some(rx) => match rx.try_recv() {
+                Ok(r) => Some(Some(r)),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Some(Some(Err("Actualisation interrompue.".into())))
+                }
+            },
+            None => Some(None),
+        };
+        match recu {
+            Some(Some(Ok((m, a)))) => {
+                self.actualisation = None;
+                self.manifeste = m;
+                self.actualites = a.entrees;
+                if self.actu_sel >= self.actualites.len() {
+                    self.actu_sel = 0;
+                }
+                let liste = self.versions();
+                if !self
+                    .version_choisie
+                    .as_ref()
+                    .is_some_and(|v| liste.iter().any(|x| &x.version == v))
+                {
+                    self.choisir_version_defaut();
+                }
+                self.statut = if self.manifeste.versions.is_empty() {
+                    "Aucune version publiée dans versions.json pour l'instant.".into()
+                } else {
+                    format!(
+                        "À jour · {} version(s) publiée(s)",
+                        self.manifeste.versions.len()
+                    )
+                };
+                self.statut_ok = true;
+            }
+            Some(Some(Err(e))) => {
+                self.actualisation = None;
+                let cache = if self.manifeste.versions.is_empty() && self.actualites.is_empty() {
+                    ""
+                } else {
+                    " Liste hors ligne affichée."
+                };
+                self.statut = format!("{e}{cache}");
+                self.statut_ok = false;
+            }
+            _ => {}
         }
     }
     fn ouvrir_creation(&mut self) {
@@ -833,76 +977,293 @@ fn fenetre_pin(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
 }
 
 // ---------------------------------------------------------------------------
-// Onglets Jouer et Actualités (leur contenu arrive aux étapes suivantes)
+// Onglet Jouer : liste des versions (manifeste + versions installées) et notes
 // ---------------------------------------------------------------------------
 
-fn ecran_jouer(ui: &mut Ui, e: &mut Etat, _inp: &Entrees) {
+fn ecran_jouer(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
     let (w, h) = (ui.w, ui.h);
     let (x, y, pw, ph) = (16.0, 58.0, w - 32.0, h - 74.0);
     ui.panel(x, y, pw, ph);
     ui.text(x + 16.0, y + 14.0, "JOUER", BRASS);
+    if ui.button(x + pw - 104.0, y + 8.0, 88.0, 18.0, "Actualiser", true) || inp.hit(KeyCode::F5) {
+        e.lancer_actualisation();
+    }
     if let Some(p) = e.profils.actif().cloned() {
         ui.right(
-            x + pw - 16.0,
+            x + pw - 116.0,
             y + 14.0,
-            &format!("Profil : {}", Ui::court(&p.nom, 22)),
+            &format!("Profil : {}", Ui::court(&p.nom, 18)),
             CREAM,
         );
-        ui.rect(x + 12.0, y + 28.0, pw - 24.0, 1.0, LINE);
-        ui.text(x + 18.0, y + 44.0, "Versions du jeu", BRASS);
-        let texte = "Le launcher va lire versions.json et afficher ici les versions publiées : notes de mise à jour, version installée, bouton pour télécharger ou jouer.";
-        let mut ly = y + 62.0;
-        for l in ui.wrap(texte, pw - 40.0) {
-            ui.text(x + 18.0, ly, &l, DIM);
+    }
+    ui.rect(x + 12.0, y + 30.0, pw - 24.0, 1.0, LINE);
+    if !e.statut.is_empty() {
+        ui.text(
+            x + 16.0,
+            y + 36.0,
+            &Ui::court(&e.statut, 90),
+            if e.statut_ok { DIM } else { hex(0xe08a6a, 1.0) },
+        );
+    }
+    let versions = e.versions();
+    if versions.is_empty() {
+        ui.center(
+            x + pw / 2.0,
+            y + 108.0,
+            "Aucune version publiée pour l'instant.",
+            CREAM,
+        );
+        let texte = "Le manifeste versions.json sera rempli à la prochaine release du jeu. Vous pouvez aussi lancer une version déjà installée dans le dossier du launcher.";
+        let mut ly = y + 128.0;
+        for l in ui.wrap(texte, pw - 100.0) {
+            ui.center(x + pw / 2.0, ly, &l, DIM);
             ly += 11.0;
         }
-        ui.frame(x + 18.0, ly + 10.0, pw - 36.0, 76.0, LINE);
-        ui.center(
-            x + pw / 2.0,
-            ly + 34.0,
-            "Catalogue des versions — prochaine étape",
-            DIM,
-        );
-        ui.center(
-            x + pw / 2.0,
-            ly + 50.0,
-            "Les profils locaux sont prêts.",
-            TEAL,
-        );
+        return;
     }
-    if !e.message.is_empty() {
-        ui.text(
-            x + 18.0,
-            y + ph - 22.0,
-            &Ui::court(&e.message, 72),
-            if e.message_ok {
-                TEAL
+    let (lx, lw, ly0, rh, pas) = (x + 14.0, 216.0, y + 50.0, 40.0, 44.0);
+    let max = 5usize;
+    for (i, v) in versions.iter().take(max).enumerate() {
+        let ry = ly0 + i as f32 * pas;
+        let sel = e.version_choisie.as_deref() == Some(v.version.as_str());
+        let hov = ui.over(lx, ry, lw, rh);
+        ui.rect(
+            lx,
+            ry,
+            lw,
+            rh,
+            if sel {
+                hex(0x1b2946, 0.96)
+            } else if hov {
+                hex(0x141e35, 0.9)
             } else {
-                hex(0xe08a6a, 1.0)
+                hex(0x0c1322, 0.82)
             },
         );
+        ui.frame(
+            lx,
+            ry,
+            lw,
+            rh,
+            if sel {
+                BRASS
+            } else if hov {
+                LINE
+            } else {
+                hex(0x22314f, 0.9)
+            },
+        );
+        if sel {
+            ui.rect(lx + 3.0, ry + rh / 2.0 - 2.0, 3.0, 4.0, BRASS);
+        }
+        ui.text_k(
+            lx + 11.0,
+            ry + 8.0,
+            &format!("v{}", v.version),
+            if sel { BRASS } else { CREAM },
+            1.25,
+            true,
+        );
+        let inst = manifeste::version_installee(&v.version);
+        ui.right(
+            lx + lw - 8.0,
+            ry + 10.0,
+            if inst { "Installée" } else { "À installer" },
+            if inst { TEAL } else { hex(0x8a93aa, 1.0) },
+        );
+        ui.text(lx + 11.0, ry + 25.0, &Ui::court(&v.title, 31), DIM);
+        if hov && ui.click {
+            e.version_choisie = Some(v.version.clone());
+        }
     }
+    if versions.len() > max {
+        ui.text(
+            lx + 6.0,
+            ly0 + max as f32 * pas - 2.0,
+            &format!("+ {} autre(s) version(s)", versions.len() - max),
+            DIM,
+        );
+    }
+    // détail de la version choisie
+    let (dx, dw) = (lx + lw + 12.0, pw - 14.0 - (14.0 + lw + 12.0) - 14.0);
+    let choisie = versions
+        .iter()
+        .find(|v| e.version_choisie.as_deref() == Some(v.version.as_str()))
+        .or_else(|| versions.first());
+    let Some(v) = choisie else {
+        return;
+    };
+    ui.text_k(dx, y + 50.0, &Ui::court(&v.title, 40), CREAM, 1.15, true);
+    let mut sous = v.date.clone();
+    if !v.channel.is_empty() {
+        if !sous.is_empty() {
+            sous.push_str(" · ");
+        }
+        sous.push_str(&v.channel);
+    }
+    if sous.is_empty() {
+        sous = format!("Version {}", v.version);
+    }
+    ui.text(dx, y + 66.0, &sous, DIM);
+    ui.rect(dx, y + 78.0, dw, 1.0, LINE);
+    let notes = if v.notes.trim().is_empty() {
+        "Aucune note de version."
+    } else {
+        v.notes.as_str()
+    };
+    let lignes = ui.wrap(notes, dw);
+    let maxl = ((y + ph - 46.0 - (y + 88.0)) / 10.0) as usize;
+    let mut ly = y + 88.0;
+    for (i, l) in lignes.iter().take(maxl).enumerate() {
+        if i + 1 == maxl && lignes.len() > maxl {
+            ui.text(dx, ly, &format!("{}…", Ui::court(l, 50)), DIM);
+        } else {
+            ui.text(dx, ly, l, DIM);
+        }
+        ly += 10.0;
+    }
+    // Action : le téléchargement et le lancement arrivent à l'étape suivante.
+    let inst = manifeste::version_installee(&v.version);
+    let (label, on) = if inst {
+        ("Jouer", false)
+    } else if v.windows_x64.is_some() {
+        ("Installer", false)
+    } else {
+        ("Indisponible", false)
+    };
+    let by = y + ph - 36.0;
+    let _ = ui.button(dx, by, 116.0, 22.0, label, on);
+    let aide = if v.windows_x64.is_none() && !inst {
+        "Aucun paquet Windows dans le manifeste."
+    } else {
+        "Téléchargement : étape suivante."
+    };
+    ui.text(dx + 126.0, by + 8.0, aide, DIM);
 }
 
-fn ecran_actualites(ui: &mut Ui, e: &mut Etat) {
+// ---------------------------------------------------------------------------
+// Onglet Actualités : entrées datées, copie locale lisible hors ligne
+// ---------------------------------------------------------------------------
+
+fn ecran_actualites(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
     let (w, h) = (ui.w, ui.h);
     let (x, y, pw, ph) = (16.0, 58.0, w - 32.0, h - 74.0);
     ui.panel(x, y, pw, ph);
     ui.text(x + 16.0, y + 14.0, "ACTUALITÉS", BRASS);
-    ui.rect(x + 12.0, y + 28.0, pw - 24.0, 1.0, LINE);
-    let texte = "Les actualités du jeu, les nouveautés et les notes de version s'afficheront ici, avec une copie locale pour lire hors ligne.";
-    let mut ly = y + 46.0;
-    for l in ui.wrap(texte, pw - 40.0) {
-        ui.text(x + 18.0, ly, &l, DIM);
+    if ui.button(x + pw - 104.0, y + 8.0, 88.0, 18.0, "Actualiser", true) || inp.hit(KeyCode::F5) {
+        e.lancer_actualisation();
+    }
+    if !e.manifeste.updated.is_empty() {
+        ui.right(
+            x + pw - 116.0,
+            y + 14.0,
+            &format!("Liste du {}", e.manifeste.updated),
+            DIM,
+        );
+    }
+    ui.rect(x + 12.0, y + 30.0, pw - 24.0, 1.0, LINE);
+    if !e.statut.is_empty() {
+        ui.text(
+            x + 16.0,
+            y + 36.0,
+            &Ui::court(&e.statut, 90),
+            if e.statut_ok { DIM } else { hex(0xe08a6a, 1.0) },
+        );
+    }
+    if e.actualites.is_empty() {
+        ui.center(x + pw / 2.0, y + 104.0, "Aucune actualité chargée.", CREAM);
+        for (i, l) in ui
+            .wrap(
+                "Le launcher lit actualites.json sur le dépôt du jeu, puis garde une copie locale pour lire hors ligne. Cliquez sur Actualiser ou appuyez sur F5.",
+                pw - 100.0,
+            )
+            .iter()
+            .enumerate()
+        {
+            ui.center(x + pw / 2.0, y + 124.0 + i as f32 * 11.0, l, DIM);
+        }
+        return;
+    }
+    if e.actu_sel >= e.actualites.len() {
+        e.actu_sel = 0;
+    }
+    let (lx, lw, ly0, rh, pas) = (x + 14.0, 204.0, y + 50.0, 34.0, 38.0);
+    let max = 6usize;
+    for (i, a) in e.actualites.iter().take(max).enumerate() {
+        let ry = ly0 + i as f32 * pas;
+        let sel = e.actu_sel == i;
+        let hov = ui.over(lx, ry, lw, rh);
+        ui.rect(
+            lx,
+            ry,
+            lw,
+            rh,
+            if sel {
+                hex(0x1b2946, 0.96)
+            } else if hov {
+                hex(0x141e35, 0.9)
+            } else {
+                hex(0x0c1322, 0.82)
+            },
+        );
+        ui.frame(
+            lx,
+            ry,
+            lw,
+            rh,
+            if sel {
+                BRASS
+            } else if hov {
+                LINE
+            } else {
+                hex(0x22314f, 0.9)
+            },
+        );
+        if sel {
+            ui.rect(lx + 3.0, ry + rh / 2.0 - 2.0, 3.0, 4.0, BRASS);
+        }
+        ui.text(lx + 11.0, ry + 6.0, &a.date, BRASS);
+        if let Some(v) = &a.version {
+            ui.right(lx + lw - 8.0, ry + 6.0, &format!("v{v}"), TEAL);
+        }
+        ui.text(lx + 11.0, ry + 19.0, &Ui::court(&a.titre, 29), CREAM);
+        if hov && ui.click {
+            e.actu_sel = i;
+        }
+    }
+    if e.actualites.len() > max {
+        ui.text(
+            lx + 6.0,
+            ly0 + max as f32 * pas - 2.0,
+            &format!("+ {} autre(s) actualité(s)", e.actualites.len() - max),
+            DIM,
+        );
+    }
+    let (dx, dw) = (lx + lw + 12.0, pw - 14.0 - (14.0 + lw + 12.0) - 14.0);
+    let Some(a) = e.actualites.get(e.actu_sel) else {
+        return;
+    };
+    ui.text_k(dx, y + 50.0, &Ui::court(&a.titre, 44), CREAM, 1.15, true);
+    let mut sous = a.date.clone();
+    if let Some(v) = &a.version {
+        if !sous.is_empty() {
+            sous.push_str(" · ");
+        }
+        sous.push_str(&format!("Version {v}"));
+    }
+    ui.text(dx, y + 66.0, &sous, DIM);
+    ui.rect(dx, y + 78.0, dw, 1.0, LINE);
+    let lignes = ui.wrap(&a.texte, dw);
+    let maxl = ((y + ph - 16.0 - (y + 88.0)) / 11.0) as usize;
+    let mut ly = y + 88.0;
+    for (i, l) in lignes.iter().take(maxl).enumerate() {
+        if i + 1 == maxl && lignes.len() > maxl {
+            ui.text(dx, ly, &format!("{}…", Ui::court(l, 56)), DIM);
+        } else {
+            ui.text(dx, ly, l, DIM);
+        }
         ly += 11.0;
     }
-    let _ = e;
-    ui.center(
-        x + pw / 2.0,
-        ly + 26.0,
-        "Flux d'actualités — prochaine étape",
-        DIM,
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -910,6 +1271,7 @@ fn ecran_actualites(ui: &mut Ui, e: &mut Etat) {
 // ---------------------------------------------------------------------------
 
 fn dessiner(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
+    e.poll_actualisation();
     fond(ui, t);
     // création forcée quand aucun profil n'existe
     if e.creer_ouvert || e.profils.liste.is_empty() {
@@ -920,7 +1282,7 @@ fn dessiner(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
     barre_laterale(ui, e, t);
     match e.onglet {
         Onglet::Jouer => ecran_jouer(ui, e, inp),
-        Onglet::Actualites => ecran_actualites(ui, e),
+        Onglet::Actualites => ecran_actualites(ui, e, inp),
         Onglet::Profils => ecran_profils(ui, e, inp, t),
     }
     fenetre_pin(ui, e, inp, t);
@@ -972,11 +1334,13 @@ impl ApplicationHandler for Appli {
             }
         };
         let size = win.inner_size();
+        let mut etat = Etat::charger();
+        etat.lancer_actualisation();
         self.fenetre = Some(Fenetre {
             win,
             gfx,
             atlas,
-            etat: Etat::charger(),
+            etat,
             size: (size.width, size.height),
             debut: Instant::now(),
             active: true,
@@ -1095,6 +1459,27 @@ fn capture(args: &[String]) -> i32 {
     }
     if ecran == "creation" {
         etat.creer_ouvert = true;
+    }
+    etat.choisir_version_defaut();
+    if ecran == "actualites" {
+        etat.statut = if etat.actualites.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "{} actualité(s) · liste du {}",
+                etat.actualites.len(),
+                etat.manifeste.updated
+            )
+        };
+    } else if ecran == "jouer" {
+        etat.statut = if etat.manifeste.versions.is_empty() {
+            "Aucune version publiée dans versions.json pour l'instant.".into()
+        } else {
+            format!(
+                "À jour · {} version(s) publiée(s)",
+                etat.manifeste.versions.len()
+            )
+        };
     }
     let atlas = Atlas::new();
     let inst = Gfx::instance();

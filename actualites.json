@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "entrees": [
+    {
+      "id": "launcher-2026-12-27",
+      "date": "2026-12-27",
+      "titre": "Bienvenue dans le launcher FANAL",
+      "version": null,
+      "texte": "Le launcher est un compagnon séparé du jeu. Il crée des profils locaux sur ce PC, sans compte en ligne ni mot de passe envoyé quelque part. Chaque profil garde ses propres mondes, réglages et photos.\n\nL'onglet Actualités rassemble les nouvelles du jeu et les notes de version. L'onglet Jouer liste les versions publiées : vous choisissez celle que vous voulez lancer. Avant de changer de version pour un profil, le launcher sauvegarde automatiquement ses mondes.\n\nLe launcher et le jeu partagent le même thème : nuit d'encre, laiton, phare et police pixel."
+    },
+    {
+      "id": "v1.1.0-contenu",
+      "date": "2026-12-27",
+      "titre": "FANAL v1.1.0 : le contenu du joueur",
+      "version": "1.1.0",
+      "texte": "La version 1.1.0 ajoute les options de monde à la création (paisible, difficile, encre douce ou absente, journées courtes, mort définitive, sans ruines), l'album photo avec cadres, les balises sur la carte, le composeur de carillons et le foyer de phare constructible.\n\nLe carnet (J) a maintenant quatre onglets : Étapes, Carte, Album et Chant. Les photos prises avec F2 se consultent dans le jeu, et le composeur écrit ses mélodies dans mondes/melodie.txt."
+    },
+    {
+      "id": "v1.0.8-reseau-local",
+      "date": "2026-12-26",
+      "titre": "Le coopératif en réseau local",
+      "version": "1.0.8",
+      "texte": "Depuis la version 1.0.8, FANAL se joue de 2 à 4 joueurs sur le même réseau local. L'hôte fait autorité : il garde le monde, l'heure et la sauvegarde. Les invités envoient leurs entrées et reçoivent l'état du monde.\n\nLe menu Multijoueur permet d'héberger un nouveau monde ou un monde sauvegardé, ou de rejoindre une adresse sur le port 7777. Le jeu en ligne reste hors réseau local."
+    }
+  ]
+}

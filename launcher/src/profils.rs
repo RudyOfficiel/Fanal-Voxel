@@ -307,8 +307,7 @@ pub fn copier_dossier(src: &Path, dst: &Path) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
-    static VERROU: Mutex<()> = Mutex::new(());
+    use crate::verrou_essai::VERROU;
 
     fn dossier_essai(nom: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!(
