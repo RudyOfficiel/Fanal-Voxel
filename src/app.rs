@@ -2545,7 +2545,9 @@ fn hud(ui: &mut Ui, g: &Game, debug: bool, fps: f32, r: &Renderer) {
     }
     compass(ui, g);
     // étape en cours, puis annonce quand elle est franchie
-    if let (Some((i, t)), None) = (g.fait, g.open) {
+    // (le F3 masque les petits objectifs : ils reprennent leur place quand on le retire)
+    let fait = if debug { None } else { g.fait };
+    if let (Some((i, t)), None) = (fait, g.open) {
         let a = (t * 1.5).min(1.0) * ((5.0 - t) * 3.0).min(1.0);
         let s = crate::carnet::PAS[i].0;
         let bw = ui.width(s).max(70.0) + 40.0;
@@ -2572,7 +2574,7 @@ fn hud(ui: &mut Ui, g: &Game, debug: bool, fps: f32, r: &Renderer) {
         );
         ui.center(cx, 77.0, s, [0.96, 0.94, 0.88, a]);
     }
-    if !g.meta.creative && g.open.is_none() {
+    if !debug && !g.meta.creative && g.open.is_none() {
         if let Some(i) = g.goal() {
             ui.rect(6.0, 8.0, 3.0, 3.0, BRASS);
             ui.text(12.0, 6.0, crate::carnet::PAS[i].0, [0.88, 0.80, 0.62, 0.9]);
@@ -2648,7 +2650,13 @@ fn hud(ui: &mut Ui, g: &Game, debug: bool, fps: f32, r: &Renderer) {
             [BRASS[0], BRASS[1], BRASS[2], (g.shape_t * 2.0).min(1.0)],
         );
     }
-    let mut y = if g.levi.is_some() { 43.0 } else { 20.0 };
+    let mut y = if g.levi.is_some() {
+        43.0
+    } else if debug {
+        76.0
+    } else {
+        20.0
+    };
     for (t, l) in &g.toast {
         let a = l.min(1.0);
         // la colonne s'arrête avant la boussole
