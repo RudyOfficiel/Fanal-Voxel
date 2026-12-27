@@ -2525,14 +2525,14 @@ fn hud(ui: &mut Ui, g: &Game, debug: bool, fps: f32, r: &Renderer) {
     if let Some(l) = &g.levi {
         // cinq lumières à délivrer
         let on = (l.t * 6.0).sin() > 0.0 && l.st == crate::leviathan::Lv::Vise;
-        ui.center(cx, 38.0, "LÉVIATHAN D'ENCRE", if on { RED } else { CREAM });
+        ui.center(cx, 31.0, "LÉVIATHAN D'ENCRE", if on { RED } else { CREAM });
         for k in 0..5 {
             let x = cx - 62.0 + k as f32 * 25.0;
             let v = (g.meta.levi[k] / crate::leviathan::VIE).clamp(0.0, 1.0);
-            ui.rect(x, 49.0, 24.0, 6.0, hex(0x141a2b, 0.85));
+            ui.rect(x, 42.0, 24.0, 6.0, hex(0x141a2b, 0.85));
             ui.rect(
                 x + 1.0,
-                50.0,
+                43.0,
                 22.0 * v,
                 4.0,
                 if l.flash[k] > 0.3 { CREAM } else { BRASS },
@@ -2648,11 +2648,11 @@ fn hud(ui: &mut Ui, g: &Game, debug: bool, fps: f32, r: &Renderer) {
             [BRASS[0], BRASS[1], BRASS[2], (g.shape_t * 2.0).min(1.0)],
         );
     }
-    let mut y = if g.levi.is_some() { 50.0 } else { 20.0 };
+    let mut y = if g.levi.is_some() { 43.0 } else { 20.0 };
     for (t, l) in &g.toast {
         let a = l.min(1.0);
         // la colonne s'arrête avant la boussole
-        let v = ui.wrap(t, cx - 112.0);
+        let v = ui.wrap(t, cx - 74.0);
         ui.rect(
             6.0,
             y + 1.0,
@@ -2852,9 +2852,9 @@ fn icone_maison(ui: &mut Ui, x: f32, top: f32, col: crate::ui::Col, toit: crate:
 /// Ruban d'orientation : cap, points cardinaux, phares proches, point de retour.
 fn compass(ui: &mut Ui, g: &Game) {
     let cx = (ui.w / 2.0).round();
-    let half = 126.0_f32.min(ui.w * 0.30);
+    let half = 88.0_f32.min(ui.w * 0.30);
     let (x0, x1) = (cx - half, cx + half);
-    let (y, h) = (6.0, 26.0);
+    let (y, h) = (5.0, 20.0);
     let span = 1.2_f32;
     // bande d'encre aux bouts fondus
     let solid = hex(0x070c18, 0.84);
@@ -2914,9 +2914,9 @@ fn compass(ui: &mut Ui, g: &Game) {
         };
         let x = x.round();
         let (haut, col) = if k % 18 == 0 {
-            (y + h - 8.0, hex(0xe0b566, 0.85 * a))
+            (y + h - 7.0, hex(0xe0b566, 0.85 * a))
         } else if k % 9 == 0 {
-            (y + h - 6.0, hex(0xf6efe2, 0.5 * a))
+            (y + h - 5.0, hex(0xf6efe2, 0.5 * a))
         } else {
             (y + h - 3.0, hex(0xf6efe2, 0.28 * a))
         };
@@ -2930,12 +2930,12 @@ fn compass(ui: &mut Ui, g: &Game) {
             } else {
                 hex(0xf6efe2, 0.95 * a)
             };
-            ui.center(x, y + 5.0, n, col);
+            ui.center(x, y + 4.0, n, col);
         }
     }
     let to = |p: [f64; 3]| (-(p[0] - g.pl.pos.x) as f32).atan2(-(p[2] - g.pl.pos.z) as f32);
     let dist = |p: [f64; 3]| (p[0] - g.pl.pos.x).hypot(p[2] - g.pl.pos.z);
-    let (top_maison, top_tour) = (y + 16.0, y + 15.0);
+    let (top_maison, top_tour) = (y + h - 8.0, y + h - 9.0);
     // point de retour
     let s = g.meta.spawn;
     if dist(s) > 12.0 {
@@ -2992,14 +2992,14 @@ fn compass(ui: &mut Ui, g: &Game) {
         let ax = if gauche { x0 + 12.0 } else { x1 - 12.0 };
         let dir = if gauche { -1.0 } else { 1.0 };
         let (base, pointe) = (ax - dir * 4.0, ax + dir * 5.0);
-        let ay = y + 20.0;
+        let ay = y + h - 7.0;
         let ombre = hex(0x03050a, 0.55);
         let tri = |dx: f32, dy: f32| -> [(f32, f32); 4] {
             [
-                (base + dx, ay - 5.0 + dy),
+                (base + dx, ay - 4.0 + dy),
                 (pointe + dx, ay + dy),
-                (base + dx, ay + 5.0 + dy),
-                (base + dx, ay + 5.0 + dy),
+                (base + dx, ay + 4.0 + dy),
+                (base + dx, ay + 4.0 + dy),
             ]
         };
         ui.poly4(tri(1.0, 1.0), [ombre; 4]);
