@@ -22,7 +22,6 @@ pub const LINE: Col = hex(0x4a5778, 1.0);
 pub const BRASS: Col = hex(0xe0b566, 1.0);
 pub const CREAM: Col = hex(0xf6efe2, 1.0);
 pub const DIM: Col = hex(0xa9b0c4, 1.0);
-pub const RED: Col = hex(0xe0564f, 1.0);
 pub const TEAL: Col = hex(0x63d2c0, 1.0);
 
 #[repr(C)]
@@ -122,18 +121,6 @@ impl<'a> Ui<'a> {
     }
     pub fn grad(&mut self, x: f32, y: f32, w: f32, h: f32, a: Col, b: Col) {
         self.quad([x, y, w, h], [1.5, 1.5, 1.0, 1.0], [a, b]);
-    }
-    /// Dégradé horizontal (deux couleurs, de gauche à droite).
-    pub fn grad_h(&mut self, x: f32, y: f32, w: f32, h: f32, a: Col, b: Col) {
-        let s = self.s;
-        let q = |x: f32, y: f32, c: Col| UV {
-            p: [(x * s).round(), (y * s).round()],
-            uv: [1.5 / ATLAS as f32, 1.5 / ATLAS as f32],
-            c,
-        };
-        let (x0, y0, x1, y1) = (x, y, x + w, y + h);
-        let k = [q(x0, y0, a), q(x1, y0, b), q(x1, y1, b), q(x0, y1, a)];
-        self.v.extend([k[0], k[1], k[2], k[0], k[2], k[3]]);
     }
     /// Quadrilatère libre avec une couleur par coin (faisceaux, dégradés obliques).
     pub fn poly4(&mut self, p: [(f32, f32); 4], c: [Col; 4]) {

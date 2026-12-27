@@ -283,10 +283,6 @@ impl Gfx {
         }
     }
 
-    pub fn taille(&self) -> (u32, u32) {
-        self.size
-    }
-
     pub fn redimensionner(&mut self, w: u32, h: u32) {
         let (w, h) = (w.max(1), h.max(1));
         if (w, h) == self.size {

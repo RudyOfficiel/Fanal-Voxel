@@ -1,9 +1,9 @@
 //! FANAL Launcher : profils locaux, actualités et choix des versions du jeu.
 //! Programme séparé du jeu, dans le même thème (encre bleu nuit, laiton, police pixel).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// Les aides de rendu et de sauvegarde servent aux étapes suivantes du launcher.
-#![allow(dead_code)]
+mod archive;
 mod gfx;
+mod installation;
 mod manifeste;
 mod profils;
 mod sha256;
@@ -16,6 +16,11 @@ mod verrou_essai {
 
 use gfx::Gfx;
 use manifeste::{Actualite, Actualites, Manifeste, Version};
+
+enum MessageTache {
+    Etape(String),
+    Fini(Result<PathBuf, String>),
+}
 use profils::{Profil, Profils, TEINTES};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
@@ -71,6 +76,7 @@ struct Etat {
     version_choisie: Option<String>,
     actu_sel: usize,
     actualisation: Option<mpsc::Receiver<Result<(Manifeste, Actualites), String>>>,
+    tache: Option<mpsc::Receiver<MessageTache>>,
     statut: String,
     statut_ok: bool,
 }
@@ -105,6 +111,7 @@ impl Etat {
             version_choisie: None,
             actu_sel: 0,
             actualisation: None,
+            tache: None,
             statut: String::new(),
             statut_ok: true,
         };
@@ -159,8 +166,10 @@ impl Etat {
         if self.actualisation.is_some() {
             return;
         }
-        self.statut = "Actualisation en cours…".into();
-        self.statut_ok = true;
+        if self.tache.is_none() {
+            self.statut = "Actualisation en cours…".into();
+            self.statut_ok = true;
+        }
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let res = match manifeste::rafraichir_manifeste() {
@@ -205,27 +214,133 @@ impl Etat {
                 {
                     self.choisir_version_defaut();
                 }
-                self.statut = if self.manifeste.versions.is_empty() {
-                    "Aucune version publiée dans versions.json pour l'instant.".into()
-                } else {
-                    format!(
-                        "À jour · {} version(s) publiée(s)",
-                        self.manifeste.versions.len()
-                    )
-                };
-                self.statut_ok = true;
+                if self.tache.is_none() {
+                    self.statut = if self.manifeste.versions.is_empty() {
+                        "Aucune version publiée dans versions.json pour l'instant.".into()
+                    } else {
+                        format!(
+                            "À jour · {} version(s) publiée(s)",
+                            self.manifeste.versions.len()
+                        )
+                    };
+                    self.statut_ok = true;
+                }
             }
             Some(Some(Err(e))) => {
                 self.actualisation = None;
-                let cache = if self.manifeste.versions.is_empty() && self.actualites.is_empty() {
-                    ""
-                } else {
-                    " Liste hors ligne affichée."
-                };
-                self.statut = format!("{e}{cache}");
-                self.statut_ok = false;
+                if self.tache.is_none() {
+                    let cache = if self.manifeste.versions.is_empty() && self.actualites.is_empty()
+                    {
+                        ""
+                    } else {
+                        " Liste hors ligne affichée."
+                    };
+                    self.statut = format!("{e}{cache}");
+                    self.statut_ok = false;
+                }
             }
             _ => {}
+        }
+    }
+    /// Installe une version dans un fil séparé (téléchargement, SHA-256, extraction).
+    fn lancer_installation(&mut self, version: Version) {
+        if self.tache.is_some() {
+            return;
+        }
+        self.statut = format!(
+            "Préparation de l'installation de la version {}…",
+            version.version
+        );
+        self.statut_ok = true;
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let tx_etape = tx.clone();
+            let etape = |s: &str| {
+                let _ = tx_etape.send(MessageTache::Etape(s.to_string()));
+            };
+            let res = installation::installer(&version, &etape);
+            let _ = tx.send(MessageTache::Fini(res));
+        });
+        self.tache = Some(rx);
+    }
+    /// Sauvegarde les mondes si la version change, puis lance le jeu avec le profil actif.
+    fn lancer_jeu(&mut self, version: &str) {
+        if self.tache.is_some() {
+            return;
+        }
+        let Some(profil) = self.profils.actif().cloned() else {
+            self.statut = "Choisissez un profil avant de jouer.".into();
+            self.statut_ok = false;
+            return;
+        };
+        match installation::lancer_version(&profil, version) {
+            Ok(l) => {
+                if let Some(p) = self.profils.actif_mut() {
+                    p.derniere_version = Some(version.to_string());
+                }
+                let enr = profils::enregistrer(&self.profils);
+                let mut m = format!("FANAL v{version} lancé avec le profil {}.", profil.nom);
+                if l.sauvegarde.is_some() {
+                    m.push_str(" Mondes sauvegardés avant le changement de version.");
+                }
+                let _ = l.exe;
+                match enr {
+                    Ok(()) => {
+                        self.statut = m;
+                        self.statut_ok = true;
+                    }
+                    Err(e) => {
+                        self.statut = format!("{m} Profil non enregistré : {e}");
+                        self.statut_ok = false;
+                    }
+                }
+            }
+            Err(e) => {
+                self.statut = e;
+                self.statut_ok = false;
+            }
+        }
+    }
+    /// Regarde si l'installation en cours a fini (sans attendre).
+    fn poll_tache(&mut self) {
+        let mut etapes: Vec<String> = vec![];
+        let mut fini: Option<Result<PathBuf, String>> = None;
+        if let Some(rx) = &self.tache {
+            loop {
+                match rx.try_recv() {
+                    Ok(MessageTache::Etape(s)) => etapes.push(s),
+                    Ok(MessageTache::Fini(r)) => {
+                        fini = Some(r);
+                        break;
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        fini = Some(Err("Installation interrompue.".into()));
+                        break;
+                    }
+                }
+            }
+        }
+        for s in etapes {
+            self.statut = s;
+        }
+        if let Some(r) = fini {
+            self.tache = None;
+            match r {
+                Ok(exe) => {
+                    let v = exe
+                        .parent()
+                        .and_then(|p| p.file_name())
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("FANAL");
+                    self.statut = format!("Version {v} installée. Cliquez sur Jouer.");
+                    self.statut_ok = true;
+                }
+                Err(e) => {
+                    self.statut = e;
+                    self.statut_ok = false;
+                }
+            }
         }
     }
     fn ouvrir_creation(&mut self) {
@@ -1122,23 +1237,34 @@ fn ecran_jouer(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
         }
         ly += 10.0;
     }
-    // Action : le téléchargement et le lancement arrivent à l'étape suivante.
+    // Action : installer la version choisie, ou jouer avec le profil actif.
     let inst = manifeste::version_installee(&v.version);
-    let (label, on) = if inst {
-        ("Jouer", false)
-    } else if v.windows_x64.is_some() {
-        ("Installer", false)
-    } else {
-        ("Indisponible", false)
-    };
+    let libre = e.tache.is_none();
     let by = y + ph - 36.0;
-    let _ = ui.button(dx, by, 116.0, 22.0, label, on);
-    let aide = if v.windows_x64.is_none() && !inst {
-        "Aucun paquet Windows dans le manifeste."
+    if inst {
+        if ui.button(dx, by, 116.0, 22.0, "Jouer", libre) {
+            e.lancer_jeu(&v.version);
+        }
+        ui.text(
+            dx + 126.0,
+            by + 8.0,
+            "Sauvegarde auto avant changement.",
+            DIM,
+        );
+    } else if let Some(p) = &v.windows_x64 {
+        if ui.button(dx, by, 116.0, 22.0, "Installer", libre) {
+            e.lancer_installation(v.clone());
+        }
+        ui.text(
+            dx + 126.0,
+            by + 8.0,
+            &format!("{} Ko · SHA-256 vérifié", p.size.div_ceil(1024)),
+            DIM,
+        );
     } else {
-        "Téléchargement : étape suivante."
-    };
-    ui.text(dx + 126.0, by + 8.0, aide, DIM);
+        let _ = ui.button(dx, by, 116.0, 22.0, "Indisponible", false);
+        ui.text(dx + 126.0, by + 8.0, "Aucun paquet Windows.", DIM);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1272,6 +1398,7 @@ fn ecran_actualites(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
 
 fn dessiner(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
     e.poll_actualisation();
+    e.poll_tache();
     fond(ui, t);
     // création forcée quand aucun profil n'existe
     if e.creer_ouvert || e.profils.liste.is_empty() {

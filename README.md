@@ -13,6 +13,7 @@ FANAL est un jeu original écrit en **Rust** avec **wgpu** (Vulkan ou DirectX 12
 ## Sommaire
 
 - [Installer](#installer)
+- [Le launcher FANAL](#le-launcher-fanal)
 - [Interface et premiers pas](#interface-et-premiers-pas)
 - [Commandes](#commandes)
 - [Une première journée](#une-première-journée)
@@ -35,13 +36,27 @@ FANAL est un jeu original écrit en **Rust** avec **wgpu** (Vulkan ou DirectX 12
 
 Le jeu n'a pas de signature payante chez Microsoft, d'où un avertissement possible au premier lancement : *Informations complémentaires* → *Exécuter quand même*. L'installateur installe le jeu dans `%LOCALAPPDATA%\Programs\Fanal`.
 
-Chaque release fournit aussi un ZIP portable par version et un fichier `versions.json` (liste des versions, notes, taille et SHA-256 du ZIP). Le launcher et les outils s'appuient sur ce manifeste ; il est mis à jour automatiquement par la CI à chaque tag `v*`.
+Chaque release fournit aussi `Fanal-Launcher-Windows.exe` (le launcher séparé décrit ci-dessous), un ZIP portable par version et un fichier `versions.json` (liste des versions, notes, taille et SHA-256 du ZIP). Le launcher et les outils s'appuient sur ce manifeste ; il est mis à jour automatiquement par la CI à chaque tag `v*`.
 
 Mondes, réglages et photos sont conservés lors des mises à jour et après désinstallation, dans `%LOCALAPPDATA%\Programs\Fanal\mondes` (ou `mondes\` à côté de `Fanal.exe` s'il est lancé sans installation).
 
 > **In English**: FANAL is a first-person voxel survival and building game where light is a building material. Download the Windows installer above (Windows 10/11 only). If a warning appears on first launch, choose *More info → Run anyway*. The game's text is in French; keys follow their position, so WASD works on a US keyboard.
 
 Le lien de téléchargement pointe vers la dernière release GitHub. Hors de GitHub, utiliser la page [Releases](https://github.com/RudyOfficiel/Fanal-Voxel/releases) du dépôt.
+
+## Le launcher FANAL
+
+`Fanal-Launcher-Windows.exe` est un programme séparé du jeu, dans le même thème (nuit d'encre, laiton, phare et police pixel). Il n'y a aucun compte en ligne : tout reste sur le PC.
+
+- **Profils locaux** : chaque profil a un nom, une couleur et, en option, un code PIN de 4 à 8 chiffres. Le PIN est stocké salé et haché (SHA-256) ; il protège l'accès au profil sur ce PC, ce n'est pas un mot de passe fort. Un profil peut être verrouillé à la main.
+- **Mondes séparés** : chaque profil possède son dossier `profils\<id>\mondes`. Au lancement, le launcher transmet ce dossier au jeu avec la variable `FANAL_MONDES`.
+- **Actualités** : l'onglet Actualités lit `actualites.json` et garde une copie locale pour lire hors ligne. Le bouton **Actualiser** (ou F5) relit les fichiers du dépôt.
+- **Versions** : l'onglet Jouer liste les versions publiées dans `versions.json` (titre, date, notes) et reconnaît celles déjà installées. **Installer** télécharge le ZIP portable, vérifie sa taille et son SHA-256, puis l'extrait dans `versions\<version>\Fanal.exe`. **Jouer** lance la version choisie avec le profil actif.
+- **Sauvegarde automatique** : quand un profil change de version, ses mondes sont d'abord copiés dans `sauvegardes\<id>\<horodatage>-v<ancienne>-vers-v<nouvelle>\`.
+
+Le dossier de données est `%LOCALAPPDATA%\FanalLauncher` sous Windows (surcharge possible avec `FANAL_LAUNCHER_DOSSIER`). Il contient `profils.json`, `profils\`, `versions\`, `sauvegardes\` et `cache\`. Le code source du launcher est dans `launcher/` : `cargo build --release --locked -p fanal-launcher`. Ses captures d'écran hors fenêtre se font avec `--capture fichier.png --ecran creation|profils|pin|jouer|actualites`.
+
+Limites actuelles : le launcher vise Windows 10/11 64 bits. Sur ce dépôt, il a été vérifié par compilation, tests unitaires et captures hors écran ; il n'a pas encore été essayé sur deux PC physiques ni avec un vrai téléchargement GitHub dans une fenêtre.
 
 ## Interface et premiers pas
 

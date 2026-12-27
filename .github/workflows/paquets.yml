@@ -22,6 +22,14 @@ jobs:
           $p = Start-Process target\release\fanal.exe -ArgumentList '--test','nef' -Wait -PassThru -NoNewWindow -RedirectStandardOutput essai.txt -RedirectStandardError erreurs.txt
           Get-Content essai.txt, erreurs.txt -Encoding utf8
           exit $p.ExitCode
+      - name: Essayer le launcher
+        run: |
+          cargo test --locked --release -p fanal-launcher
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --release --locked -p fanal-launcher
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path target\paquets | Out-Null
+          Copy-Item target\release\fanal-launcher.exe target\paquets\Fanal-Launcher-Windows.exe -Force
       - name: Compiler
         run: cargo build --release --locked
       - name: Installateur
@@ -58,7 +66,12 @@ jobs:
           if (Select-String -Path "$tmp\Fanal.exe" -Pattern 'aucun objet ni cr' -SimpleMatch -Quiet) { throw 'Le robot de test est resté dans le ZIP portable.' }
           Get-Item $zip | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: target/paquets/Fanal-Windows.exe, if-no-files-found: error }
+        with:
+          name: windows
+          path: |
+            target/paquets/Fanal-Windows.exe
+            target/paquets/Fanal-Launcher-Windows.exe
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with: { name: portable, path: target/paquets/Fanal-*-windows-x64.zip, if-no-files-found: error }
   publier-windows:
@@ -95,4 +108,4 @@ jobs:
       - name: Publier le paquet
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "FANAL $GITHUB_REF_NAME" --notes-file outils/paquets/notes.md
-          gh release upload "$GITHUB_REF_NAME" paquets/Fanal-Windows.exe "paquets/Fanal-${GITHUB_REF_NAME#v}-windows-x64.zip" paquets/versions.json --clobber
+          gh release upload "$GITHUB_REF_NAME" paquets/Fanal-Windows.exe paquets/Fanal-Launcher-Windows.exe "paquets/Fanal-${GITHUB_REF_NAME#v}-windows-x64.zip" paquets/versions.json --clobber

@@ -27,6 +27,20 @@ cargo test --locked
 
 Aucun matériel particulier n'est nécessaire. C'est la commande que la CI lance sous Linux et Windows.
 
+Le launcher a ses propres tests unitaires (profils et PIN, cache du manifeste et des actualités, relecture de `versions.json` et `actualites.json`, SHA-256, CRC-32, extraction ZIP rangée et dégonflée, refus du zip-slip, du CRC abîmé, du repère robot et des empreintes fausses, sauvegarde des mondes avant changement de version) :
+
+```sh
+cargo test --locked -p fanal-launcher
+```
+
+Ses captures d'écran se font sans fenêtre ni carte graphique :
+
+```sh
+cargo run -p fanal-launcher -- --capture launcher.png --ecran jouer
+```
+
+Écrans : `creation`, `profils`, `pin`, `jouer`, `actualites`. La capture lit le cache local du dossier du launcher ; `FANAL_LAUNCHER_DOSSIER` permet de pointer sur un dossier jetable.
+
 ### Scénarios robot
 
 Les outils ne sont compilés qu'avec la fonctionnalité `robot` :
@@ -225,8 +239,8 @@ Les captures de la version 1.0.7 dans `captures/` ont été produites avec ces c
 
 ## Intégration continue
 
-- **`.github/workflows/ci.yml`** (pull requests, push sur `main`, lancement manuel) : sous Ubuntu, `cargo fmt --all --check`, `cargo clippy --locked -- -D warnings` avec et sans la fonctionnalité `robot`, puis `cargo test --locked` ; sous Windows, `cargo test --locked --release` (qui refait les essais de sauvegarde répétés) et `cargo build --release --locked`.
-- **`.github/workflows/paquets.yml`** (tags `v*` ou lancement manuel) : construit avec `robot`, exécute le scénario `nef`, vérifie que le repère du robot n'est pas dans l'exécutable sans `robot`, construit l'installateur Inno Setup, installe réellement le paquet et lance le jeu 45 s, puis publie la release.
+- **`.github/workflows/ci.yml`** (pull requests, push sur `main`, lancement manuel) : sous Ubuntu, `cargo fmt --all --check`, `cargo clippy --locked -- -D warnings` avec et sans la fonctionnalité `robot`, `cargo clippy --locked -p fanal-launcher -- -D warnings`, puis `cargo test --locked` et `cargo test --locked -p fanal-launcher` ; sous Windows, `cargo test --locked --release`, `cargo test --locked --release -p fanal-launcher`, `cargo build --release --locked` et `cargo build --release --locked -p fanal-launcher`.
+- **`.github/workflows/paquets.yml`** (tags `v*` ou lancement manuel) : construit avec `robot`, exécute le scénario `nef`, vérifie que le repère du robot n'est pas dans l'exécutable sans `robot`, essaie et compile le launcher (`Fanal-Launcher-Windows.exe`), construit l'installateur Inno Setup, installe réellement le paquet et lance le jeu 45 s, puis publie la release (installateur, launcher, ZIP portable et `versions.json`).
 
 Les scénarios autres que `nef` ne tournent pas automatiquement dans la CI de publication : ils sont lancés à la main avant une version (voir la section « Vérifications » de [CONTRIBUTING.md](CONTRIBUTING.md)). C'est un choix de coût : faire tourner 27 scénarios rendrait chaque publication beaucoup plus longue ; `nef` sert de test de fumée du moteur complet et de la sauvegarde.
 
@@ -246,6 +260,7 @@ Les scénarios autres que `nef` ne tournent pas automatiquement dans la CI de pu
 - **L'audio** : pas de vérification à l'oreille ; les sons sont mesurés, pas écoutés par le robot.
 - **Une vraie carte physique variée** : les essais tournent sur une seule configuration (Windows 11, RTX 4060) et sur llvmpipe en CI. Les pilotes anciens ou les cartes très limitées en mémoire ne sont pas couverts.
 - **Le réseau** : `multi` teste le réseau local entre deux robots sur la même machine (`127.0.0.1`) ; deux machines distinctes, le Wi-Fi réel et le jeu en ligne ne sont pas couverts.
+- **Le launcher en conditions réelles** : l'installation est essayée avec un ZIP factice local ; le vrai téléchargement GitHub, le lancement du vrai `Fanal.exe` depuis le launcher, la fenêtre du launcher et l'ouverture sur deux PC physiques ne sont pas vérifiés par les tests automatiques.
 - **Le jeu à la manette, la traduction, les très longues parties** (le singe borne son temps de jeu).
 
 Pour ajouter un scénario ou un test, suivez [CONTRIBUTING.md](CONTRIBUTING.md).

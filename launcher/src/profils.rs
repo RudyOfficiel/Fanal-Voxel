@@ -145,7 +145,7 @@ fn maintenant() -> u64 {
         .unwrap_or(0)
 }
 
-fn date_du_jour() -> String {
+pub fn date_du_jour() -> String {
     // Date UTC au format AAAA-MM-JJ, sans dépendance de calendrier.
     let secs = maintenant();
     let jours = (secs / 86_400) as i64;

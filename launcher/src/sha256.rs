@@ -84,6 +84,12 @@ pub fn hex_texte(t: &str) -> String {
     hex(&somme(t.as_bytes()))
 }
 
+/// SHA-256 hexadécimal d'un fichier (paquet téléchargé).
+pub fn fichier_hex(chemin: &std::path::Path) -> Result<String, String> {
+    let d = std::fs::read(chemin).map_err(|e| format!("Lecture du paquet impossible : {e}"))?;
+    Ok(hex(&somme(&d)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,5 +108,12 @@ mod tests {
             hex_texte("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
             "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
         );
+        let f = std::env::temp_dir().join(format!("fanal-sha-{}.txt", std::process::id()));
+        std::fs::write(&f, b"abc").unwrap();
+        assert_eq!(
+            fichier_hex(&f).unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let _ = std::fs::remove_file(&f);
     }
 }

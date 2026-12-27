@@ -266,6 +266,17 @@ La lecture par position physique évite un écueil classique : sur un clavier AZ
 
 Pourquoi deux formats ? Le JSON de `Meta` reste lisible et tolérant (`#[serde(default)]`) pour les réglages, l'inventaire et les découvertes, qui changent souvent. Les blocs modifiés sont nombreux et réguliers : un format binaire compressé par région garde les sauvegardes petites et rapides à écrire, et permet de ne réécrire que la région touchée.
 
+## Launcher (`launcher/`)
+
+Le launcher est une **caisse séparée** `fanal-launcher` (membre du workspace racine), sans nouvelle dépendance : il réutilise `wgpu`, `winit`, `pollster`, `bytemuck`, `serde`, `serde_json`, `flate2` et `png`, et partage la police pixel du jeu (`#[path = "../../src/font.rs"]`).
+
+- `launcher/src/main.rs` et `gfx.rs`/`ui.rs`/`ui.wgsl` : fenêtre 1280×720, fond animé (étoiles, phare, faisceaux, mer), panneaux à coins dorés, onglets **Jouer**, **Actualités** et **Profils**, création de profil, verrouillage par PIN, actualisation en arrière-plan et capture hors écran (`--capture`).
+- `launcher/src/profils.rs` : `profils.json` dans `%LOCALAPPDATA%\FanalLauncher` (ou `$XDG_DATA_HOME/fanal-launcher`, surcharge `FANAL_LAUNCHER_DOSSIER`), PIN salé et haché SHA-256, dossiers `profils/<id>/mondes` et `sauvegardes/<id>/`, copie récursive, écriture atomique.
+- `launcher/src/manifeste.rs` : structures de `versions.json` (`schema: 1`, `updated`, `versions[]` avec `windows_x64 { file, url, size, sha256 }`) et d'`actualites.json` (`schema: 1`, `entrees[]`), tri des versions, validation, cache local dans `cache/`, lecture d'un fichier local ou d'une URL (surcharges d'essai `FANAL_LAUNCHER_MANIFESTE` et `FANAL_LAUNCHER_ACTUALITES`), téléchargement par `curl` puis PowerShell (Windows) ou `wget` (Linux).
+- `launcher/src/sha256.rs` et `archive.rs` : SHA-256 et CRC-32 en Rust pur, lecture du répertoire central d'un ZIP (méthodes 0 et 8, sans ZIP64), refus du zip-slip, des liens symboliques, des doublons, du repère robot et des tailles excessives ; extraction dans un dossier temporaire puis renommage en `versions/<version>/`.
+- `launcher/src/installation.rs` : `installer` (taille, SHA-256, extraction, `Fanal.exe` requis), `sauvegarder_avant_changement` (copie des mondes dans `sauvegardes/<id>/<horodatage>-v<ancienne>-vers-v<nouvelle>/`) et `lancer_version` (variable `FANAL_MONDES`, dossier du profil, puis mise à jour de `derniere_version`).
+- `actualites.json` à la racine est mis à jour à la main ; `versions.json` est mis à jour par la CI à chaque release. Launcher et jeu partagent le thème, pas le code de jeu (le launcher ne dépend pas de la caisse `fanal`).
+
 ## Tests et outils (`--features robot`)
 
 - `src/main.rs` ne compile `mod tests;` et `mod tools;` qu'avec la fonctionnalité `robot` (`Cargo.toml`). Le jeu livré ne les contient pas ; la CI vérifie que le texte repère du robot est absent de l'exécutable publié.
@@ -278,8 +289,8 @@ Pourquoi deux formats ? Le JSON de `Meta` reste lisible et tolérant (`#[serde(d
 
 - `Cargo.lock` fixe les versions ; la CI compile avec `--locked`.
 - `.cargo/config.toml` : sous MSVC, bibliothèque C statique (`+crt-static`) pour que l'exécutable démarre sur un Windows neuf.
-- `.github/workflows/ci.yml` (pull requests, push sur `main`, lancement manuel) : sous Ubuntu, `cargo fmt --all --check`, `cargo clippy --locked -- -D warnings` avec et sans `robot`, puis `cargo test --locked` ; sous Windows, `cargo test --locked --release` (dont les sauvegardes répétées) et `cargo build --release --locked`.
-- `.github/workflows/paquets.yml` : sur tag `v*` ou lancement manuel → build `--release --locked --features robot`, scénario `nef`, contrôle du repère du robot, build release sans `robot`, installateur Inno Setup (`outils/paquets/fanal.iss`), installation réelle et lancement 45 s, ZIP portable (`Fanal-<version>-windows-x64.zip`, contrôlé par extraction), mise à jour de `versions.json` (`outils/paquets/versions.py` : version, titre et notes lus dans `VERSIONS.md`, taille et SHA-256 du ZIP), puis publication GitHub Releases des trois fichiers. Le job de publication pousse `versions.json` sur `main` pour que le launcher lise une liste unique et à jour.
+- `.github/workflows/ci.yml` (pull requests, push sur `main`, lancement manuel) : sous Ubuntu, `cargo fmt --all --check`, `cargo clippy --locked -- -D warnings` avec et sans `robot`, Clippy du launcher, puis `cargo test --locked` et les tests du launcher ; sous Windows, `cargo test --locked --release` (dont les sauvegardes répétées), les tests du launcher, puis `cargo build --release --locked` et `cargo build --release --locked -p fanal-launcher`.
+- `.github/workflows/paquets.yml` : sur tag `v*` ou lancement manuel → build `--release --locked --features robot`, scénario `nef`, contrôle du repère du robot, tests et build du launcher (`Fanal-Launcher-Windows.exe`), build release sans `robot`, installateur Inno Setup (`outils/paquets/fanal.iss`), installation réelle et lancement 45 s, ZIP portable (`Fanal-<version>-windows-x64.zip`, contrôlé par extraction), mise à jour de `versions.json` (`outils/paquets/versions.py` : version, titre et notes lus dans `VERSIONS.md`, taille et SHA-256 du ZIP), puis publication GitHub Releases des quatre fichiers (installateur, launcher, ZIP portable, `versions.json`). Le job de publication pousse `versions.json` sur `main` pour que le launcher lise une liste unique et à jour.
 - Licence : MIT (`LICENSE`), champs `license`, `authors`, `repository` dans `Cargo.toml`.
 
 ## Multijoueur local (`src/reseau.rs`)

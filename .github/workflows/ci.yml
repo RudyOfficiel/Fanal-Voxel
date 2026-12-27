@@ -69,6 +69,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Tests sans GPU (sauvegardes répétées, format, restauration)
         run: cargo test --locked --release
+      - name: Tests du launcher
+        run: cargo test --locked --release -p fanal-launcher
       - name: Compilation du jeu livré
         run: cargo build --release --locked
       - name: Compilation du launcher

@@ -2,7 +2,6 @@
 //! et versions déjà installées. Le launcher lit d'abord son cache, puis actualise en ligne.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 pub const URL_MANIFESTE: &str =
     "https://raw.githubusercontent.com/RudyOfficiel/Fanal-Voxel/main/versions.json";
@@ -316,11 +315,6 @@ pub fn versions_installees() -> Vec<String> {
     v
 }
 
-/// Petite pause après un échec, pour ne pas marteler le serveur.
-pub fn pause_courte() {
-    std::thread::sleep(Duration::from_millis(120));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,6 +399,36 @@ mod tests {
         assert_eq!(cle_version("1.10.0"), (1, 10, 0));
         assert!(version_valide("1.1.0"));
         assert!(!version_valide("1.1"));
+    }
+
+    #[test]
+    fn actualites_et_fichiers_du_depot() {
+        let a: Actualites = serde_json::from_str(include_str!("../../actualites.json"))
+            .expect("actualites.json valide");
+        assert_eq!(a.schema, 1);
+        assert!(a.entrees.len() >= 3);
+        assert!(a
+            .entrees
+            .iter()
+            .all(|x| !x.date.is_empty() && !x.titre.is_empty() && !x.texte.is_empty()));
+        let m: Manifeste = serde_json::from_str(include_str!("../../versions.json"))
+            .expect("versions.json valide");
+        assert_eq!(m.schema, 1);
+        let _g = VERROU.lock().unwrap();
+        let d = dossier_essai("actus");
+        std::env::set_var("FANAL_LAUNCHER_DOSSIER", &d);
+        let src = d.join("actualites-source.json");
+        std::fs::write(&src, include_str!("../../actualites.json")).unwrap();
+        std::env::set_var("FANAL_LAUNCHER_ACTUALITES", &src);
+        assert!(charger_actualites_cache().is_none());
+        let relu = rafraichir_actualites().unwrap();
+        assert_eq!(relu.entrees.len(), a.entrees.len());
+        // la plus récente d'abord
+        assert!(relu.entrees.windows(2).all(|w| w[0].date >= w[1].date));
+        assert!(charger_actualites_cache().is_some());
+        std::env::remove_var("FANAL_LAUNCHER_ACTUALITES");
+        let _ = std::fs::remove_dir_all(&d);
+        std::env::remove_var("FANAL_LAUNCHER_DOSSIER");
     }
 
     #[test]
