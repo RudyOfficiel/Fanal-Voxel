@@ -2,6 +2,13 @@
   "schema": 1,
   "entrees": [
     {
+      "id": "v1.4.3-icone-exe",
+      "date": "2026-12-27",
+      "titre": "FANAL v1.4.3 : l'icône FANAL intégrée aux exécutables",
+      "version": "1.4.3",
+      "texte": "L'icône FANAL est maintenant intégrée directement dans Fanal.exe et Fanal-Launcher-Windows.exe, aux six tailles de 16 à 256 pixels. L'Explorateur Windows, les raccourcis et la barre des tâches affichent donc la même icône, même si le fichier icone.ico n'est pas à côté du programme.\n\nLe jeu et le launcher ne changent pas par ailleurs. Si vous avez déjà le launcher 0.2.2, il voit la version 0.2.3 dans versions.json et l'annonce dans la barre du haut ; téléchargez Fanal-Launcher-Windows.exe depuis la dernière release (ou le bouton Installer le launcher du site), puis laissez le launcher installer la version 1.4.3 du jeu."
+    },
+    {
       "id": "v1.4.2-icones",
       "date": "2026-12-27",
       "titre": "FANAL v1.4.2 : des icônes dans la barre des tâches",

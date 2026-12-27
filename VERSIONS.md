@@ -2,7 +2,7 @@
 
 Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance : 18:34:00.
 
-Cet historique garde les **36 versions** publiées (v0.1.0 → v1.4.2) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
+Cet historique garde les **37 versions** publiées (v0.1.0 → v1.4.3) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
 
 Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'architecture](docs/ARCHITECTURE.md), [les tests](docs/TESTS.md) et le [rapport d'analyse](RAPPORT-ANALYSE.md). Les images de référence sont dans [`captures/`](captures/).
 
@@ -280,3 +280,11 @@ Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'a
 - **Launcher 0.2.2** : icône FANAL lue depuis `outils/paquets/icone.png` (réduite en 64×64), donnée à la fenêtre pour la barre de titre et la barre des tâches ; test unitaire du décodage de l'icône.
 - **Aussi** : le jeu, le launcher et le site ne changent pas par ailleurs. Le launcher 0.2.1 lit le bloc `launcher` de `versions.json` : dès que la CI a publié la release, il affiche `MAJ 0.2.2` et « Mise à jour disponible : launcher v0.2.2. » ; il faut télécharger `Fanal-Launcher-Windows.exe` (ou utiliser le bouton du site) pour l'installer, puis laisser le launcher installer la version 1.4.2 du jeu.
 - **Défauts connus** : l'affichage réel des icônes dans la barre des tâches n'a pas encore été vu sur un PC Windows (la compilation Windows est vérifiée en CI) ; le launcher n'est pas signé (avertissement SmartScreen possible) et ne se remplace pas tout seul.
+
+## v1.4.3 — Icône intégrée aux exécutables
+
+- **Date** : 27 décembre 2026 (hors défi)
+- **Visible** : l'icône FANAL est désormais intégrée directement dans `Fanal.exe` et `Fanal-Launcher-Windows.exe` (ressource Windows `RT_GROUP_ICON`, six tailles de 16 à 256 pixels). L'Explorateur, les raccourcis et la barre des tâches affichent donc la même icône, sans dépendre de `icone.ico` à côté du programme.
+- **Jeu 1.4.3 et launcher 0.2.3** : un script de compilation (`build.rs` à la racine et dans `launcher/`, avec le générateur partagé `outils/paquets/icone_ressource.rs`) transforme `outils/paquets/icone.ico` en fichier de ressources `.res` et le lie aux exécutables MSVC, sans nouvelle dépendance ni `rc.exe`. Le comportement du jeu et du launcher ne change pas par ailleurs ; la barre des tâches et la barre de titre gardent les icônes ajoutées en v1.4.2.
+- **Aussi** : le jeu, le launcher et le site ne changent pas par ailleurs. Le launcher 0.2.2 lit le bloc `launcher` de `versions.json` : dès que la CI a publié la release, il affiche `MAJ 0.2.3` et « Mise à jour disponible : launcher v0.2.3. » ; il faut télécharger `Fanal-Launcher-Windows.exe` (ou utiliser le bouton du site) pour l'installer, puis laisser le launcher installer la version 1.4.3 du jeu.
+- **Défauts connus** : l'affichage réel des icônes dans l'Explorateur, les raccourcis et la barre des tâches n'a pas encore été vu sur un PC Windows (la liaison et les ressources sont vérifiées en CI) ; le launcher n'est pas signé (avertissement SmartScreen possible) et ne se remplace pas tout seul.

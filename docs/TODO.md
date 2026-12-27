@@ -5,6 +5,7 @@
 ### Mise à jour v1.3.0
 
 - **Priorité 0 du rapport d'analyse** : validation côté hôte des coffres, fourneaux et créatures envoyés par les invités ; contrôle de l'adresse source des entrées et instantanés UDP ; option « Journées plus courtes » (× 1,4) ; mélodies malformées sans panique ; mise en page du launcher en 1080p et 1440×900 ; validation de `profils.json`.
+- **v1.4.3** : l'icône FANAL est intégrée comme ressource Windows dans `Fanal.exe` et `Fanal-Launcher-Windows.exe` (générateur `outils/paquets/icone_ressource.rs` et `build.rs`), pour l'Explorateur et les raccourcis.
 - **v1.4.2** : le jeu et le launcher affichent l'icône FANAL dans la barre des tâches Windows (`with_taskbar_icon` sous Windows, icône lue depuis `outils/paquets/icone.png` pour le launcher).
 - **v1.4.1** : le launcher s'ouvre dans une fenêtre 800×450 (minimum 640×360) et ne lance plus de terminal visible sous Windows (`CREATE_NO_WINDOW` pour `curl`, PowerShell et le jeu).
 - **v1.4.0** : le launcher vérifie toutes les heures les mises à jour du jeu et de sa propre version (bloc `launcher` dans `versions.json`), avec l'état « à jour » ou « disponible » affiché dans l'onglet Jouer et la barre du haut.
