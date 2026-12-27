@@ -180,6 +180,17 @@ fn repere(ui: &mut Ui, g: &Game, carte: &Carte, x: f32, y: f32, taille: f32, cel
     }
 }
 
+/// Heure du monde en hh:mm (0 h = minuit).
+pub fn heure(g: &Game) -> String {
+    let td = crate::env::tod(g.time) * 24.0;
+    format!("{:02}:{:02}", td as i32, (td.fract() * 60.0) as i32)
+}
+
+/// Texte de l'heure sous la carte : jour et heure du monde.
+pub fn texte_heure(g: &Game) -> String {
+    format!("Jour {} · {}", crate::env::day(g.time), heure(g))
+}
+
 /// Minimap de 64 px en haut à droite (256 blocs), avec son cadre.
 pub fn minimap(ui: &mut Ui, g: &Game, carte: &Carte) {
     let taille = 64.0;
@@ -214,6 +225,17 @@ pub fn minimap(ui: &mut Ui, g: &Game, carte: &Carte) {
         taille + 4.0,
         hex(0xe0b566, 0.55),
     );
+    // l'heure sous la carte
+    let th = texte_heure(g);
+    let lw = ui.width(&th);
+    ui.rect(
+        x + taille - lw - 6.0,
+        y + taille + 6.0,
+        lw + 12.0,
+        13.0,
+        hex(0x05080f, 0.68),
+    );
+    ui.right(x + taille, y + taille + 9.0, &th, hex(0xf6efe2, 0.95));
 }
 
 /// Grande carte (touche M) : 512 blocs de côté, au centre de l'écran.
@@ -222,7 +244,7 @@ pub fn grande(ui: &mut Ui, g: &Game, carte: &Carte) {
     ui.rect(0.0, 0.0, w, h, hex(0x0a0f1e, 0.72));
     let taille = (h - 80.0).clamp(120.0, 420.0).min(w - 60.0);
     let (x, y) = ((w - taille).round() / 2.0, 28.0);
-    ui.panel(x - 14.0, y - 20.0, taille + 28.0, taille + 56.0);
+    ui.panel(x - 14.0, y - 20.0, taille + 28.0, taille + 64.0);
     ui.center(w / 2.0, y - 13.0, "CARTE", BRASS);
     if !carte.couleurs.is_empty() {
         let pas_px = taille / COTE as f32;
@@ -248,7 +270,9 @@ pub fn grande(ui: &mut Ui, g: &Game, carte: &Carte) {
         taille + 2.0,
         hex(0xe0b566, 0.7),
     );
-    ui.center(w / 2.0, y + taille + 18.0, "M : réduire la carte", DIM);
+    // l'heure sous la carte, puis l'aide de la touche M
+    ui.center(w / 2.0, y + taille + 16.0, &texte_heure(g), CREAM);
+    ui.center(w / 2.0, y + taille + 31.0, "M : réduire la carte", DIM);
 }
 
 #[cfg(test)]
@@ -279,5 +303,19 @@ mod tests {
         assert_ne!(c.coin, coin0);
         let demi = ETENDUE / 2;
         assert!(140 - c.coin.0 >= demi - 16 && 140 - c.coin.0 <= demi + 16);
+    }
+
+    #[test]
+    fn l_heure_suit_le_cycle_du_jour() {
+        use crate::env;
+        let mut g = Game::create("Heure", "heure", true, 5);
+        g.time = 0.0;
+        assert_eq!(heure(&g), "00:00");
+        g.time = env::DAY * 0.5;
+        let h = heure(&g);
+        assert!(h == "12:00" || h == "11:59", "midi : {h}");
+        g.time = env::DAY + env::DAY * 0.25;
+        assert_eq!(heure(&g), "06:00");
+        assert_eq!(texte_heure(&g), "Jour 2 · 06:00");
     }
 }
