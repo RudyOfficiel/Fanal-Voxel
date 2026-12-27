@@ -224,6 +224,8 @@ pub struct App {
     pub want_grab: bool,
     pub hud: bool,
     pub debug: bool,
+    /// avancement de la transition du F3 (0 fermé, 1 ouvert)
+    pub debug_k: f32,
     pub shot: bool,
     /// prochaine image sans interface : elle servira de vignette au monde
     pub vue: bool,
@@ -310,6 +312,7 @@ impl App {
             want_grab: false,
             hud: true,
             debug: false,
+            debug_k: 0.0,
             shot: false,
             vue: false,
             vues: Default::default(),
@@ -730,6 +733,10 @@ impl App {
         if inp.hit(K::F3) {
             self.debug = !self.debug;
         }
+        // transition du F3 : environ 0,2 s, à l'ouverture comme à la fermeture
+        let cible = if self.debug { 1.0 } else { 0.0 };
+        let pas = (dt / 0.20).max(0.0);
+        self.debug_k = (self.debug_k + (cible - self.debug_k).clamp(-pas, pas)).clamp(0.0, 1.0);
         if inp.hit(K::KeyM)
             && playing
             && self.photo.is_none()
@@ -879,7 +886,7 @@ impl App {
                         cadre(&mut ui, g, p);
                     }
                 } else if self.hud {
-                    hud(&mut ui, g, self.debug, self.fps, r);
+                    hud(&mut ui, g, self.debug, self.debug_k, self.fps, r);
                     crate::carte::minimap(&mut ui, g, &self.carte);
                 }
                 if self.carte_grande {
@@ -903,7 +910,7 @@ impl App {
             }
             s => {
                 if s == Screen::Pause && self.hud {
-                    hud(&mut ui, g, false, self.fps, r);
+                    hud(&mut ui, g, false, 0.0, self.fps, r);
                 }
                 self.menus(&mut ui, inp, s);
             }
@@ -2051,7 +2058,7 @@ impl App {
                 self.menus(&mut ui, &vide, Screen::Title);
             } else if self.hud {
                 if let Some(g) = self.game.as_ref() {
-                    hud(&mut ui, g, false, self.fps, r);
+                    hud(&mut ui, g, false, 0.0, self.fps, r);
                 }
             }
         }
@@ -2494,7 +2501,7 @@ fn cadre(ui: &mut Ui, g: &Game, p: &Photo) {
         DIM,
     );
 }
-fn hud(ui: &mut Ui, g: &Game, debug: bool, fps: f32, r: &Renderer) {
+fn hud(ui: &mut Ui, g: &Game, debug: bool, debug_k: f32, fps: f32, r: &Renderer) {
     let (w, h) = (ui.w, ui.h);
     let (cx, cy) = ((w / 2.0).floor(), (h / 2.0).floor());
     if !g.ready {
@@ -2653,7 +2660,7 @@ fn hud(ui: &mut Ui, g: &Game, debug: bool, fps: f32, r: &Renderer) {
     let mut y = if g.levi.is_some() {
         43.0
     } else if debug {
-        76.0
+        72.0
     } else {
         20.0
     };
@@ -2674,12 +2681,13 @@ fn hud(ui: &mut Ui, g: &Game, debug: bool, fps: f32, r: &Renderer) {
         }
         y += 4.0;
     }
-    if debug {
+    if debug || debug_k > 0.0 {
+        let k = (debug_k * debug_k * (3.0 - 2.0 * debug_k)).clamp(0.0, 1.0);
         let p = g.pl.pos;
         let s = g.world.gen.surf(p.x.floor() as i32, p.z.floor() as i32);
         let td = env::tod(g.time) * 24.0;
         let ms = if fps > 0.1 { 1000.0 / fps } else { 0.0 };
-        for (i, t) in [
+        let lignes: Vec<String> = [
             format!("{fps:.0} FPS · {ms:.1} ms · {}", r.adapter_name),
             format!(
                 "x {:.1}  y {:.1}  z {:.1} · graine {}",
@@ -2704,10 +2712,20 @@ fn hud(ui: &mut Ui, g: &Game, debug: bool, fps: f32, r: &Renderer) {
                 g.world.inflight[3]
             ),
         ]
-        .iter()
-        .enumerate()
-        {
-            ui.text(5.0, 6.0 + i as f32 * 11.0, t, CREAM);
+        .to_vec();
+        let bw = lignes.iter().map(|t| ui.width(t)).fold(0.0_f32, f32::max) + 12.0;
+        let bh = 6.0 + lignes.len() as f32 * 11.0 + 2.0;
+        // la transition fait glisser le panneau depuis le bord gauche en fondu
+        let ox = -(1.0 - k) * (bw + 2.0);
+        ui.rect(ox, 0.0, bw, bh, [0.03, 0.05, 0.10, 0.62 * k]);
+        ui.rect(ox, 0.0, bw, 1.0, [BRASS[0], BRASS[1], BRASS[2], 0.45 * k]);
+        for (i, t) in lignes.iter().enumerate() {
+            ui.text(
+                ox + 5.0,
+                6.0 + i as f32 * 11.0,
+                t,
+                [CREAM[0], CREAM[1], CREAM[2], k],
+            );
         }
     }
 }
