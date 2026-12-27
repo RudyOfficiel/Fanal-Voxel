@@ -21,7 +21,14 @@ fn lire_u32(d: &[u8], p: usize) -> Option<u32> {
 
 /// Ajoute une ressource à type et nom numérotés : en-tête de 32 octets, données,
 /// puis bourrage pour aligner sur 4 octets.
-fn ajouter_ressource(res: &mut Vec<u8>, genre: u16, nom: u16, drapeaux: u16, donnees: &[u8]) {
+fn ajouter_ressource(
+    res: &mut Vec<u8>,
+    genre: u16,
+    nom: u16,
+    drapeaux: u16,
+    langue: u16,
+    donnees: &[u8],
+) {
     res.extend_from_slice(&(donnees.len() as u32).to_le_bytes());
     res.extend_from_slice(&32u32.to_le_bytes());
     // type et nom sous forme de nombres : 0xFFFF puis l'identifiant
@@ -30,11 +37,11 @@ fn ajouter_ressource(res: &mut Vec<u8>, genre: u16, nom: u16, drapeaux: u16, don
     }
     res.extend_from_slice(&0u32.to_le_bytes()); // version des données
     res.extend_from_slice(&drapeaux.to_le_bytes());
-    res.extend_from_slice(&LANGUE.to_le_bytes());
+    res.extend_from_slice(&langue.to_le_bytes());
     res.extend_from_slice(&0u32.to_le_bytes()); // version
     res.extend_from_slice(&0u32.to_le_bytes()); // caractéristiques
     res.extend_from_slice(donnees);
-    while res.len() % 4 != 0 {
+    while !res.len().is_multiple_of(4) {
         res.push(0);
     }
 }
@@ -50,6 +57,9 @@ pub fn ressource_icone(ico: &[u8]) -> Result<Vec<u8>, String> {
         return Err(format!("nombre d'images .ico invalide : {n}"));
     }
     let mut res = Vec::new();
+    // Un en-tête vide (32 octets) marque le fichier comme .res 32 bits ; sans lui,
+    // cvtres/link.exe refuse le fichier (LNK1136).
+    ajouter_ressource(&mut res, 0, 0, 0, 0, &[]);
     let mut groupe = Vec::with_capacity(6 + 14 * n);
     groupe.extend_from_slice(&0u16.to_le_bytes()); // réservé
     groupe.extend_from_slice(&1u16.to_le_bytes()); // type : icône
@@ -66,12 +76,19 @@ pub fn ressource_icone(ico: &[u8]) -> Result<Vec<u8>, String> {
             .get(decalage..fin)
             .ok_or("image .ico hors du fichier")?;
         let id = u16::try_from(i + 1).map_err(|_| "trop d'images .ico")?;
-        ajouter_ressource(&mut res, RT_ICON, id, DRAPEAUX_ICONE, image);
+        ajouter_ressource(&mut res, RT_ICON, id, DRAPEAUX_ICONE, LANGUE, image);
         // largeur, hauteur, couleurs, réservé, plans, bits et taille : recopiés tels quels,
         // puis l'identifiant du RT_ICON à la place du décalage dans le fichier .ico.
         groupe.extend_from_slice(ico.get(e..e + 12).ok_or("entrée .ico tronquée")?);
         groupe.extend_from_slice(&id.to_le_bytes());
     }
-    ajouter_ressource(&mut res, RT_GROUP_ICON, 1, DRAPEAUX_GROUPE, &groupe);
+    ajouter_ressource(
+        &mut res,
+        RT_GROUP_ICON,
+        1,
+        DRAPEAUX_GROUPE,
+        LANGUE,
+        &groupe,
+    );
     Ok(res)
 }
