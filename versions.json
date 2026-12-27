@@ -3,6 +3,20 @@
   "updated": "2026-12-27",
   "versions": [
     {
+      "version": "1.4.6",
+      "tag": "v1.4.6",
+      "date": "2026-12-27",
+      "title": "Correctif du multijoueur en ligne",
+      "channel": "stable",
+      "notes": "- Date : 27 décembre 2026 (hors défi)\n- Jeu 1.4.6 — une entrée d'invité n'est appliquée qu'une fois : chaque entrée porte un seul numéro de séquence, utilisé à la fois par l'UDP et par le repli TCP quand les instantanés UDP de l'hôte tardent. L'hôte n'applique qu'une fois une entrée reçue en double (même numéro) et ignore les entrées plus anciennes arrivées en retard. Le regard ne tourne plus deux fois et un clic droit ne pose plus deux blocs pendant un repli.\n- Repli TCP fluide : le fil de l'invité lit et écrit sans bloquer et traite toutes les commandes en attente à chaque tour, au lieu d'une seule toutes les 20 ms. L'hôte envoie ses instantanés par TCP aussi quand l'état dépasse la taille d'un datagramme UDP ou tant que l'adresse UDP de l'invité n'est pas connue, puis reprend l'UDP dès qu'un paquet UDP valide arrive.\n- Launcher : inchangé (0.3.1).\n- Limites et défauts connus : mêmes limites que la 1.4.5 (UPnP ou redirection manuelle du port 7777 TCP+UDP, pare-feu Windows, pas de serveur relais public, CGNAT via Tailscale ou ZeroTier, particules non synchronisées, créatures hostiles et Léviathan ciblés sur l'hôte, monde chargé autour de l'hôte, pas de chat). UPnP, la traversée NAT et le jeu en ligne restent à essayer sur un vrai PC Windows et une vraie box.\n- Vérifications : formatage, Clippy (jeu, robot, launcher), 37 tests du jeu et 23 tests du launcher, vérification du site et scénario robot multi (52 vérifications) en release : OK.",
+      "windows_x64": {
+        "file": "Fanal-1.4.6-windows-x64.zip",
+        "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.4.6/Fanal-1.4.6-windows-x64.zip",
+        "size": 3880982,
+        "sha256": "8bcec69e77686ad43c7a84e784275e9db46411b32c82dff3b58c044530f27669"
+      }
+    },
+    {
       "version": "1.4.5",
       "tag": "v1.4.5",
       "date": "2026-12-27",
@@ -118,8 +132,8 @@
   "launcher": {
     "version": "0.3.1",
     "file": "Fanal-Launcher-Windows.exe",
-    "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.4.5/Fanal-Launcher-Windows.exe",
+    "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.4.6/Fanal-Launcher-Windows.exe",
     "size": 6556160,
-    "sha256": "f75f119c32fcaf145476e36e41d3ccdc1c58cf5e411e923cd30c8b4d91b76fa5"
+    "sha256": "597c324fb248c704d181afb45e3a7c9f6f3ae011d660d6373bf216b85dca9e06"
   }
 }
