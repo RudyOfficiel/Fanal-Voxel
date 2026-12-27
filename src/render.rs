@@ -1901,8 +1901,8 @@ impl Renderer {
             rows[2] - rows[1],
         ];
         let hs = CS as f32 * 0.5;
-        let mut vis: Vec<(&SecGpu, Vec3, f32)> = vec![];
-        let mut all: Vec<(&SecGpu, Vec3)> = vec![];
+        let mut vis: Vec<(&SecGpu, Vec3, f32)> = Vec::with_capacity(self.secs.len());
+        let mut all: Vec<(&SecGpu, Vec3)> = Vec::with_capacity(self.secs.len());
         for s in self.secs.values() {
             let c = Vec3::new(
                 (s.pos[0] as f64 - cam.x) as f32 + hs,

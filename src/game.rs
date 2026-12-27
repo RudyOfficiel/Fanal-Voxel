@@ -1615,12 +1615,13 @@ impl Game {
             (self.pl.pos.x / 256.0).floor() as i32,
             (self.pl.pos.z / 256.0).floor() as i32,
         );
-        const FR: i32 = 7;
-        for k in r.trim_far(fx, fz, FR + 1) {
+        // terrain lointain : plus la vue est courte, moins il y a de tuiles à charger
+        let fr: i32 = (5 + (self.world.radius - 5) / 3).clamp(5, 9);
+        for k in r.trim_far(fx, fz, fr + 1) {
             self.world.forget_far(k);
         }
-        let mut want: Vec<(i32, i32)> = (-FR..=FR)
-            .flat_map(|z| (-FR..=FR).map(move |x| (x, z)))
+        let mut want: Vec<(i32, i32)> = (-fr..=fr)
+            .flat_map(|z| (-fr..=fr).map(move |x| (x, z)))
             .collect();
         want.sort_by_key(|(x, z)| x * x + z * z);
         for (i, (x, z)) in want.into_iter().enumerate() {
@@ -3079,5 +3080,47 @@ mod tests {
         };
         let g = Game::open(Some(d.0.join("monde")), meta, 1);
         assert_eq!(g.meta.levi, [0.0; 5]);
+    }
+
+    #[test]
+    fn distance_de_simulation_bornee_par_l_affichage() {
+        let d = Dossier::neuf("sim");
+        let meta = Meta {
+            seed: 7,
+            fresh: false,
+            pos: [8.0, 100.0, 8.0],
+            ..Default::default()
+        };
+        let mut g = Game::open(Some(d.0.join("monde")), meta, 11);
+        assert_eq!(g.world.radius, 11);
+        assert_eq!(
+            g.world.sim_radius, 11,
+            "par défaut la simulation suit l'affichage"
+        );
+        assert_eq!(g.world.blocs_simulation(), 11.0 * crate::gen::CS as f32);
+        // la simulation ne dépasse jamais l'affichage
+        g.world.set_sim_radius(4);
+        assert_eq!(g.world.sim_radius, 4);
+        assert_eq!(g.world.blocs_simulation(), 4.0 * crate::gen::CS as f32);
+        g.world.set_sim_radius(99);
+        assert_eq!(g.world.sim_radius, 11);
+        g.world.set_sim_radius(0);
+        assert_eq!(g.world.sim_radius, 1);
+        // baisser l'affichage borne la simulation
+        g.world.set_sim_radius(9);
+        g.world.set_radius(6);
+        assert_eq!(g.world.radius, 6);
+        assert_eq!(g.world.sim_radius, 6);
+        // créature hors de la simulation : trop loin, elle disparaît au pas suivant
+        g.world.set_sim_radius(3);
+        g.no_spawn = true;
+        let loin = g.pl.pos + DVec3::new(120.0, 0.0, 0.0);
+        g.mobs
+            .push(crate::mobs::Mob::new(crate::mobs::MOUTELLE, loin, 0.4));
+        g.mobs_step(0.1);
+        assert!(
+            g.mobs.is_empty(),
+            "créature au-delà de la simulation retirée"
+        );
     }
 }

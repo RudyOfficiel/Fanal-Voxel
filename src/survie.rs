@@ -829,12 +829,17 @@ impl Game {
     }
     pub fn random_ticks(&mut self) {
         let c = self.pl.pos.floor().as_ivec3();
+        // hors de la distance de simulation, la terre ne vit pas
+        let sim = self.world.blocs_simulation() as i32;
         for _ in 0..90 {
             let p = c + IVec3::new(
                 self.rng.int(-48, 48),
                 self.rng.int(-14, 14),
                 self.rng.int(-48, 48),
             );
+            if (p.x - c.x).abs() > sim || (p.z - c.z).abs() > sim {
+                continue;
+            }
             let s = self.world.get(p.x, p.y, p.z);
             match id(s) {
                 TERRE => {

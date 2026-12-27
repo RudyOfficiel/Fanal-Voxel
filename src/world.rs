@@ -119,6 +119,8 @@ pub struct World {
     pub inflight: [usize; 4],
     order: Vec<(i32, i32)>,
     pub radius: i32,
+    /// distance de simulation, en chunks (mobs, récoltes, eau) ; jamais plus que `radius`
+    pub sim_radius: i32,
     edits: Vec<(i32, i32, i32)>,
     pub meshes: Vec<(i32, i32, usize, MeshOut)>,
     pub far: Vec<(i32, i32, Vec<[f32; 4]>)>,
@@ -169,6 +171,7 @@ impl World {
             inflight: [0; 4],
             order: vec![],
             radius: 0,
+            sim_radius: 0,
             edits: vec![],
             meshes: vec![],
             far: vec![],
@@ -185,12 +188,28 @@ impl World {
     }
     pub fn set_radius(&mut self, r: i32) {
         self.radius = r;
-        let k = r + 3;
+        let s = if self.sim_radius == 0 {
+            r
+        } else {
+            self.sim_radius.min(r)
+        };
+        self.set_sim_radius(s);
+        // + 2 : une colonne du rayon a besoin de ses voisines éclairées (rayon + 1),
+        // qui ont elles-mêmes besoin d'être générées avec leurs voisines (rayon + 2)
+        let k = r + 2;
         self.order = (-k..=k)
             .flat_map(|z| (-k..=k).map(move |x| (x, z)))
             .filter(|(x, z)| x * x + z * z <= k * k)
             .collect();
         self.order.sort_by_key(|(x, z)| x * x + z * z);
+    }
+    /// Distance de simulation en chunks (bornée par la distance d'affichage).
+    pub fn set_sim_radius(&mut self, s: i32) {
+        self.sim_radius = s.clamp(1, self.radius.max(1));
+    }
+    /// Distance de simulation en blocs.
+    pub fn blocs_simulation(&self) -> f32 {
+        self.sim_radius.max(1) as f32 * CS as f32
     }
     fn push(&mut self, k: usize, p: i64, j: Job) {
         self.inflight[k] += 1;

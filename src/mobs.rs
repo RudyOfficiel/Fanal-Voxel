@@ -225,9 +225,11 @@ impl Game {
 
     pub fn mobs_step(&mut self, dt: f32) {
         self.mob_acc += dt.min(0.1);
+        let sim = self.world.blocs_simulation();
         while self.mob_acc >= STEP {
             self.mob_acc -= STEP;
             let mut l = std::mem::take(&mut self.mobs);
+            let here = self.pl.pos;
             for m in &mut l {
                 m.prev = m.p;
                 m.age += STEP;
@@ -246,6 +248,10 @@ impl Game {
                     .world
                     .loaded(m.p.x.floor() as i32, m.p.z.floor() as i32)
                 {
+                    continue;
+                }
+                // hors de la distance de simulation : la créature reste figée
+                if flat(m.p - here).length() > sim {
                     continue;
                 }
                 match m.k {
@@ -290,12 +296,12 @@ impl Game {
                     }
                 }
             }
-            let here = self.pl.pos;
             l.retain(|m| {
                 let far = flat(m.p - here).length();
                 let gone = m.dead > if hostile(m.k) { 0.9 } else { 0.75 };
                 !(gone
                     || (!m.tame && far > 100.0)
+                    || (!m.tame && far > sim + 16.0)
                     || (hostile(m.k) && far > 62.0)
                     || (m.k == LAMPYRE && far > 48.0)
                     || (m.k == GOBE && !m.tame && far > 62.0)
@@ -1350,12 +1356,14 @@ impl Game {
         self.seeded = true;
         // la nuit se lit sur l'heure du monde, pas sur la densité de la marée d'encre
         let night = nuit_du_monde(self.time);
+        // les apparitions restent dans la distance de simulation (et jamais au-delà de 64 blocs)
+        let rmax = self.world.blocs_simulation().clamp(16.0, 64.0);
         for _ in 0..if first { 60 } else { 4 } {
             let a = self.rng.f() * TAU;
             let r = if first {
-                12.0 + self.rng.f() * 52.0
+                12.0 + self.rng.f() * (rmax - 12.0).max(2.0)
             } else {
-                30.0 + self.rng.f() * 34.0
+                30.0f32.min(rmax) + self.rng.f() * (rmax - 30.0).max(2.0)
             };
             let (x, z) = (
                 (here.x as f32 + a.cos() * r).floor() as i32,
