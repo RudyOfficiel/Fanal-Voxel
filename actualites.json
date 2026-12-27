@@ -2,6 +2,13 @@
   "schema": 1,
   "entrees": [
     {
+      "id": "v1.4.4-faq-launcher",
+      "date": "2026-12-27",
+      "titre": "FANAL v1.4.4 : FAQ, launcher auto-mis à jour et nouvelle interface",
+      "version": "1.4.4",
+      "texte": "Le site du jeu gagne une FAQ claire : neuf questions sur le compte, la configuration, l'avertissement SmartScreen, la mise à jour du launcher, le multijoueur local, les mondes et sauvegardes, la désinstallation, le jeu hors ligne et le signalement d'un bug. L'aide à l'installation, la carte du launcher et la capture Multijoueur (v1.4.3) sont à jour.\n\nLe launcher 0.3.0 change d'apparence et se met à jour tout seul : quand versions.json annonce une version plus récente, il la télécharge en arrière-plan, vérifie sa taille et son SHA-256, puis un bandeau propose « Redémarrer et installer ». Le launcher se remplace et se relance sans geste manuel. Les versions 0.2.x ne se mettent pas à jour seules : installez une dernière fois la 0.3.0 depuis ce site ou la release.\n\nLe jeu reste en 1.4.4 sans changement de contenu ; les profils, les mondes et les versions déjà installées sont conservés."
+    },
+    {
       "id": "v1.4.3-icone-exe",
       "date": "2026-12-27",
       "titre": "FANAL v1.4.3 : l'icône FANAL intégrée aux exécutables",

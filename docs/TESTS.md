@@ -27,7 +27,7 @@ cargo test --locked
 
 Aucun matériel particulier n'est nécessaire. C'est la commande que la CI lance sous Linux et Windows.
 
-Le launcher a ses propres tests unitaires (profils et PIN, cache du manifeste et des actualités, relecture de `versions.json` et `actualites.json`, validation du bloc launcher, comparaison des versions, vérification horaire des mises à jour, SHA-256, CRC-32, extraction ZIP rangée et dégonflée, refus du zip-slip, du CRC abîmé, du repère robot et des empreintes fausses, sauvegarde des mondes avant changement de version) :
+Le launcher a ses propres tests unitaires (profils et PIN, cache du manifeste et des actualités, relecture de `versions.json` et `actualites.json`, validation du bloc launcher, comparaison des versions, vérification horaire des mises à jour, mise à jour automatique : préparation avec contrôle taille et SHA-256, refus des mauvais paquets, remplacement de l'exécutable avec essais et arguments du processus aide, SHA-256, CRC-32, extraction ZIP rangée et dégonflée, refus du zip-slip, du CRC abîmé, du repère robot et des empreintes fausses, sauvegarde des mondes avant changement de version) :
 
 ```sh
 cargo test --locked -p fanal-launcher
@@ -39,7 +39,7 @@ Ses captures d'écran se font sans fenêtre ni carte graphique :
 cargo run -p fanal-launcher -- --capture launcher.png --ecran jouer
 ```
 
-Écrans : `creation`, `profils`, `pin`, `jouer`, `actualites`. La capture lit le cache local du dossier du launcher ; `FANAL_LAUNCHER_DOSSIER` permet de pointer sur un dossier jetable.
+Écrans : `creation`, `profils`, `pin`, `jouer`, `actualites`, `maj` (bandeau de mise à jour prête, sans téléchargement réel). La capture lit le cache local du dossier du launcher ; `FANAL_LAUNCHER_DOSSIER` permet de pointer sur un dossier jetable.
 
 ### Scénarios robot
 
@@ -235,13 +235,13 @@ target\release\fanal.exe --menu captures\v1.0.7-multijoueur.png --ecran multijou
 target\release\fanal.exe --chargement captures\v1.0.7-chargement.png --genre demarrage --avancement 0.62 --temps 6.3 --size 960x540
 ```
 
-Les captures de la version 1.0.7 dans `captures/` ont été produites avec ces commandes. Elles servent de référence visuelle pour la documentation et pour le menu.
+Les captures de la version 1.0.7 dans `captures/` ont été produites avec ces commandes. Elles servent de référence visuelle pour la documentation et pour le menu. La capture actuelle du multijoueur, `captures/v1.4.3-multijoueur.png`, est produite avec la même commande `--menu ... --ecran multijoueur --size 960x540` sur la version 1.4.3.
 
 ## Intégration continue
 
 - **`.github/workflows/ci.yml`** (pull requests, push sur `main`, lancement manuel) : sous Ubuntu, `python3 outils/site/verifier.py`, `cargo fmt --all --check`, `cargo clippy --locked -- -D warnings` avec et sans la fonctionnalité `robot`, `cargo clippy --locked -p fanal-launcher -- -D warnings`, puis `cargo test --locked` et `cargo test --locked -p fanal-launcher` ; sous Windows, `cargo test --locked --release`, `cargo test --locked --release -p fanal-launcher`, `cargo build --release --locked` et `cargo build --release --locked -p fanal-launcher`.
 - **`.github/workflows/paquets.yml`** (tags `v*` ou lancement manuel) : construit avec `robot`, exécute le scénario `nef`, vérifie que le repère du robot n'est pas dans l'exécutable sans `robot`, essaie et compile le launcher (`Fanal-Launcher-Windows.exe`), construit l'installateur Inno Setup, installe réellement le paquet et lance le jeu 45 s, puis publie la release (installateur, launcher, ZIP portable, `Fanal-site-<version>.zip` et `versions.json`), après avoir vérifié le site (`outils/site/verifier.py`) et l'avoir archivé (`outils/paquets/site_zip.py`).
-- **`.github/workflows/pages.yml`** (push `main` touchant `site/**`, lancement manuel) : vérifie le site (`python3 outils/site/verifier.py`) puis déploie `site/` sur GitHub Pages. `outils/site/verifier.py` contrôle les fichiers, les ressources locales, les ancres, les liens `releases/latest/download` du launcher, l'absence de ressource externe et la fraîcheur de la police pixel ; il ne remplace pas une relecture visuelle.
+- **`.github/workflows/pages.yml`** (push `main` touchant `site/**`, lancement manuel) : vérifie le site (`python3 outils/site/verifier.py`) puis déploie `site/` sur GitHub Pages. `outils/site/verifier.py` contrôle les fichiers, les ressources locales, les ancres, les sections, la FAQ (au moins six questions), les liens `releases/latest/download` du launcher, l'absence de ressource externe et la fraîcheur de la police pixel ; il ne remplace pas une relecture visuelle.
 
 Les scénarios autres que `nef` ne tournent pas automatiquement dans la CI de publication : ils sont lancés à la main avant une version (voir la section « Vérifications » de [CONTRIBUTING.md](CONTRIBUTING.md)). C'est un choix de coût : faire tourner 27 scénarios rendrait chaque publication beaucoup plus longue ; `nef` sert de test de fumée du moteur complet et de la sauvegarde.
 
@@ -261,7 +261,7 @@ Les scénarios autres que `nef` ne tournent pas automatiquement dans la CI de pu
 - **L'audio** : pas de vérification à l'oreille ; les sons sont mesurés, pas écoutés par le robot.
 - **Une vraie carte physique variée** : les essais tournent sur une seule configuration (Windows 11, RTX 4060) et sur llvmpipe en CI. Les pilotes anciens ou les cartes très limitées en mémoire ne sont pas couverts.
 - **Le réseau** : `multi` teste le réseau local entre deux robots sur la même machine (`127.0.0.1`) ; deux machines distinctes, le Wi-Fi réel et le jeu en ligne ne sont pas couverts.
-- **Le launcher en conditions réelles** : l'installation est essayée avec un ZIP factice local ; le vrai téléchargement GitHub, le lancement du vrai `Fanal.exe` depuis le launcher, la fenêtre du launcher et l'ouverture sur deux PC physiques ne sont pas vérifiés par les tests automatiques.
+- **Le launcher en conditions réelles** : l'installation est essayée avec un ZIP factice local ; le vrai téléchargement GitHub, le lancement du vrai `Fanal.exe` depuis le launcher, la fenêtre du launcher et l'ouverture sur deux PC physiques ne sont pas vérifiés par les tests automatiques. La mise à jour automatique est vérifiée par tests unitaires (dont le remplacement de l'exécutable avec essais) et par la compilation Windows en CI, mais le remplacement réel de `Fanal-Launcher-Windows.exe` sur un PC Windows n'a pas encore été exécuté.
 - **Le rendu du site web** : `outils/site/verifier.py` contrôle les fichiers, les liens et les ressources ; l'aspect (animations, mise en page sur ordinateur, tablette et téléphone, mouvement réduit, absence de JavaScript) a été relu sur captures dans un navigateur, sans comparaison automatique de pixels ni essai sur tous les navigateurs.
 - **Le jeu à la manette, la traduction, les très longues parties** (le singe borne son temps de jeu).
 

@@ -114,8 +114,9 @@ pub fn version_valide(v: &str) -> bool {
             .all(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit()))
 }
 
-/// Taille maximale d'un paquet de jeu et d'une source JSON téléchargés.
+/// Taille maximale d'un paquet de jeu, du launcher et d'une source JSON téléchargés.
 pub const MAX_PAQUET: u64 = 512 * 1024 * 1024;
+pub const MAX_LAUNCHER: u64 = 128 * 1024 * 1024;
 pub const MAX_SOURCE: u64 = 4 * 1024 * 1024;
 /// Adresse de téléchargement sûre : HTTPS, sans espace ni caractère de contrôle.
 pub fn url_https_valide(url: &str) -> bool {
@@ -151,7 +152,8 @@ pub fn trier_versions(m: &mut Manifeste) {
             && !l.file.contains("..")
             && l.sha256.len() == 64
             && l.sha256.chars().all(|c| c.is_ascii_hexdigit())
-            && l.size > 0;
+            && l.size > 0
+            && l.size <= MAX_LAUNCHER;
         if !ok {
             m.launcher = None;
         }
@@ -697,6 +699,13 @@ mod tests {
                 file: "Fanal-Launcher-Windows.exe".into(),
                 url: "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.4.0/Fanal-Launcher-Windows.exe".into(),
                 size: 0,
+                sha256: "c".repeat(64),
+            },
+            PaquetLauncher {
+                version: "0.2.0".into(),
+                file: "Fanal-Launcher-Windows.exe".into(),
+                url: "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.4.0/Fanal-Launcher-Windows.exe".into(),
+                size: MAX_LAUNCHER + 1,
                 sha256: "c".repeat(64),
             },
         ] {

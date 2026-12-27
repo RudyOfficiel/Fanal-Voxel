@@ -43,6 +43,7 @@
           <li><a href="#monde">Le monde</a></li>
           <li><a href="#galerie">Galerie</a></li>
           <li><a href="#launcher">Le launcher</a></li>
+          <li><a href="#faq">FAQ</a></li>
           <li class="nav__cta"><a class="bouton bouton--laiton" href="https://github.com/RudyOfficiel/Fanal-Voxel/releases/latest/download/Fanal-Launcher-Windows.exe" data-lien-launcher>Installer le launcher</a></li>
         </ul>
       </nav>
@@ -253,13 +254,13 @@
         <article class="monde__rangee reveler">
           <figure class="monde__image">
             <div class="cadre">
-              <img src="assets/captures/multijoueur.webp" width="960" height="540" loading="lazy" decoding="async" alt="L'ancien écran Multijoueur de FANAL (v1.0.7) : un bouton « Créer un serveur » grisé et le message « Bientôt disponible. Le monde solo reste solo. »">
+              <img src="assets/captures/multijoueur.webp" srcset="assets/captures/multijoueur.webp 960w" width="960" height="540" loading="lazy" decoding="async" alt="L'écran Multijoueur de FANAL : les boutons « Créer un serveur », « Rejoindre » et « Retour », et la mention « Réseau local. 2 à 4 joueurs. Le monde solo reste solo. »">
             </div>
-            <figcaption>L'écran Multijoueur de la v1.0.7, avant le coopératif local : « Créer un serveur » y était encore annoncé comme bientôt disponible.</figcaption>
+            <figcaption>L'écran Multijoueur : héberger un monde ou rejoindre un hôte sur le réseau local.</figcaption>
           </figure>
           <div class="monde__texte">
             <h3><span class="puce" aria-hidden="true"></span>Le coopératif local</h3>
-            <p>De 2 à 4 joueurs sur le même réseau local. L'hôte fait autorité et garde le monde ; les invités envoient leurs entrées et reçoivent l'état des blocs, des créatures, des conteneurs et des nefs.</p>
+            <p>De 2 à 4 joueurs sur le même réseau local, sans serveur en ligne. L'hôte choisit <em>Créer un serveur</em> et garde le monde ; les invités choisissent <em>Rejoindre</em>, saisissent son adresse locale (port 7777 en TCP et en UDP) ou utilisent <em>Chercher</em>. L'hôte fait autorité : les invités reçoivent l'état des blocs, des créatures, des conteneurs et des nefs.</p>
             <p>Le monde solo reste strictement solo. Le jeu en ligne, hors réseau local, n'existe pas encore.</p>
           </div>
         </article>
@@ -374,12 +375,13 @@
               Installer le launcher
             </a>
             <p class="telechargement__meta">Windows 10/11, 64 bits · fichier unique <code>Fanal-Launcher-Windows.exe</code></p>
-            <p class="telechargement__note">Le bouton suit toujours la dernière version publiée du launcher : chaque nouvelle release devient automatiquement la version proposée, sans modification du site.</p>
+            <p class="telechargement__note">Le bouton suit toujours la dernière version publiée. À partir de la version 0.3.0, le launcher installe aussi ses propres mises à jour : téléchargement en arrière-plan, contrôle SHA-256, puis <em>Redémarrer et installer</em>.</p>
             <ol class="etapes">
-              <li>Téléchargez le fichier.</li>
-              <li>Ouvrez-le. Si Windows affiche un avertissement : <em>Informations complémentaires</em>, puis <em>Exécuter quand même</em>.</li>
-              <li>Créez un profil, choisissez une version et cliquez sur <em>Installer</em>.</li>
+              <li>Téléchargez le fichier <code>Fanal-Launcher-Windows.exe</code>.</li>
+              <li>Ouvrez-le. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur <em>Informations complémentaires</em>, puis sur <em>Exécuter quand même</em>.</li>
+              <li>Créez un profil, choisissez une version et cliquez sur <em>Installer</em>. Le launcher se met ensuite à jour tout seul.</li>
             </ol>
+            <p class="telechargement__aide">Un doute sur l'installation ou la mise à jour ? <a class="lien-souligne" href="#faq">Consultez la FAQ</a>.</p>
             <div class="telechargement__autres">
               <a class="lien-souligne" href="https://github.com/RudyOfficiel/Fanal-Voxel/releases/latest/download/Fanal-Windows.exe" data-lien-jeu>Télécharger le jeu directement (installateur Windows)</a>
               <a class="lien-souligne" href="https://github.com/RudyOfficiel/Fanal-Voxel/releases" target="_blank" rel="noopener">Toutes les versions sur GitHub</a>
@@ -422,7 +424,121 @@
                   <p>L'onglet Actualités lit les nouvelles du jeu et en garde une copie locale : elles restent lisibles sans connexion.</p>
                 </div>
               </li>
+              <li class="atout reveler">
+                <span class="atout__icone" aria-hidden="true">
+                  <svg viewBox="0 0 10 10" width="22" height="22" fill="currentColor" shape-rendering="crispEdges"><path fill-rule="evenodd" d="M5 1h1v1h1v1h1v2h1v2H8V5H7V4H6V3H4v2H3v1H2v2H1V6h1V4h1V3h1V2h1V1z"/></svg>
+                </span>
+                <div>
+                  <h3>Mise à jour automatique</h3>
+                  <p>Le launcher repère une nouvelle version, la télécharge en arrière-plan, vérifie son SHA-256 et propose de redémarrer pour l'installer.</p>
+                </div>
+              </li>
             </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section section--faq" id="faq">
+      <div class="enveloppe">
+        <div class="section__entete reveler">
+          <h2 class="titre-section">Questions fréquentes.</h2>
+          <p class="chapeau">Installation, mise à jour, sauvegardes, multijoueur : l'essentiel pour jouer sans se perdre.</p>
+        </div>
+        <div class="faq reveler">
+          <details class="faq__item">
+            <summary>
+              <span class="faq__num" aria-hidden="true">01</span>
+              <span class="faq__question">Faut-il créer un compte ?</span>
+              <span class="faq__signe" aria-hidden="true"></span>
+            </summary>
+            <div class="faq__reponse">
+              <p>Non. FANAL n'a ni compte en ligne, ni inscription, ni publicité. Le launcher crée des profils locaux sur votre PC ; un code PIN facultatif de 4 à 8 chiffres protège un profil, ce n'est pas un mot de passe. Le jeu est gratuit et son code source est publié sous licence MIT.</p>
+            </div>
+          </details>
+          <details class="faq__item">
+            <summary>
+              <span class="faq__num" aria-hidden="true">02</span>
+              <span class="faq__question">Quelle configuration faut-il ?</span>
+              <span class="faq__signe" aria-hidden="true"></span>
+            </summary>
+            <div class="faq__reponse">
+              <p>Windows 10 ou 11 en 64 bits, avec une carte graphique et un pilote compatibles Vulkan ou DirectX 12. Le jeu est entièrement en français. Les fichiers publiés sont prévus pour Windows.</p>
+            </div>
+          </details>
+          <details class="faq__item">
+            <summary>
+              <span class="faq__num" aria-hidden="true">03</span>
+              <span class="faq__question">Windows affiche un avertissement au lancement. Est-ce normal ?</span>
+              <span class="faq__signe" aria-hidden="true"></span>
+            </summary>
+            <div class="faq__reponse">
+              <p>Oui. Le launcher et l'installateur ne sont pas signés par un certificat commercial : SmartScreen affiche donc « Windows a protégé votre ordinateur ». Cliquez sur <em>Informations complémentaires</em>, puis sur <em>Exécuter quand même</em>. Téléchargez toujours les fichiers depuis la page Releases du dépôt GitHub.</p>
+            </div>
+          </details>
+          <details class="faq__item">
+            <summary>
+              <span class="faq__num" aria-hidden="true">04</span>
+              <span class="faq__question">Comment le launcher se met-il à jour ?</span>
+              <span class="faq__signe" aria-hidden="true"></span>
+            </summary>
+            <div class="faq__reponse">
+              <p>À partir de la version 0.3.0, le launcher lit <code>versions.json</code> au démarrage et toutes les heures. S'il trouve une version plus récente, il la télécharge en arrière-plan, contrôle sa taille et son SHA-256, puis affiche le bouton <em>Redémarrer et installer</em> : le launcher se remplace et se relance tout seul.</p>
+              <p>Les versions 0.2.x ne se mettent pas à jour seules : il faut installer une dernière fois la nouvelle version depuis ce site.</p>
+            </div>
+          </details>
+          <details class="faq__item">
+            <summary>
+              <span class="faq__num" aria-hidden="true">05</span>
+              <span class="faq__question">Comment jouer à plusieurs ?</span>
+              <span class="faq__signe" aria-hidden="true"></span>
+            </summary>
+            <div class="faq__reponse">
+              <p>Le coopératif se joue de 2 à 4 joueurs sur le même réseau local, par exemple derrière la même box. L'hôte choisit <em>Créer un serveur</em> et garde le monde ; les invités choisissent <em>Rejoindre</em>, puis saisissent son adresse locale (comme <code>192.168.1.20:7777</code>) ou utilisent <em>Chercher</em>. Le port 7777 doit être autorisé en TCP et en UDP dans le pare-feu de l'hôte.</p>
+              <p>Le monde solo reste strictement solo. Il n'y a pas de jeu en ligne par Internet.</p>
+            </div>
+          </details>
+          <details class="faq__item">
+            <summary>
+              <span class="faq__num" aria-hidden="true">06</span>
+              <span class="faq__question">Où sont mes mondes et mes sauvegardes ?</span>
+              <span class="faq__signe" aria-hidden="true"></span>
+            </summary>
+            <div class="faq__reponse">
+              <p>Avec le launcher, tout est rangé dans <code>%LOCALAPPDATA%\FanalLauncher</code>. Les mondes d'un profil se trouvent dans <code>profils\&lt;profil&gt;\mondes</code>. Avant chaque changement de version du jeu, ils sont copiés dans <code>sauvegardes\&lt;profil&gt;</code>. Les versions installées du jeu sont dans <code>versions</code>.</p>
+            </div>
+          </details>
+          <details class="faq__item">
+            <summary>
+              <span class="faq__num" aria-hidden="true">07</span>
+              <span class="faq__question">Comment désinstaller FANAL ?</span>
+              <span class="faq__signe" aria-hidden="true"></span>
+            </summary>
+            <div class="faq__reponse">
+              <p>Le launcher est un fichier unique : supprimez <code>Fanal-Launcher-Windows.exe</code>. Pour effacer aussi les profils, les mondes, les sauvegardes et les versions du jeu, supprimez le dossier <code>%LOCALAPPDATA%\FanalLauncher</code>.</p>
+              <p>L'installateur direct <code>Fanal-Windows.exe</code> s'installe dans <code>%LOCALAPPDATA%\Programs\Fanal</code> et se retire depuis les paramètres Windows, dans Applications.</p>
+            </div>
+          </details>
+          <details class="faq__item">
+            <summary>
+              <span class="faq__num" aria-hidden="true">08</span>
+              <span class="faq__question">Le jeu fonctionne-t-il sans connexion Internet ?</span>
+              <span class="faq__signe" aria-hidden="true"></span>
+            </summary>
+            <div class="faq__reponse">
+              <p>Oui. Une fois une version du jeu installée, elle se lance sans Internet. Le launcher garde aussi une copie locale de <code>versions.json</code> et des actualités : elles restent lisibles hors ligne.</p>
+            </div>
+          </details>
+          <details class="faq__item">
+            <summary>
+              <span class="faq__num" aria-hidden="true">09</span>
+              <span class="faq__question">Comment signaler un bug ou proposer une idée ?</span>
+              <span class="faq__signe" aria-hidden="true"></span>
+            </summary>
+            <div class="faq__reponse">
+              <p>Ouvrez une <a class="lien-souligne" href="https://github.com/RudyOfficiel/Fanal-Voxel/issues" target="_blank" rel="noopener">issue sur le dépôt GitHub</a>. Indiquez la version du jeu ou du launcher, ce que vous faisiez et ce qui s'est passé ; une capture d'écran aide beaucoup.</p>
+            </div>
+          </details>
         </div>
       </div>
     </section>
@@ -445,6 +561,7 @@
             <li><a href="https://github.com/RudyOfficiel/Fanal-Voxel/releases" target="_blank" rel="noopener">Releases</a></li>
             <li><a href="https://github.com/RudyOfficiel/Fanal-Voxel/blob/main/VERSIONS.md" target="_blank" rel="noopener">Histoire des versions</a></li>
             <li><a href="https://github.com/RudyOfficiel/Fanal-Voxel/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">Documentation</a></li>
+            <li><a href="https://github.com/RudyOfficiel/Fanal-Voxel/issues" target="_blank" rel="noopener">Signaler un bug</a></li>
           </ul>
         </div>
         <div>
@@ -452,6 +569,7 @@
           <ul>
             <li><a href="https://github.com/RudyOfficiel/Fanal-Voxel/releases/latest/download/Fanal-Launcher-Windows.exe" data-lien-launcher>Installer le launcher</a></li>
             <li><a href="https://github.com/RudyOfficiel/Fanal-Voxel/releases/latest/download/Fanal-Windows.exe" data-lien-jeu>Installer le jeu</a></li>
+            <li><a href="#faq">Questions fréquentes</a></li>
             <li><a href="https://github.com/RudyOfficiel/Fanal-Voxel/blob/main/LICENSE" target="_blank" rel="noopener">Licence MIT</a></li>
           </ul>
         </div>

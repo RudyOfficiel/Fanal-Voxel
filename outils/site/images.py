@@ -31,7 +31,7 @@ IMAGES = [
     ("v0.9.0-dessous.png", "dessous-800.webp", 800, 82),
     ("v0.13.0-barque.png", "barque-1280.webp", 1280, 86),
     ("v0.13.0-barque.png", "barque-800.webp", 800, 84),
-    ("v1.0.7-multijoueur.png", "multijoueur.webp", 960, 90),
+    ("v1.4.3-multijoueur.png", "multijoueur.webp", 960, 90),
     # Galerie (aussi utilisée en grand dans la visionneuse).
     ("v1.0.7-menu.png", "menu.webp", 960, 90),
     ("v1.0.7-creation.png", "creation.webp", 960, 90),

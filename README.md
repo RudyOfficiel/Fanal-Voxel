@@ -51,28 +51,28 @@ Le lien de téléchargement pointe vers la dernière release GitHub. Hors de Git
 
 ## Le launcher FANAL
 
-`Fanal-Launcher-Windows.exe` est un programme séparé du jeu, dans le même thème (nuit d'encre, laiton, phare et police pixel). Il n'y a aucun compte en ligne : tout reste sur le PC. Au démarrage, la fenêtre mesure 800×450 (redimensionnable, 640×360 au minimum) et aucun terminal ne s'ouvre : les commandes réseau et le jeu sont lancés sans fenêtre de console. Le jeu et le launcher affichent leur icône FANAL dans la barre de titre et la barre des tâches Windows. L'icône FANAL est aussi intégrée aux fichiers `Fanal.exe` et `Fanal-Launcher-Windows.exe` : l'Explorateur et les raccourcis l'affichent.
+`Fanal-Launcher-Windows.exe` est un programme séparé du jeu, dans le même thème (nuit d'encre, laiton, phare et police pixel). Il n'y a aucun compte en ligne : tout reste sur le PC. Au démarrage, la fenêtre mesure 800×450 (redimensionnable, 640×360 au minimum) et aucun terminal ne s'ouvre : les commandes réseau et le jeu sont lancés sans fenêtre de console. Le jeu et le launcher affichent leur icône FANAL dans la barre de titre et la barre des tâches Windows. L'icône FANAL est aussi intégrée aux fichiers `Fanal.exe` et `Fanal-Launcher-Windows.exe` : l'Explorateur et les raccourcis l'affichent. Depuis la version 0.3.0, l'interface est un rail de navigation à gauche (marque, onglets Jouer / Actualités / Profils, profil actif) et un contenu à plat sur fond nuit, traversé par un seul faisceau de phare discret.
 
 - **Profils locaux** : chaque profil a un nom, une couleur et, en option, un code PIN de 4 à 8 chiffres. Le PIN est stocké salé et haché (SHA-256) ; il protège l'accès au profil sur ce PC, ce n'est pas un mot de passe fort. Un profil peut être verrouillé à la main.
 - **Mondes séparés** : chaque profil possède son dossier `profils\<id>\mondes`. Au lancement, le launcher transmet ce dossier au jeu avec la variable `FANAL_MONDES`.
 - **Actualités** : l'onglet Actualités lit `actualites.json` et garde une copie locale pour lire hors ligne. Le bouton **Actualiser** (ou F5) relit les fichiers du dépôt.
 - **Versions** : l'onglet Jouer liste les versions publiées dans `versions.json` (titre, date, notes) et reconnaît celles déjà installées. **Installer** télécharge le ZIP portable, vérifie sa taille et son SHA-256, puis l'extrait dans `versions\<version>\Fanal.exe`. **Jouer** lance la version choisie avec le profil actif.
-- **Mises à jour** : toutes les heures, comme au lancement et avec **Actualiser** (F5), le launcher relit `versions.json` et compare la dernière version publiée au jeu installé (« Jeu à jour · vX » ou « Jeu : vX disponible »). La barre du haut affiche `LAUNCHER 0.2.3` et ajoute `· MAJ <version>` si `versions.json` annonce un launcher plus récent ; il signale la mise à jour sans se remplacer tout seul.
+- **Mises à jour** : toutes les heures, comme au lancement et avec **Actualiser** (F5), le launcher relit `versions.json` et compare la dernière version publiée au jeu installé (« Jeu à jour · vX » ou « Jeu : vX disponible »). Si le bloc `launcher` annonce une version plus récente que celle du launcher, celui-ci télécharge `Fanal-Launcher-Windows.exe` en arrière-plan dans `maj\`, vérifie sa taille et son SHA-256, puis affiche un bandeau avec le bouton **Redémarrer et installer**. Un processus aide caché (`--maj-installer`) attend la fin du launcher, remplace l'ancien exécutable par le nouveau et relance le launcher ; si la copie échoue, il rouvre le nouvel exécutable depuis `maj\`. Les versions 0.2.x ne se mettent pas à jour seules : il faut installer une dernière fois la 0.3.0 depuis le site ou la release.
 - **Sauvegarde automatique** : quand un profil change de version, ses mondes sont d'abord copiés dans `sauvegardes\<id>\<horodatage>-v<ancienne>-vers-v<nouvelle>\`.
 
-Le dossier de données est `%LOCALAPPDATA%\FanalLauncher` sous Windows (surcharge possible avec `FANAL_LAUNCHER_DOSSIER`). Il contient `profils.json`, `profils\`, `versions\`, `sauvegardes\` et `cache\`. Le code source du launcher est dans `launcher/` : `cargo build --release --locked -p fanal-launcher`. Ses captures d'écran hors fenêtre se font avec `--capture fichier.png --ecran creation|profils|pin|jouer|actualites`.
+Le dossier de données est `%LOCALAPPDATA%\FanalLauncher` sous Windows (surcharge possible avec `FANAL_LAUNCHER_DOSSIER`). Il contient `profils.json`, `profils\`, `versions\`, `sauvegardes\`, `cache\` et `maj\` (téléchargement de la mise à jour du launcher). Le code source du launcher est dans `launcher/` : `cargo build --release --locked -p fanal-launcher`. Ses captures d'écran hors fenêtre se font avec `--capture fichier.png --ecran creation|profils|pin|jouer|actualites|maj`.
 
-Limites actuelles : le launcher vise Windows 10/11 64 bits. Il signale une nouvelle version de lui-même mais ne se remplace pas tout seul. Sur ce dépôt, il a été vérifié par compilation, tests unitaires et captures hors écran ; il n'a pas encore été essayé sur deux PC physiques ni avec un vrai téléchargement GitHub dans une fenêtre.
+Limites actuelles : le launcher vise Windows 10/11 64 bits. La mise à jour automatique (téléchargement GitHub, remplacement de l'exécutable puis relance) a été vérifiée par tests unitaires, compilation et captures hors écran, mais pas encore exécutée sur un vrai PC Windows avec un vrai téléchargement GitHub ; elle reste à confirmer. Le launcher n'est pas signé (avertissement SmartScreen possible).
 
 ## Site web
 
 Le site du jeu est publié à l'adresse <https://rudofficiel.github.io/Fanal-Voxel/> par GitHub Pages. Il vit dans `site/`, dans le même dépôt : un site statique (HTML, CSS, JavaScript) sans dépendance ni ressource externe, dans le thème du jeu (nuit d'encre, laiton, crème, police pixel, panneaux à coins dorés).
 
 - **Accueil animé** : la capture des lanternes célestes, une parallaxe, des lanternes qui montent (canvas) et la marée d'encre.
-- **Présentation** : le jeu et sa jauge d'encre, la lumière avec une scène que la lanterne du pointeur éclaire, le monde en cinq tableaux, une galerie de neuf captures du README avec visionneuse, puis le launcher.
+- **Présentation** : le jeu et sa jauge d'encre, la lumière avec une scène que la lanterne du pointeur éclaire, le monde en cinq tableaux (dont le coopératif local illustré par une capture actuelle), une galerie de neuf captures du README avec visionneuse, le launcher et une **FAQ** de neuf questions dépliables (compte, configuration, SmartScreen, mise à jour du launcher, multijoueur local, sauvegardes, désinstallation, jeu hors ligne, bugs).
 - **Bouton « Installer le launcher »** : il pointe sur `releases/latest/download/Fanal-Launcher-Windows.exe`, donc toujours sur la dernière version publiée. Quand l'API GitHub répond, la page affiche le numéro de version et la date de publication, et pointe directement sur les fichiers de cette release ; sinon, le lien `latest` reste valable.
 - **Police pixel** : `outils/site/police.py` fabrique `site/assets/fanal-pixel.ttf` depuis `src/font.rs` (mêmes glyphes et accents que le jeu, sans dépendance). `outils/site/images.py` prépare les WebP, l'image de partage et les icônes depuis `captures/`.
-- **Contrôles et publication** : `python3 outils/site/verifier.py` vérifie les ressources locales, les ancres, les liens du launcher et la fraîcheur de la police ; la CI le lance dans le job `qualite`. `.github/workflows/pages.yml` vérifie puis déploie `site/` sur GitHub Pages à chaque changement de `site/` sur `main`, ou à la main. Chaque release joint aussi une copie du site (`Fanal-site-<version>.zip`, fabriquée par `outils/paquets/site_zip.py`). Le mouvement réduit et l'absence de JavaScript sont pris en charge (contenu lisible, animations coupées).
+- **Contrôles et publication** : `python3 outils/site/verifier.py` vérifie les ressources locales, les ancres, les liens du launcher, la présence de la FAQ (au moins six questions) et la fraîcheur de la police ; la CI le lance dans le job `qualite`. `.github/workflows/pages.yml` vérifie puis déploie `site/` sur GitHub Pages à chaque changement de `site/` sur `main`, ou à la main. Chaque release joint aussi une copie du site (`Fanal-site-<version>.zip`, fabriquée par `outils/paquets/site_zip.py`). Le mouvement réduit et l'absence de JavaScript sont pris en charge (contenu lisible, animations coupées).
 
 ## Interface et premiers pas
 
@@ -266,9 +266,9 @@ Ce qui est synchronisé aujourd'hui : les avatars et leurs déplacements, les sa
 
 Ce qui **n'existe pas encore** : le jeu en ligne (hors réseau local). Le scénario robot `multi` (44 vérifications) relie deux robots — et un troisième invité — dans le même processus sur `127.0.0.1`, avec conteneurs, créatures, néfs, carillons, chantiers et découverte d'hôte, et vérifie aussi « Créer un serveur » depuis l'écran Héberger ; le scénario `coop` garde la séparation locale des joueurs et le menu. Les détails du protocole et des limites sont dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-![Écran Multijoueur](captures/v1.0.7-multijoueur.png)
+![Écran Multijoueur](captures/v1.4.3-multijoueur.png)
 
-*La capture montre l'écran Multijoueur de la v1.0.7, avant l'ajout des écrans Héberger et Rejoindre.*
+*L'écran Multijoueur : héberger un monde ou rejoindre un hôte sur le réseau local.*
 
 ## Développer et tester
 

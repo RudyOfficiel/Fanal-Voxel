@@ -1,4 +1,5 @@
-//! Interface du launcher : même police, même palette et mêmes panneaux que FANAL.
+//! Interface du launcher : même police, même palette que FANAL.
+//! Primitives sobres : surfaces plates, filets fins, boutons laiton ou contour.
 #[path = "../../src/font.rs"]
 mod font;
 use bytemuck::{Pod, Zeroable};
@@ -16,13 +17,13 @@ pub const fn hex(h: u32, a: f32) -> Col {
     ]
 }
 /// Palette du jeu : encre bleu nuit, laiton, crème.
-pub const INK: Col = hex(0x141a2b, 0.88);
-pub const INK2: Col = hex(0x1f2840, 0.92);
-pub const LINE: Col = hex(0x4a5778, 1.0);
-pub const BRASS: Col = hex(0xe0b566, 1.0);
 pub const CREAM: Col = hex(0xf6efe2, 1.0);
 pub const DIM: Col = hex(0xa9b0c4, 1.0);
+pub const BRASS: Col = hex(0xe0b566, 1.0);
 pub const TEAL: Col = hex(0x63d2c0, 1.0);
+pub const ERREUR: Col = hex(0xe08a6a, 1.0);
+/// Filet discret des listes et des cadres.
+pub const TRAIT: Col = hex(0x27344f, 1.0);
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -141,24 +142,12 @@ impl<'a> Ui<'a> {
         self.rect(x + 1.0, y + 1.0, 1.0, h - 2.0, c);
         self.rect(x + w - 1.0, y + 1.0, 1.0, h - 2.0, c);
     }
-    /// Panneau à coins coupés, liseré de laiton aux angles.
+    /// Panneau des fenêtres modales : surface pleine, filet de laiton en tête.
     pub fn panel(&mut self, x: f32, y: f32, w: f32, h: f32) {
-        self.rect(x + 2.0, y + 2.0, w, h, hex(0x05070d, 0.35));
-        self.rect(x + 1.0, y, w - 2.0, h, INK);
-        self.rect(x, y + 1.0, 1.0, h - 2.0, INK);
-        self.rect(x + w - 1.0, y + 1.0, 1.0, h - 2.0, INK);
-        self.frame(x + 2.0, y + 2.0, w - 4.0, h - 4.0, LINE);
-        for (cx, cy, sx, sy) in [
-            (x + 2.0, y + 2.0, 1.0, 1.0),
-            (x + w - 3.0, y + 2.0, -1.0, 1.0),
-            (x + 2.0, y + h - 3.0, 1.0, -1.0),
-            (x + w - 3.0, y + h - 3.0, -1.0, -1.0),
-        ] {
-            for i in 0..5 {
-                self.rect(cx + sx * i as f32, cy, 1.0, 1.0, BRASS);
-                self.rect(cx, cy + sy * i as f32, 1.0, 1.0, BRASS);
-            }
-        }
+        self.rect(x + 4.0, y + 5.0, w, h, hex(0x03050a, 0.45));
+        self.rect(x, y, w, h, hex(0x101929, 0.985));
+        self.frame(x, y, w, h, hex(0x35435f, 0.95));
+        self.rect(x, y, w, 2.0, BRASS);
     }
     pub fn width(&self, t: &str) -> f32 {
         t.chars()
@@ -166,10 +155,10 @@ impl<'a> Ui<'a> {
             .sum::<f32>()
             - 1.0
     }
-    /// y = haut des capitales.
-    pub fn text(&mut self, x: f32, y: f32, t: &str, c: Col) {
-        self.text_k(x, y, t, c, 1.0, true);
+    pub fn width_k(&self, t: &str, k: f32) -> f32 {
+        self.width(t) * k
     }
+    /// y = haut des capitales.
     pub fn text_k(&mut self, x: f32, y: f32, t: &str, c: Col, k: f32, shadow: bool) {
         if shadow {
             self.glyphs(x + k, y + k, t, [0.02, 0.03, 0.06, 0.7 * c[3]], k);
@@ -195,8 +184,8 @@ impl<'a> Ui<'a> {
             x += (g.2 + 1.0) * k;
         }
     }
-    /// Coupe un texte en lignes d'une largeur donnée, en respectant les retours à la ligne.
-    pub fn wrap(&self, t: &str, w: f32) -> Vec<String> {
+    /// Coupe un texte en lignes d'une largeur donnée, à l'échelle `k`.
+    pub fn wrap_k(&self, t: &str, w: f32, k: f32) -> Vec<String> {
         let mut v: Vec<String> = vec![];
         for para in t.split('\n') {
             if para.trim().is_empty() {
@@ -208,72 +197,82 @@ impl<'a> Ui<'a> {
             let indent = if para.starts_with("  ") { "  " } else { "" };
             let mut l = String::new();
             for m in para.split(' ').filter(|m| !m.is_empty()) {
-                let k = if l.is_empty() {
+                let essai = if l.is_empty() {
                     m.to_string()
                 } else {
                     format!("{l} {m}")
                 };
-                if !l.is_empty() && self.width(&k) > w {
+                if !l.is_empty() && self.width_k(&essai, k) > w {
                     v.push(std::mem::take(&mut l));
-                    l = format!("{indent}{m}");
-                    if indent.is_empty() {
-                        l = m.to_string();
-                    }
+                    l = if indent.is_empty() {
+                        m.to_string()
+                    } else {
+                        format!("{indent}{m}")
+                    };
                 } else {
-                    l = k;
+                    l = essai;
                 }
             }
             v.push(l);
         }
         v
     }
-    pub fn center(&mut self, x: f32, y: f32, t: &str, c: Col) {
-        let w = self.width(t);
-        self.text((x - w / 2.0).round(), y, t, c);
+    /// Tronque un texte avec « … » pour qu'il tienne dans `largeur` à l'échelle `k`.
+    pub fn ajuster(&self, t: &str, largeur: f32, k: f32) -> String {
+        if self.width_k(t, k) <= largeur {
+            return t.to_string();
+        }
+        let mut s = String::new();
+        for ch in t.chars() {
+            let essai = format!("{s}{ch}…");
+            if self.width_k(&essai, k) > largeur {
+                break;
+            }
+            s.push(ch);
+        }
+        format!("{}…", s.trim_end())
     }
-    pub fn right(&mut self, x: f32, y: f32, t: &str, c: Col) {
-        let w = self.width(t);
-        self.text(x - w, y, t, c);
+    pub fn center_k(&mut self, x: f32, y: f32, t: &str, c: Col, k: f32) {
+        let w = self.width_k(t, k);
+        self.text_k((x - w / 2.0).round(), y, t, c, k, false);
     }
     pub fn over(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
         let (mx, my) = self.mouse;
         mx >= x && my >= y && mx < x + w && my < y + h
     }
+    /// Bouton secondaire : contour fin, fond discret qui s'éclaire au survol.
     pub fn button(&mut self, x: f32, y: f32, w: f32, h: f32, t: &str, on: bool) -> bool {
         let hov = on && self.over(x, y, w, h);
-        self.rect(x, y, w, h, if hov { hex(0x2e3b5e, 0.96) } else { INK2 });
-        self.frame(x, y, w, h, if hov { BRASS } else { LINE });
-        if hov {
-            self.rect(x + 3.0, y + h / 2.0 - 1.0, 2.0, 2.0, BRASS);
-            self.rect(x + w - 5.0, y + h / 2.0 - 1.0, 2.0, 2.0, BRASS);
-        }
-        self.center(
-            x + w / 2.0,
-            y + (h - 7.0) / 2.0,
-            t,
-            if !on {
-                hex(0x6b7388, 1.0)
-            } else if hov {
-                BRASS
-            } else {
-                CREAM
-            },
-        );
+        let (fond, bord, texte) = if !on {
+            (hex(0x121b2d, 0.55), TRAIT, hex(0x5d6880, 1.0))
+        } else if hov {
+            (hex(0x1d2a45, 0.96), hex(0x7d8dae, 0.95), CREAM)
+        } else {
+            (hex(0x111a2c, 0.72), TRAIT, hex(0xdde1ec, 1.0))
+        };
+        self.rect(x, y, w, h, fond);
+        self.frame(x, y, w, h, bord);
+        self.center_k(x + w / 2.0, y + (h - 7.0 * 1.25) / 2.0, t, texte, 1.25);
+        hov && self.click
+    }
+    /// Bouton principal : laiton plein, texte sombre. Réservé à l'action première de l'écran.
+    pub fn bouton_or(&mut self, x: f32, y: f32, w: f32, h: f32, t: &str, on: bool) -> bool {
+        let hov = on && self.over(x, y, w, h);
+        let (fond, bord, texte) = if !on {
+            (hex(0x182134, 0.92), TRAIT, hex(0x5d6880, 1.0))
+        } else if hov {
+            (hex(0xf3d493, 1.0), hex(0xfff0c8, 1.0), hex(0x1a1307, 1.0))
+        } else {
+            (BRASS, hex(0xcaa052, 1.0), hex(0x1a1307, 1.0))
+        };
+        self.rect(x, y, w, h, fond);
+        self.frame(x, y, w, h, bord);
+        self.center_k(x + w / 2.0, y + (h - 7.0 * 1.25) / 2.0, t, texte, 1.25);
         hov && self.click
     }
     /// Vrai si la police du launcher possède un glyphe pour ce caractère.
     pub fn glyphe(c: char) -> bool {
         font::glyph(c).is_some()
-    }
-    /// Coupe un texte à `n` caractères pour les champs et les lignes courtes.
-    pub fn court(t: &str, n: usize) -> String {
-        if t.chars().count() <= n {
-            t.to_string()
-        } else {
-            let mut s: String = t.chars().take(n.saturating_sub(1)).collect();
-            s.push('…');
-            s
-        }
     }
 }
 
@@ -315,5 +314,19 @@ mod tests {
         assert_eq!((u.s, u.w, u.h), (1.0, 800.0, 450.0));
         let u = Ui::new(&a, 640, 360, (0.0, 0.0));
         assert_eq!((u.s, u.w, u.h), (1.0, 640.0, 360.0));
+    }
+
+    #[test]
+    fn textes_ajustes_et_coupes() {
+        let a = Atlas::new();
+        let ui = Ui::new(&a, 800, 450, (0.0, 0.0));
+        assert_eq!(ui.ajuster("court", 400.0, 1.0), "court");
+        let long = "Un titre beaucoup trop long pour la place disponible";
+        let ajuste = ui.ajuster(long, 100.0, 1.0);
+        assert!(ajuste.ends_with('…'));
+        assert!(ui.width(&ajuste) <= 100.0, "{}", ui.width(&ajuste));
+        let lignes = ui.wrap_k(long, 100.0, 1.2);
+        assert!(lignes.len() > 1);
+        assert!(lignes.iter().all(|l| ui.width_k(l, 1.2) <= 100.0));
     }
 }

@@ -5,7 +5,8 @@ Contrôles :
 - fichiers obligatoires présents (page, style, script, police, icônes, partage) ;
 - toutes les ressources locales citées par index.html et style.css existent ;
 - ancres internes valides et identifiants uniques ;
-- sections attendues présentes (#jeu, #lumiere, #monde, #galerie, #launcher) ;
+- sections attendues présentes (#jeu, #lumiere, #monde, #galerie, #launcher, #faq) ;
+- FAQ : au moins six questions dépliables (details.faq__item) ;
 - bouton « Installer le launcher » : lien vers la dernière release GitHub ;
 - aucune police, feuille de style ou script externe (le site reste autonome) ;
 - la police pixel correspond toujours à src/font.rs (relancer outils/site/police.py).
@@ -20,7 +21,8 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parents[2]
 SITE = RACINE / "site"
 LIEN_LAUNCHER = "https://github.com/RudyOfficiel/Fanal-Voxel/releases/latest/download/Fanal-Launcher-Windows.exe"
-SECTIONS = ("jeu", "lumiere", "monde", "galerie", "launcher")
+SECTIONS = ("jeu", "lumiere", "monde", "galerie", "launcher", "faq")
+QUESTIONS_FAQ_MIN = 6
 OBLIGATOIRES = (
     "index.html",
     "style.css",
@@ -47,6 +49,7 @@ class Page(HTMLParser):
         self.styles_inline: list[str] = []
         self.csp: list[str] = []
         self.boutons_galerie = 0
+        self.questions_faq = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = {cle: (valeur or "") for cle, valeur in attrs}
@@ -64,6 +67,8 @@ class Page(HTMLParser):
         if "data-image" in a:
             self.images_galerie.append(a["data-image"])
             self.boutons_galerie += 1
+        if tag == "details" and "faq__item" in a.get("class", "").split():
+            self.questions_faq += 1
         if a.get("style", "").strip():
             self.styles_inline.append(f"<{tag}> {a['style']}")
         if tag == "meta" and a.get("http-equiv", "").lower() == "content-security-policy":
@@ -142,6 +147,11 @@ def main() -> int:
         if not (SITE / image).is_file():
             erreurs.append(f"image de galerie introuvable : {image}")
 
+    if page.questions_faq < QUESTIONS_FAQ_MIN:
+        erreurs.append(
+            f"FAQ incomplète : {page.questions_faq} question(s) au lieu de {QUESTIONS_FAQ_MIN}"
+        )
+
     if page.externes_bloquants:
         erreurs.extend(f"ressource externe interdite : {x}" for x in page.externes_bloquants)
     if not page.csp:
@@ -211,7 +221,8 @@ def main() -> int:
     taille = sum(f.stat().st_size for f in SITE.rglob("*") if f.is_file())
     print(
         f"Site OK : {len(page.liens_launcher)} boutons vers la dernière release, "
-        f"{page.boutons_galerie} images de galerie, police à jour ({nb_glyphes} glyphes), "
+        f"{page.boutons_galerie} images de galerie, {page.questions_faq} questions FAQ, "
+        f"police à jour ({nb_glyphes} glyphes), "
         f"{taille / 1024:.0f} Ko."
     )
     return 0

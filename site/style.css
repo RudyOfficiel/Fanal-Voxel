@@ -1496,6 +1496,123 @@ code {
   text-decoration-color: var(--creme);
 }
 
+.telechargement__aide {
+  margin: 14px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--brume);
+}
+
+/* ---------- FAQ ---------- */
+
+.section--faq {
+  border-top: 1px solid rgba(224, 181, 102, .14);
+  background: linear-gradient(180deg, #0b1222 0%, var(--encre) 100%);
+}
+
+.faq {
+  max-width: 960px;
+  border-top: 1px solid rgba(169, 176, 196, .24);
+}
+
+.faq__item {
+  border-bottom: 1px solid rgba(169, 176, 196, .24);
+}
+
+.faq__item summary {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 24px;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 4px 14px;
+  list-style: none;
+  cursor: pointer;
+  transition: background var(--t);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.faq__item summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq__item summary:hover {
+  background: rgba(224, 181, 102, .05);
+}
+
+.faq__num {
+  font-family: var(--pixel);
+  font-size: 26px;
+  line-height: 1;
+  color: var(--laiton-sombre);
+}
+
+.faq__question {
+  font-family: var(--pixel);
+  font-size: 26px;
+  line-height: 1.22;
+  color: var(--creme);
+  transition: color var(--t);
+}
+
+.faq__item[open] .faq__question,
+.faq__item summary:hover .faq__question {
+  color: var(--laiton-vif);
+}
+
+.faq__signe {
+  position: relative;
+  justify-self: end;
+  width: 14px;
+  height: 14px;
+}
+
+.faq__signe::before,
+.faq__signe::after {
+  content: "";
+  position: absolute;
+  background: var(--laiton);
+  transition: transform var(--t);
+}
+
+.faq__signe::before {
+  top: 6px;
+  left: 0;
+  width: 14px;
+  height: 2px;
+}
+
+.faq__signe::after {
+  top: 0;
+  left: 6px;
+  width: 2px;
+  height: 14px;
+}
+
+.faq__item[open] .faq__signe::after {
+  transform: scaleY(0);
+}
+
+.faq__reponse {
+  padding: 0 40px 20px 60px;
+}
+
+.faq__reponse p {
+  max-width: 74ch;
+  margin: 0 0 .8em;
+  font-size: 16px;
+  line-height: 1.7;
+  color: #cfd5e3;
+}
+
+.faq__reponse p:last-child {
+  margin-bottom: 0;
+}
+
+.faq__reponse em {
+  font-style: normal;
+  color: var(--creme);
+}
+
 /* ---------- Pied de page ---------- */
 
 .pied {
@@ -1863,6 +1980,16 @@ body.visionneuse-ouverte {
 @media (max-width: 560px) {
   .galerie {
     grid-template-columns: 1fr;
+  }
+
+  .faq__item summary {
+    grid-template-columns: 32px minmax(0, 1fr) 20px;
+    gap: 8px;
+    padding: 14px 2px 12px;
+  }
+
+  .faq__reponse {
+    padding: 0 8px 18px 42px;
   }
 
   .bouton > img {

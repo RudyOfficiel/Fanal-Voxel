@@ -4,6 +4,7 @@
 mod archive;
 mod gfx;
 mod installation;
+mod maj;
 mod manifeste;
 mod profils;
 mod sha256;
@@ -33,7 +34,7 @@ use profils::{Profil, Profils, TEINTES};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
-use ui::{hex, Atlas, Ui, BRASS, CREAM, DIM, LINE, TEAL};
+use ui::{hex, Atlas, Ui, BRASS, CREAM, DIM, ERREUR, TEAL, TRAIT};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -96,6 +97,11 @@ struct Etat {
     tache: Option<mpsc::Receiver<MessageTache>>,
     statut: String,
     statut_ok: bool,
+    /// mise à jour du launcher : état affiché et téléchargement en cours
+    maj_etat: maj::EtatMaj,
+    maj_rx: Option<(String, mpsc::Receiver<Result<PathBuf, String>>)>,
+    /// faux pendant les captures hors écran : aucune requête ni écriture disque
+    auto_maj: bool,
 }
 impl Etat {
     fn charger() -> Etat {
@@ -149,6 +155,9 @@ impl Etat {
             tache: None,
             statut: String::new(),
             statut_ok: true,
+            maj_etat: maj::EtatMaj::Aucune,
+            maj_rx: None,
+            auto_maj: true,
         };
         e.choisir_version_defaut();
         e
@@ -224,15 +233,6 @@ impl Etat {
             (None, _) => "Jeu : versions indisponibles".into(),
             (Some(p), true) => format!("Jeu à jour · v{p}"),
             (Some(p), false) => format!("Jeu : v{p} disponible"),
-        }
-    }
-    /// Texte court de la version du launcher pour la barre du haut.
-    fn texte_launcher(&self, b: &Bilan) -> String {
-        match &b.launcher_publie {
-            Some(p) if !b.launcher_a_jour => {
-                format!("LAUNCHER {} · MAJ {p}", b.launcher_actuel)
-            }
-            _ => format!("LAUNCHER {}", b.launcher_actuel),
         }
     }
     /// Phrase de statut après une actualisation.
@@ -466,6 +466,103 @@ impl Etat {
             }
         }
     }
+    /// Lance le téléchargement de la mise à jour du launcher si le manifeste en annonce une.
+    /// Ne relance rien pour une version déjà en cours, prête ou en erreur.
+    fn verifier_maj_launcher(&mut self) {
+        if self.maj_rx.is_some() {
+            return;
+        }
+        let Some(p) = self.manifeste.launcher.clone() else {
+            return;
+        };
+        if manifeste::version_a_jour(env!("CARGO_PKG_VERSION"), &p.version) {
+            return;
+        }
+        if self.maj_etat.version() == Some(p.version.as_str()) {
+            return;
+        }
+        let version = p.version.clone();
+        self.maj_etat = maj::EtatMaj::Telechargement {
+            version: version.clone(),
+        };
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let res = maj::preparer(&p, &|_| {});
+            let _ = tx.send(res);
+        });
+        self.maj_rx = Some((version, rx));
+    }
+    /// Regarde si le téléchargement de la mise à jour du launcher a fini (sans attendre).
+    fn poll_maj(&mut self) {
+        let recu = match &self.maj_rx {
+            Some((_, rx)) => match rx.try_recv() {
+                Ok(r) => Some(r),
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Some(Err("Mise à jour du launcher interrompue.".into()))
+                }
+            },
+            None => return,
+        };
+        let Some((version, _)) = self.maj_rx.take() else {
+            return;
+        };
+        self.maj_etat = match recu {
+            Some(Ok(fichier)) => maj::EtatMaj::Prete { version, fichier },
+            Some(Err(message)) => maj::EtatMaj::Erreur { version, message },
+            None => maj::EtatMaj::Erreur {
+                version,
+                message: "Mise à jour du launcher interrompue.".into(),
+            },
+        };
+    }
+    /// Relance le téléchargement de la mise à jour après un échec.
+    fn reessayer_maj(&mut self) {
+        self.maj_etat = maj::EtatMaj::Aucune;
+        self.verifier_maj_launcher();
+    }
+    /// Vérifie encore le fichier téléchargé, puis passe la main au processus aide qui
+    /// remplacera ce launcher et le relancera.
+    fn installer_maj(&mut self) {
+        let (version, fichier) = match &self.maj_etat {
+            maj::EtatMaj::Prete { version, fichier } => (version.clone(), fichier.clone()),
+            _ => return,
+        };
+        let Some(p) = self
+            .manifeste
+            .launcher
+            .as_ref()
+            .filter(|l| l.version == version)
+            .cloned()
+        else {
+            self.maj_etat = maj::EtatMaj::Erreur {
+                version,
+                message: "Mise à jour absente de versions.json.".into(),
+            };
+            return;
+        };
+        if let Err(e) = maj::verifier_fichier(&fichier, &p) {
+            let _ = std::fs::remove_file(&fichier);
+            self.maj_etat = maj::EtatMaj::Erreur {
+                version,
+                message: e,
+            };
+            return;
+        }
+        match maj::lancer_installation(&fichier) {
+            Ok(()) => {
+                self.statut = format!("Redémarrage pour installer le launcher v{version}…");
+                self.statut_ok = true;
+                self.quitter = true;
+            }
+            Err(e) => {
+                self.maj_etat = maj::EtatMaj::Erreur {
+                    version,
+                    message: e,
+                };
+            }
+        }
+    }
     fn ouvrir_creation(&mut self) {
         self.creer_ouvert = true;
         self.form_nom.clear();
@@ -580,134 +677,123 @@ fn hasard(i: u32) -> f32 {
     (x ^ (x >> 16)) as f32 / u32::MAX as f32
 }
 
-/// Décor de nuit : ciel, étoiles, phare et faisceau, mer. Même esprit que l'écran de chargement.
+/// Décor de nuit calme : ciel profond, horizon discret et faisceau de phare qui
+/// balaie lentement le bord droit. Le contenu reste lisible par-dessus.
 fn fond(ui: &mut Ui, t: f32) {
     let (w, h) = (ui.w, ui.h);
-    let hz = (h * 0.66).round();
-    ui.grad(0.0, 0.0, w, hz, hex(0x060b17, 1.0), hex(0x1b2b4a, 1.0));
-    for i in 0..90u32 {
-        let x = (hasard(i) * w).floor();
-        let y = (hasard(i + 500) * (hz - 10.0)).floor();
-        let scint = 0.45 + 0.4 * ((t * 0.9 + i as f32 * 0.7).sin() * 0.5 + 0.5);
-        let c = if i % 11 == 0 {
-            hex(0xffe6a8, scint)
+    ui.grad(0.0, 0.0, w, h, hex(0x070c17, 1.0), hex(0x0c1526, 1.0));
+    // quelques étoiles fixes, très discrètes
+    for i in 0..22u32 {
+        let x = (hasard(i + 11) * w).floor();
+        let y = (hasard(i + 71) * h * 0.62).floor();
+        let a = 0.10 + 0.22 * hasard(i + 131);
+        let scint = if i % 5 == 0 {
+            0.7 + 0.3 * (t * 0.6 + i as f32).sin()
         } else {
-            hex(0xcfd8ee, scint * 0.8)
+            1.0
         };
-        let s = if i % 17 == 0 { 2.0 } else { 1.0 };
-        ui.rect(x, y, s, s, c);
+        ui.rect(x, y, 1.0, 1.0, hex(0xcfd8ee, a * scint));
     }
-    // halo de la lampe et faisceaux
-    let (lx, ly) = ((w * 0.83).round(), (hz - 70.0).round());
-    let puls = 0.10 + 0.035 * (t * 1.3).sin();
+    // source du phare hors écran à droite, et faisceau qui balaie lentement
+    let (px, py) = (w + 26.0, (h * 0.30).round());
+    let angle = 2.48 + 0.20 * (t * 0.22).sin();
+    let (dx, dy) = (angle.cos(), angle.sin());
+    let (nx, ny) = (-dy, dx);
+    let lon = 720.0f32;
+    let (ex, ey) = (px + dx * lon, py + dy * lon);
+    let puls = 0.028 + 0.009 * (t * 0.6).sin();
     ui.poly4(
         [
-            (lx, ly),
-            (lx + 240.0, ly - 48.0),
-            (lx + 240.0, ly + 34.0),
-            (lx, ly + 4.0),
-        ],
-        [
-            hex(0xffdf9a, puls * 2.2),
-            hex(0xffdf9a, 0.0),
-            hex(0xffdf9a, 0.0),
-            hex(0xffdf9a, puls * 1.4),
-        ],
-    );
-    ui.poly4(
-        [
-            (lx, ly),
-            (lx - 210.0, ly - 28.0),
-            (lx - 210.0, ly + 54.0),
-            (lx, ly + 4.0),
+            (px, py),
+            (ex + nx * 118.0, ey + ny * 118.0),
+            (ex - nx * 44.0, ey - ny * 44.0),
+            (px, py),
         ],
         [
             hex(0xffdf9a, puls * 1.7),
             hex(0xffdf9a, 0.0),
             hex(0xffdf9a, 0.0),
-            hex(0xffdf9a, puls),
+            hex(0xffdf9a, puls * 0.7),
         ],
     );
-    ui.rect(lx - 16.0, ly - 16.0, 32.0, 32.0, hex(0xffd76a, 0.10));
-    // mer
-    ui.grad(0.0, hz, w, h - hz, hex(0x172b43, 1.0), hex(0x070d18, 1.0));
-    ui.rect(0.0, hz - 1.0, w, 1.0, hex(0x5b7096, 0.65));
-    for i in 0..26u32 {
-        let y = hz + 5.0 + i as f32 * ((h - hz - 8.0) / 26.0);
-        let larg = 18.0 + hasard(i + 70) * 70.0;
-        let x = hasard(i + 140) * w;
-        ui.rect(x.round(), y.round(), larg, 1.0, hex(0x8aa0c4, 0.10));
-    }
-    // reflet de la lampe sur l'eau
-    for i in 0..9u32 {
-        let y = hz + 4.0 + i as f32 * 8.0;
-        let large = 18.0 - i as f32 * 1.4 + ((t * 1.7 + i as f32).sin() * 4.0);
+    ui.poly4(
+        [
+            (px, py),
+            (ex - nx * 26.0, ey - ny * 26.0),
+            (ex + nx * 56.0, ey + ny * 56.0),
+            (px, py),
+        ],
+        [
+            hex(0xffe8b0, puls * 0.9),
+            hex(0xffe8b0, 0.0),
+            hex(0xffe8b0, 0.0),
+            hex(0xffe8b0, puls * 0.45),
+        ],
+    );
+    // halo doux autour de la source
+    ui.rect(
+        w - 34.0,
+        py - 26.0,
+        60.0,
+        52.0,
+        hex(0xffd76a, 0.035 + 0.012 * (t * 0.8).sin()),
+    );
+    // horizon et reflets sur l'eau
+    let hz = (h * 0.80).round();
+    ui.grad(0.0, hz, w, h - hz, hex(0x0b1526, 0.82), hex(0x070d19, 0.95));
+    ui.rect(0.0, hz, w, 1.0, hex(0x32425f, 0.50));
+    for i in 0..7u32 {
+        let y = hz + 5.0 + i as f32 * 7.0;
+        let large = 34.0 - i as f32 * 3.0 + ((t * 0.9 + i as f32 * 1.3).sin() * 5.0);
         ui.rect(
-            (lx - large / 2.0 + (hasard(i + 300) - 0.5) * 10.0).round(),
+            (w - 110.0 - large / 2.0 + (hasard(i + 300) - 0.5) * 16.0).round(),
             y.round(),
-            large.max(3.0),
-            2.0,
-            hex(0xffd76a, 0.20 - i as f32 * 0.018),
+            large.max(6.0),
+            1.0,
+            hex(0xffd76a, 0.10 - i as f32 * 0.011),
         );
     }
-    // silhouette du phare (tour, galerie, lanterne, toit)
-    let (tx, ty) = (lx - 15.0, hz - 32.0);
-    ui.rect(tx, ty, 30.0, 64.0, hex(0x0a1120, 1.0));
-    ui.rect(tx + 3.0, ty + 8.0, 24.0, 6.0, hex(0x7a5526, 0.85));
-    ui.rect(tx + 4.0, ty + 24.0, 22.0, 5.0, hex(0x7a5526, 0.85));
-    ui.rect(tx - 3.0, ty - 4.0, 36.0, 5.0, hex(0x0a1120, 1.0));
-    ui.rect(tx + 4.0, ty - 17.0, 22.0, 13.0, hex(0x0f1a2e, 1.0));
-    ui.rect(tx + 7.0, ty - 14.0, 16.0, 9.0, hex(0xffe6a8, 0.95));
-    ui.rect(tx + 9.0, ty - 25.0, 12.0, 8.0, hex(0x0a1120, 1.0));
-    ui.rect(tx + 11.0, ty - 29.0, 8.0, 4.0, hex(0x0a1120, 1.0));
-    // rochers et premier plan
-    for i in 0..8u32 {
-        let x = w - 30.0 - i as f32 * 16.0;
-        let hh = 10.0 + hasard(i + 900) * 22.0;
-        ui.rect(x, hz + 26.0 - hh, 18.0, hh + 20.0, hex(0x080e1b, 1.0));
-    }
-    // bandes sombres en haut et en bas pour la lisibilité
-    ui.grad(0.0, 0.0, w, 54.0, hex(0x04070e, 0.55), hex(0x04070e, 0.0));
-    ui.grad(
-        0.0,
-        h - 54.0,
-        w,
-        54.0,
-        hex(0x04070e, 0.0),
-        hex(0x04070e, 0.65),
-    );
+}
+
+/// Petite lanterne pixelisée de la marque (12 × 16).
+fn lanterne(ui: &mut Ui, x: f32, y: f32, t: f32) {
+    let lueur = 0.09 + 0.035 * (t * 1.4).sin();
+    ui.rect(x - 3.0, y - 1.0, 18.0, 20.0, hex(0xffd76a, lueur));
+    ui.rect(x + 5.0, y, 2.0, 2.0, BRASS);
+    ui.rect(x + 2.0, y + 2.0, 8.0, 1.0, BRASS);
+    ui.rect(x + 1.0, y + 3.0, 10.0, 2.0, BRASS);
+    ui.rect(x + 2.0, y + 5.0, 1.0, 8.0, BRASS);
+    ui.rect(x + 9.0, y + 5.0, 1.0, 8.0, BRASS);
+    ui.rect(x + 3.0, y + 5.0, 6.0, 8.0, hex(0xffe6a8, 0.95));
+    ui.rect(x + 5.0, y + 6.0, 2.0, 6.0, CREAM);
+    ui.rect(x + 1.0, y + 13.0, 10.0, 2.0, BRASS);
+    ui.rect(x + 3.0, y + 15.0, 6.0, 1.0, BRASS);
 }
 
 fn avatar(ui: &mut Ui, x: f32, y: f32, taille: f32, p: &Profil, actif: bool) {
     let c = TEINTES[p.teinte as usize % TEINTES.len()].0;
     ui.rect(
-        x - 1.0,
-        y - 1.0,
-        taille + 2.0,
-        taille + 2.0,
-        hex(0x05070d, 0.9),
-    );
-    ui.rect(
         x,
         y,
         taille,
         taille,
-        [c[0] * 0.55, c[1] * 0.55, c[2] * 0.55, 1.0],
+        [c[0] * 0.42, c[1] * 0.42, c[2] * 0.42, 1.0],
     );
-    ui.frame(
-        x - 1.0,
-        y - 1.0,
-        taille + 2.0,
-        taille + 2.0,
-        if actif { BRASS } else { LINE },
-    );
+    ui.frame(x, y, taille, taille, if actif { BRASS } else { TRAIT });
     let initiale: String = p
         .nom
         .chars()
         .next()
         .map(|c| c.to_uppercase().to_string())
         .unwrap_or_default();
-    ui.center(x + taille / 2.0, y + (taille - 7.0) / 2.0, &initiale, CREAM);
+    let k = if taille >= 30.0 { 1.7 } else { 1.25 };
+    ui.center_k(
+        x + taille / 2.0,
+        y + (taille - 7.0 * k) / 2.0,
+        &initiale,
+        CREAM,
+        k,
+    );
 }
 
 /// Applique la molette à une liste quand le curseur est au-dessus et borne la position.
@@ -747,17 +833,19 @@ fn pager(ui: &mut Ui, x: f32, y: f32, scroll: usize, total: usize, max: usize) -
     }
     let scroll = scroll.min(haut);
     let mut n = None;
-    if ui.button(x, y, 36.0, 14.0, "Haut", scroll > 0) {
+    if ui.button(x, y, 38.0, 15.0, "Haut", scroll > 0) {
         n = Some(scroll - 1);
     }
-    if ui.button(x + 40.0, y, 36.0, 14.0, "Bas", scroll < haut) {
+    if ui.button(x + 42.0, y, 38.0, 15.0, "Bas", scroll < haut) {
         n = Some((scroll + 1).min(haut));
     }
-    ui.text(
-        x + 80.0,
+    ui.text_k(
+        x + 88.0,
         y + 4.0,
-        &format!("{}-{}", scroll + 1, (scroll + max).min(total)),
+        &format!("{}-{} sur {}", scroll + 1, (scroll + max).min(total), total),
         DIM,
+        1.05,
+        false,
     );
     n
 }
@@ -775,20 +863,17 @@ fn champ_saisie(
     secret: bool,
     t: f32,
 ) {
-    ui.rect(x, y, w, h, hex(0x0c1120, 0.95));
-    ui.frame(x, y, w, h, if focus { BRASS } else { LINE });
+    ui.rect(x, y, w, h, hex(0x0a1120, 0.95));
+    ui.frame(x, y, w, h, if focus { BRASS } else { TRAIT });
     let montre = if secret {
         "*".repeat(valeur.chars().count())
     } else {
         valeur.to_string()
     };
+    let k = 1.25;
+    let ty = y + (h - 7.0 * k) / 2.0;
     if montre.is_empty() && !focus {
-        ui.text(
-            x + 6.0,
-            y + (h - 7.0) / 2.0,
-            indice,
-            [0.55, 0.60, 0.72, 0.75],
-        );
+        ui.text_k(x + 7.0, ty, indice, hex(0x7b85a0, 0.85), k, false);
     } else {
         let curseur = focus && (t * 2.0) as i32 % 2 == 0;
         let s = if curseur {
@@ -796,12 +881,8 @@ fn champ_saisie(
         } else {
             montre
         };
-        ui.text(
-            x + 6.0,
-            y + (h - 7.0) / 2.0,
-            &Ui::court(&s, ((w - 12.0) / 5.0).max(4.0) as usize),
-            CREAM,
-        );
+        let texte = ui.ajuster(&s, w - 14.0, k);
+        ui.text_k(x + 7.0, ty, &texte, CREAM, k, false);
     }
 }
 
@@ -811,19 +892,20 @@ fn champ_saisie(
 
 fn ecran_creation(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
     let (w, h) = (ui.w, ui.h);
-    ui.rect(0.0, 0.0, w, h, hex(0x050912, 0.35));
-    let (pw, ph) = (372.0f32.min(w - 16.0), 286.0f32.min(h - 16.0));
+    ui.rect(0.0, 0.0, w, h, hex(0x04070e, 0.62));
+    let (pw, ph) = (392.0f32.min(w - 24.0), 292.0f32.min(h - 20.0));
     let (x, y) = ((w - pw) / 2.0, (h - ph) / 2.0);
     ui.panel(x, y, pw, ph);
-    ui.center(x + pw / 2.0, y + 14.0, "CRÉER VOTRE PROFIL", BRASS);
-    let expl = "Compte local sur ce PC. Aucun compte en ligne, aucune inscription.";
-    for (i, l) in ui.wrap(expl, pw - 36.0).iter().enumerate() {
-        ui.center(x + pw / 2.0, y + 28.0 + i as f32 * 10.0, l, DIM);
+    ui.text_k(x + 20.0, y + 18.0, "Créer un profil", CREAM, 2.0, false);
+    let expl = "Compte local sur ce PC. Aucune inscription en ligne.";
+    let expl_lignes = ui.wrap_k(expl, pw - 40.0, 1.1);
+    for (i, l) in expl_lignes.iter().enumerate() {
+        ui.text_k(x + 20.0, y + 42.0 + i as f32 * 12.0, l, DIM, 1.1, false);
     }
     // nom
-    let ny = y + 58.0;
-    ui.text(x + 18.0, ny, "Nom du joueur", DIM);
-    let nf = (x + 18.0, ny + 11.0, pw - 36.0, 20.0);
+    let ny = y + 42.0 + expl_lignes.len() as f32 * 12.0 + 4.0;
+    ui.text_k(x + 20.0, ny, "Nom du joueur", DIM, 1.05, false);
+    let nf = (x + 20.0, ny + 11.0, pw - 40.0, 22.0);
     if ui.click && ui.over(nf.0, nf.1, nf.2, nf.3) {
         e.focus = Champ::Nom;
     }
@@ -845,41 +927,67 @@ fn ecran_creation(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
         false,
         t,
     );
-    // couleurs
-    ui.text(x + 18.0, ny + 43.0, "Couleur", DIM);
-    for (i, (c, nom)) in TEINTES.iter().enumerate() {
-        let sx = x + 18.0 + i as f32 * 30.0;
-        let sy = ny + 56.0;
+    // couleur
+    let cy = ny + 44.0;
+    ui.text_k(x + 20.0, cy, "Couleur", DIM, 1.05, false);
+    for (i, (c, _)) in TEINTES.iter().enumerate() {
+        let sx = x + 20.0 + i as f32 * 30.0;
+        let sy = cy + 11.0;
         let hov = ui.over(sx, sy, 24.0, 20.0);
+        let choisie = e.form_teinte == i as u8;
         ui.rect(
             sx,
             sy,
             24.0,
             20.0,
-            [c[0] * 0.60, c[1] * 0.60, c[2] * 0.60, 1.0],
+            [c[0] * 0.52, c[1] * 0.52, c[2] * 0.52, 1.0],
         );
-        ui.frame(
-            sx,
-            sy,
-            24.0,
-            20.0,
-            if e.form_teinte == i as u8 || hov {
-                BRASS
-            } else {
-                LINE
-            },
-        );
+        let bord = if choisie {
+            BRASS
+        } else if hov {
+            hex(0x7d8dae, 0.95)
+        } else {
+            TRAIT
+        };
+        ui.frame(sx, sy, 24.0, 20.0, bord);
+        if choisie {
+            ui.rect(sx + 9.0, sy + 7.0, 6.0, 6.0, CREAM);
+        }
         if hov && ui.click {
             e.form_teinte = i as u8;
         }
-        if e.form_teinte == i as u8 {
-            ui.rect(sx + 9.0, sy + 7.0, 6.0, 6.0, CREAM);
-        }
-        let _ = nom;
     }
+    let nom_couleur = TEINTES[e.form_teinte as usize % TEINTES.len()].1;
+    ui.text_k(
+        x + 20.0 + TEINTES.len() as f32 * 30.0 + 6.0,
+        cy + 17.0,
+        nom_couleur,
+        DIM,
+        1.05,
+        false,
+    );
     // PIN
-    let py = ny + 86.0;
-    if ui.button(x + 18.0, py, 178.0, 18.0, "Code PIN (facultatif)", true) {
+    let py = cy + 42.0;
+    let pin_w = 160.0;
+    let pin_hov = ui.over(x + 20.0, py, pin_w, 22.0);
+    let pin_click = ui.click && pin_hov;
+    let (pfond, pbord, ptexte) = if e.form_pin_actif {
+        (hex(0x1d2a45, 0.96), BRASS, CREAM)
+    } else if pin_hov {
+        (hex(0x1d2a45, 0.96), hex(0x7d8dae, 0.95), CREAM)
+    } else {
+        (hex(0x111a2c, 0.72), TRAIT, hex(0xdde1ec, 1.0))
+    };
+    ui.rect(x + 20.0, py, pin_w, 22.0, pfond);
+    ui.frame(x + 20.0, py, pin_w, 22.0, pbord);
+    ui.center_k(
+        x + 20.0 + pin_w / 2.0,
+        py + (22.0 - 7.0 * 1.15) / 2.0,
+        "Code PIN (facultatif)",
+        ptexte,
+        1.15,
+    );
+    if pin_click {
         e.form_pin_actif = !e.form_pin_actif;
         if !e.form_pin_actif {
             e.form_pin.clear();
@@ -888,11 +996,7 @@ fn ecran_creation(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
         }
     }
     if e.form_pin_actif {
-        ui.frame(x + 18.0, py, 178.0, 18.0, BRASS);
-    }
-    if e.form_pin_actif {
-        ui.text(x + 18.0, py + 24.0, "Code PIN (4 à 8 chiffres)", DIM);
-        let pf = (x + 18.0, py + 35.0, 132.0, 20.0);
+        let pf = (x + 190.0, py, pw - 20.0 - 190.0, 22.0);
         if ui.click && ui.over(pf.0, pf.1, pf.2, pf.3) {
             e.focus = Champ::Pin;
         }
@@ -914,19 +1018,21 @@ fn ecran_creation(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
             true,
             t,
         );
-        ui.text(
-            x + 158.0,
-            py + 42.0,
-            "PIN local, ce n'est pas un mot de passe.",
+        ui.text_k(
+            x + 190.0,
+            py + 27.0,
+            "PIN local, pas un mot de passe.",
             DIM,
+            1.0,
+            false,
         );
     } else {
         for (i, l) in ui
-            .wrap("PIN local : protège ce profil sur ce PC.", 132.0)
+            .wrap_k("Protège ce profil sur ce PC.", pw - 20.0 - 190.0, 1.0)
             .iter()
             .enumerate()
         {
-            ui.text(x + 204.0, py + 3.0 + i as f32 * 10.0, l, DIM);
+            ui.text_k(x + 190.0, py + 3.0 + i as f32 * 10.0, l, DIM, 1.0, false);
         }
     }
     if inp.hit(KeyCode::Tab) {
@@ -937,24 +1043,23 @@ fn ecran_creation(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
         };
     }
     if !e.message.is_empty() {
-        ui.text(
-            x + 18.0,
-            y + ph - 52.0,
-            &Ui::court(&e.message, 56),
-            if e.message_ok {
-                TEAL
-            } else {
-                hex(0xe08a6a, 1.0)
-            },
+        let m = ui.ajuster(&e.message, pw - 40.0, 1.1);
+        ui.text_k(
+            x + 20.0,
+            y + ph - 55.0,
+            &m,
+            if e.message_ok { TEAL } else { ERREUR },
+            1.1,
+            false,
         );
     }
-    let by = y + ph - 32.0;
+    let by = y + ph - 36.0;
     let annuler = !e.profils.liste.is_empty();
     if ui.button(
-        x + 18.0,
+        x + 20.0,
         by,
-        150.0,
-        22.0,
+        136.0,
+        24.0,
         if annuler { "Annuler" } else { "Quitter" },
         true,
     ) {
@@ -965,285 +1070,362 @@ fn ecran_creation(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
             e.quitter = true;
         }
     }
-    let creer = ui.button(x + pw - 168.0, by, 150.0, 22.0, "Créer le profil", true)
+    let creer = ui.bouton_or(x + pw - 172.0, by, 152.0, 24.0, "Créer le profil", true)
         || inp.hit(KeyCode::Enter);
     if creer {
         e.creer_profil();
     }
-    // petite note de bas de panneau
-    ui.center(
-        x + pw / 2.0,
-        y + ph + 12.0,
-        "FANAL · launcher local",
-        [0.80, 0.84, 0.93, 0.55],
-    );
 }
 
 // ---------------------------------------------------------------------------
-// Barre latérale
+// Rail de navigation, cadre principal et bandeau de mise à jour
 // ---------------------------------------------------------------------------
 
+const RAIL_W: f32 = 144.0;
+
+/// Zone principale à droite du rail : en-tête en haut, contenu sous le bandeau éventuel.
+#[derive(Clone, Copy)]
+struct Cadre {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    contenu: f32,
+}
+impl Cadre {
+    fn neuf(ui: &Ui) -> Cadre {
+        let x = RAIL_W + 18.0;
+        let y = 20.0;
+        Cadre {
+            x,
+            y,
+            w: ui.w - x - 18.0,
+            h: ui.h - y - 18.0,
+            contenu: y + 38.0,
+        }
+    }
+    fn bas(&self) -> f32 {
+        self.y + self.h
+    }
+}
+
+fn filet(ui: &mut Ui, x: f32, y: f32, w: f32) {
+    ui.rect(x, y, w, 1.0, TRAIT);
+}
+
+/// Titre de détail sur une ou deux lignes maximum ; renvoie l'ordonnée sous le titre.
+fn titre_detail(ui: &mut Ui, x: f32, y: f32, t: &str, w: f32) -> f32 {
+    let k = 1.6;
+    let mut lignes = ui.wrap_k(t, w, k);
+    if lignes.len() > 2 {
+        lignes.truncate(2);
+        lignes[1] = ui.ajuster(&format!("{}…", lignes[1]), w, k);
+    }
+    let mut yy = y;
+    for l in &lignes {
+        ui.text_k(x, yy, l, CREAM, k, false);
+        yy += 17.0;
+    }
+    yy
+}
+
 fn barre_laterale(ui: &mut Ui, e: &mut Etat, t: f32) {
-    let w = ui.w;
-    ui.rect(0.0, 0.0, w, 46.0, hex(0x070c18, 0.72));
-    ui.rect(0.0, 46.0, w, 1.0, hex(0x4a5778, 0.55));
+    let h = ui.h;
+    ui.rect(0.0, 0.0, RAIL_W, h, hex(0x060a14, 0.94));
+    ui.rect(RAIL_W - 1.0, 0.0, 1.0, h, hex(0x1e2a44, 0.95));
     // marque
+    lanterne(ui, 16.0, 18.0, t);
+    ui.text_k(38.0, 20.0, "FANAL", CREAM, 1.9, false);
+    let ligne = format!("Launcher v{}", env!("CARGO_PKG_VERSION"));
+    ui.text_k(16.0, 44.0, &ligne, DIM, 1.05, false);
     let bilan = e.bilan();
-    let txt_launcher = e.texte_launcher(&bilan);
-    ui.text_k(18.0, 11.0, "FANAL", BRASS, 1.7, true);
-    ui.text(95.0, 11.0, "veilleur de nuit", [0.62, 0.68, 0.82, 0.80]);
-    ui.text(
-        95.0,
-        21.0,
-        &txt_launcher,
-        if bilan.launcher_a_jour { DIM } else { BRASS },
-    );
-    // pastille de la lampe
-    let puls = 0.55 + 0.35 * (t * 1.8).sin();
-    ui.rect(
-        95.0 + ui.width("veilleur de nuit") + 4.0,
-        13.0,
-        4.0,
-        4.0,
-        hex(0xffd76a, puls),
-    );
+    if !bilan.launcher_a_jour {
+        ui.rect(16.0 + ui.width_k(&ligne, 1.05) + 6.0, 46.0, 4.0, 4.0, BRASS);
+    }
     // onglets
-    let labels = [
+    let pret = e.profils.actif().is_some() && !e.creer_ouvert;
+    let mut y = 88.0;
+    for (onglet, label) in [
         (Onglet::Jouer, "Jouer"),
         (Onglet::Actualites, "Actualités"),
         (Onglet::Profils, "Profils"),
-    ];
-    let mut x = (95.0 + ui.width(&txt_launcher) + 14.0).max(228.0);
-    for (onglet, label) in labels {
-        let bw = ui.width(label) + 24.0;
-        let actif = e.onglet == onglet && e.profils.actif().is_some() && !e.creer_ouvert;
-        let hov = ui.over(x, 14.0, bw, 20.0) && e.profils.actif().is_some() && !e.creer_ouvert;
-        ui.rect(
-            x,
-            14.0,
-            bw,
-            20.0,
-            if actif {
-                hex(0x2e3b5e, 0.96)
-            } else if hov {
-                hex(0x24304e, 0.9)
-            } else {
-                hex(0x10182a, 0.55)
-            },
-        );
-        ui.frame(
-            x,
-            14.0,
-            bw,
-            20.0,
-            if actif {
-                BRASS
-            } else if hov {
-                LINE
-            } else {
-                hex(0x2a3450, 0.8)
-            },
-        );
-        ui.center(
-            x + bw / 2.0,
-            21.0,
+    ] {
+        let actif = e.onglet == onglet && pret;
+        let hov = pret && ui.over(0.0, y - 6.0, RAIL_W, 28.0);
+        if actif {
+            ui.rect(0.0, y - 3.0, 2.0, 16.0, BRASS);
+            ui.rect(2.0, y - 6.0, RAIL_W - 3.0, 28.0, hex(0x121c2e, 0.88));
+        } else if hov {
+            ui.rect(2.0, y - 6.0, RAIL_W - 3.0, 28.0, hex(0x0c1424, 0.75));
+        }
+        ui.text_k(
+            18.0,
+            y,
             label,
             if actif || hov { CREAM } else { DIM },
+            1.4,
+            false,
         );
-        if hov && ui.click && e.profils.actif().is_some() && !e.creer_ouvert {
+        if hov && ui.click && pret {
             e.onglet = onglet;
             e.message.clear();
         }
-        x += bw + 6.0;
+        y += 30.0;
     }
-    // profil actif à droite
+    // profil actif en bas du rail
+    ui.rect(14.0, h - 54.0, RAIL_W - 28.0, 1.0, TRAIT);
     if let Some(p) = e.profils.actif().cloned() {
-        let nom = Ui::court(&p.nom, 16);
-        let bw = 28.0 + ui.width(&nom) + (if p.pin_hash.is_empty() { 0.0 } else { 26.0 });
-        let x = w - bw - 14.0;
-        ui.rect(x, 10.0, bw, 26.0, hex(0x0c1120, 0.85));
-        ui.frame(x, 10.0, bw, 26.0, LINE);
-        avatar(ui, x + 5.0, 14.0, 18.0, &p, true);
-        ui.text(x + 29.0, 20.0, &nom, CREAM);
-        if !p.pin_hash.is_empty() {
-            ui.text(x + 29.0 + ui.width(&nom) + 6.0, 20.0, "PIN", BRASS);
+        avatar(ui, 14.0, h - 42.0, 24.0, &p, true);
+        let nom = ui.ajuster(&p.nom, RAIL_W - 52.0, 1.2);
+        ui.text_k(46.0, h - 41.0, &nom, CREAM, 1.2, false);
+        let (statut, col) = if p.pin_hash.is_empty() {
+            ("Profil actif", DIM)
+        } else {
+            ("Code PIN actif", BRASS)
+        };
+        ui.text_k(46.0, h - 28.0, statut, col, 1.0, false);
+    } else {
+        ui.text_k(16.0, h - 36.0, "Aucun profil actif", DIM, 1.05, false);
+    }
+}
+
+/// Bandeau de mise à jour du launcher sous l'en-tête. Renvoie la hauteur consommée.
+fn bandeau_maj(ui: &mut Ui, e: &mut Etat, x: f32, y: f32, w: f32) -> f32 {
+    let etat = e.maj_etat.clone();
+    if etat == maj::EtatMaj::Aucune {
+        return 0.0;
+    }
+    ui.rect(x, y, w, 28.0, hex(0xe0b566, 0.07));
+    ui.rect(x, y, 2.0, 28.0, BRASS);
+    match etat {
+        maj::EtatMaj::Aucune => {}
+        maj::EtatMaj::Telechargement { version } => {
+            let t = ui.ajuster(
+                &format!("Mise à jour du launcher v{version} : téléchargement en arrière-plan…"),
+                w - 20.0,
+                1.1,
+            );
+            ui.text_k(x + 10.0, y + 10.0, &t, hex(0xe6dcc4, 1.0), 1.1, false);
+        }
+        maj::EtatMaj::Prete { version, .. } => {
+            let bw = 190.0;
+            let t = ui.ajuster(&format!("Launcher v{version} prêt."), w - bw - 22.0, 1.15);
+            ui.text_k(x + 10.0, y + 10.0, &t, CREAM, 1.15, false);
+            if ui.bouton_or(
+                x + w - bw - 5.0,
+                y + 3.0,
+                bw,
+                22.0,
+                "Redémarrer et installer",
+                true,
+            ) {
+                e.installer_maj();
+            }
+        }
+        maj::EtatMaj::Erreur {
+            version: _,
+            message,
+        } => {
+            let bw = 78.0;
+            let t = ui.ajuster(&message, w - bw - 24.0, 1.05);
+            ui.text_k(x + 10.0, y + 11.0, &t, ERREUR, 1.05, false);
+            if ui.button(x + w - bw - 5.0, y + 4.0, bw, 20.0, "Réessayer", true) {
+                e.reessayer_maj();
+            }
         }
     }
+    34.0
 }
 
 // ---------------------------------------------------------------------------
 // Onglet Profils (liste, verrouillage, code PIN)
 // ---------------------------------------------------------------------------
 
-fn ecran_profils(ui: &mut Ui, e: &mut Etat, inp: &Entrees, _t: f32) {
-    let (w, h) = (ui.w, ui.h);
-    let (x, y, pw, ph) = (16.0, 58.0, w - 32.0, h - 74.0);
-    ui.panel(x, y, pw, ph);
-    ui.text(x + 16.0, y + 14.0, "PROFILS LOCAUX", BRASS);
-    // liste à gauche, défilante au-delà de la hauteur disponible
-    let lx = x + 14.0;
-    let lw = 226.0f32.min((pw - 40.0) * 0.48);
-    let bas_liste = y + ph - 44.0;
-    let maxp = (((bas_liste - (y + 38.0)) / 35.0).floor() as usize) + 1;
+fn ecran_profils(ui: &mut Ui, e: &mut Etat, inp: &Entrees, _t: f32, c: Cadre) {
+    let (x, y, w, bas) = (c.x, c.y, c.w, c.bas());
+    ui.text_k(x, y, "Profils", CREAM, 2.2, false);
     let total = e.profils.liste.len();
-    if total > maxp {
-        ui.right(
-            x + pw - 16.0 - 122.0,
-            y + 14.0,
-            &format!("{total} profil(s)"),
-            DIM,
-        );
-        if let Some(n) = pager(
-            ui,
-            x + pw - 16.0 - 112.0,
-            y + 8.0,
-            e.scroll_profils,
-            total,
-            maxp,
-        ) {
+    let info = if total > 12 {
+        format!("{total} profils")
+    } else {
+        format!("{total} profil(s) · 12 au plus")
+    };
+    let info = ui.ajuster(&info, w, 1.05);
+    ui.text_k(
+        x + w - ui.width_k(&info, 1.05),
+        y + 4.0,
+        &info,
+        DIM,
+        1.05,
+        false,
+    );
+    filet(ui, x, y + 27.0, w);
+
+    let cy = c.contenu;
+    let zone_bas = bas - 16.0;
+    let lw = (w * 0.34).clamp(170.0, 214.0);
+    let dx = x + lw + 16.0;
+    let dw = x + w - dx;
+    let rh = 42.0;
+    let pas = 46.0;
+    let capacite = (((zone_bas - 24.0 - cy) / pas).floor() as usize).max(1);
+    let (maxp, pager_y) = if total > capacite {
+        (
+            (((zone_bas - 24.0 - 20.0 - cy) / pas).floor() as usize).max(1),
+            Some(zone_bas - 20.0),
+        )
+    } else {
+        (capacite, None)
+    };
+    if let Some(py) = pager_y {
+        if let Some(n) = pager(ui, x, py, e.scroll_profils, total, maxp) {
             e.scroll_profils = n;
         }
-    } else {
-        ui.right(
-            x + pw - 16.0,
-            y + 14.0,
-            &format!("{total} profil(s) · 12 au plus"),
-            DIM,
-        );
     }
-    ui.rect(x + 12.0, y + 28.0, pw - 24.0, 1.0, LINE);
     defiler(
         inp,
-        lx,
-        y + 38.0,
+        x,
+        cy,
         lw,
-        bas_liste - (y + 38.0),
+        (zone_bas - 24.0 - cy).max(1.0),
         &mut e.scroll_profils,
         total,
         maxp,
     );
-    let mut py = y + 38.0;
     let mut choisir: Option<String> = None;
     let debut = e.scroll_profils.min(total.saturating_sub(maxp));
-    for p in e.profils.liste.iter().skip(debut).take(maxp) {
+    for (i, p) in e.profils.liste.iter().skip(debut).take(maxp).enumerate() {
+        let ry = cy + i as f32 * pas;
         let actif = e.profils.actif.as_deref() == Some(p.id.as_str());
-        let hov = ui.over(lx, py, lw, 32.0);
-        ui.rect(
-            lx,
-            py,
-            lw,
-            32.0,
-            if actif {
-                hex(0x26324f, 0.96)
-            } else if hov {
-                hex(0x1c2740, 0.94)
-            } else {
-                hex(0x101828, 0.72)
-            },
-        );
-        ui.frame(
-            lx,
-            py,
-            lw,
-            32.0,
-            if actif {
-                BRASS
-            } else if hov {
-                LINE
-            } else {
-                hex(0x2a3450, 0.8)
-            },
-        );
-        avatar(ui, lx + 7.0, py + 6.0, 20.0, p, actif);
-        ui.text(lx + 34.0, py + 7.0, &Ui::court(&p.nom, 20), CREAM);
+        let hov = ui.over(x, ry, lw, rh);
+        if actif {
+            ui.rect(x, ry, lw, rh, hex(0x16233b, 0.95));
+            ui.rect(x, ry, 2.0, rh, BRASS);
+        } else if hov {
+            ui.rect(x, ry, lw, rh, hex(0x101a2d, 0.8));
+        }
+        filet(ui, x, ry + rh, lw);
+        avatar(ui, x + 9.0, ry + 8.0, 26.0, p, actif);
+        let nom = ui.ajuster(&p.nom, lw - 48.0, 1.3);
+        ui.text_k(x + 43.0, ry + 8.0, &nom, CREAM, 1.3, false);
         let info = match &p.derniere_version {
             Some(v) => format!("dernière version : {v}"),
             None => format!("créé le {}", p.cree),
         };
-        ui.text(lx + 34.0, py + 19.0, &info, DIM);
+        let info = ui.ajuster(&info, lw - 48.0, 1.0);
+        ui.text_k(x + 43.0, ry + 24.0, &info, DIM, 1.0, false);
         if !p.pin_hash.is_empty() {
-            ui.text(lx + lw - 28.0, py + 7.0, "PIN", BRASS);
+            ui.text_k(
+                x + lw - 8.0 - ui.width_k("PIN", 1.0),
+                ry + 10.0,
+                "PIN",
+                BRASS,
+                1.0,
+                false,
+            );
         }
         if hov && ui.click && !actif {
             choisir = Some(p.id.clone());
         }
-        py += 35.0;
     }
     if let Some(id) = choisir {
         e.choisir_profil(&id);
     }
-    // détail à droite
-    let dx = lx + lw + 14.0;
-    let dw = x + pw - 14.0 - dx;
+    // détail du profil actif à droite
+    let limite = zone_bas - 36.0;
     if let Some(p) = e.profils.actif().cloned() {
-        avatar(ui, dx, y + 40.0, 34.0, &p, true);
-        ui.text(dx + 44.0, y + 42.0, &p.nom, CREAM);
-        ui.text(
-            dx + 44.0,
-            y + 55.0,
-            &format!("Profil local · créé le {}", p.cree),
-            DIM,
-        );
-        let mut ly = y + 88.0;
-        ui.text(dx, ly, "Mondes et réglages séparés", BRASS);
-        ly += 13.0;
-        let chemin = format!("profils/{}/mondes", p.id);
-        for l in ui.wrap(&format!("Dossier : {chemin}"), dw) {
-            ui.text(dx, ly, &l, DIM);
+        avatar(ui, dx, cy, 40.0, &p, true);
+        let nom = ui.ajuster(&p.nom, dw - 52.0, 1.8);
+        ui.text_k(dx + 52.0, cy + 2.0, &nom, CREAM, 1.8, false);
+        let sous = format!("Profil local · créé le {}", p.cree);
+        let sous = ui.ajuster(&sous, dw - 52.0, 1.05);
+        ui.text_k(dx + 52.0, cy + 23.0, &sous, DIM, 1.05, false);
+        let mut ly = cy + 56.0;
+        ui.rect(dx, ly - 10.0, 28.0, 2.0, BRASS);
+        ui.text_k(dx, ly, "Mondes et réglages séparés", CREAM, 1.2, false);
+        ly += 17.0;
+        let chemin = format!("Dossier : profils/{}/mondes", p.id);
+        for l in ui.wrap_k(&chemin, dw, 1.05) {
+            if ly > limite {
+                break;
+            }
+            ui.text_k(dx, ly, &l, DIM, 1.05, false);
+            ly += 11.0;
+        }
+        ly += 4.0;
+        let texte = "Chaque profil garde ses propres mondes, réglages, photos et sons. Le launcher transmet ce dossier au jeu au lancement (FANAL_MONDES).";
+        for l in ui.wrap_k(texte, dw, 1.05) {
+            if ly > limite {
+                break;
+            }
+            ui.text_k(dx, ly, &l, DIM, 1.05, false);
             ly += 11.0;
         }
         ly += 5.0;
-        let texte = "Chaque profil garde ses propres mondes, réglages, photos et sons. Le launcher transmet ce dossier au jeu au lancement (FANAL_MONDES).";
-        for l in ui.wrap(texte, dw) {
-            ui.text(dx, ly, &l, DIM);
-            ly += 11.0;
-        }
-        ly += 6.0;
         let pin_txt = if p.pin_hash.is_empty() {
             "Aucun code PIN : ce profil s'ouvre directement."
         } else {
             "Code PIN actif. Il verrouille l'accès au profil sur ce PC ; ce n'est pas un mot de passe fort."
         };
-        for l in ui.wrap(pin_txt, dw) {
-            ui.text(dx, ly, &l, DIM);
+        for l in ui.wrap_k(pin_txt, dw, 1.05) {
+            if ly > limite {
+                break;
+            }
+            ui.text_k(dx, ly, &l, DIM, 1.05, false);
             ly += 11.0;
         }
-        ui.text(
-            dx,
-            ly + 4.0,
-            &format!(
+        if ly + 11.0 <= limite {
+            let derniere = format!(
                 "Dernière version jouée : {}",
                 p.derniere_version.as_deref().unwrap_or("aucune")
-            ),
-            DIM,
-        );
+            );
+            let derniere = ui.ajuster(&derniere, dw, 1.05);
+            ui.text_k(
+                dx,
+                ly + 3.0,
+                &derniere,
+                if p.derniere_version.is_some() {
+                    hex(0xdde1ec, 1.0)
+                } else {
+                    DIM
+                },
+                1.05,
+                false,
+            );
+        }
     } else {
-        ui.text(dx, y + 46.0, "Choisissez un profil pour jouer.", CREAM);
+        ui.text_k(
+            dx,
+            cy + 4.0,
+            "Choisissez un profil pour jouer.",
+            CREAM,
+            1.3,
+            false,
+        );
         let texte = "Sélectionnez un profil dans la liste. S'il possède un code PIN, le launcher le demandera. Chaque profil a ses propres mondes.";
-        let mut ly = y + 64.0;
-        for l in ui.wrap(texte, dw) {
-            ui.text(dx, ly, &l, DIM);
+        let mut ly = cy + 24.0;
+        for l in ui.wrap_k(texte, dw, 1.05) {
+            ui.text_k(dx, ly, &l, DIM, 1.05, false);
             ly += 11.0;
         }
     }
-    // actions
-    let by = y + ph - 34.0;
-    if ui.button(x + 14.0, by, 126.0, 22.0, "Nouveau profil", true) {
+    // actions en bas
+    let by = zone_bas - 24.0;
+    if ui.bouton_or(x, by, 128.0, 24.0, "Nouveau profil", true) {
         e.ouvrir_creation();
     }
-    if e.profils.actif().is_some() && ui.button(x + 146.0, by, 108.0, 22.0, "Verrouiller", true) {
+    if e.profils.actif().is_some() && ui.button(x + 138.0, by, 100.0, 24.0, "Verrouiller", true) {
         e.verrouiller();
     }
     if !e.message.is_empty() {
-        ui.right(
-            x + pw - 16.0,
-            by + 8.0,
-            &Ui::court(&e.message, 46),
-            if e.message_ok {
-                TEAL
-            } else {
-                hex(0xe08a6a, 1.0)
-            },
+        let m = ui.ajuster(&e.message, w, 1.05);
+        ui.text_k(
+            x,
+            bas - 10.0,
+            &m,
+            if e.message_ok { TEAL } else { ERREUR },
+            1.05,
+            false,
         );
     }
 }
@@ -1257,15 +1439,23 @@ fn fenetre_pin(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
         return;
     };
     let (w, h) = (ui.w, ui.h);
-    ui.rect(0.0, 0.0, w, h, hex(0x04070e, 0.62));
-    let (pw, ph) = (300.0f32.min(w - 20.0), 146.0);
+    ui.rect(0.0, 0.0, w, h, hex(0x04070e, 0.68));
+    let (pw, ph) = (318.0f32.min(w - 24.0), 160.0);
     let (x, y) = ((w - pw) / 2.0, (h - ph) / 2.0);
     ui.panel(x, y, pw, ph);
-    ui.center(x + pw / 2.0, y + 14.0, "PROFIL VERROUILLÉ", BRASS);
-    avatar(ui, x + 18.0, y + 32.0, 24.0, &p, true);
-    ui.text(x + 50.0, y + 36.0, &Ui::court(&p.nom, 22), CREAM);
-    ui.text(x + 50.0, y + 48.0, "Entrez le code PIN", DIM);
-    let f = (x + 18.0, y + 66.0, pw - 36.0, 20.0);
+    ui.text_k(x + 18.0, y + 16.0, "Profil verrouillé", CREAM, 1.8, false);
+    avatar(ui, x + 18.0, y + 38.0, 28.0, &p, true);
+    let nom = ui.ajuster(&p.nom, pw - 72.0, 1.3);
+    ui.text_k(x + 54.0, y + 40.0, &nom, CREAM, 1.3, false);
+    ui.text_k(
+        x + 54.0,
+        y + 54.0,
+        "Entrez le code PIN pour continuer.",
+        DIM,
+        1.0,
+        false,
+    );
+    let f = (x + 18.0, y + 74.0, pw - 36.0, 22.0);
     if ui.click && ui.over(f.0, f.1, f.2, f.3) {
         e.focus = Champ::Code;
     }
@@ -1275,32 +1465,30 @@ fn fenetre_pin(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
     }
     champ_saisie(ui, f.0, f.1, f.2, f.3, &e.code, "Code PIN", true, true, t);
     if !e.message.is_empty() {
-        ui.text(
-            x + 18.0,
-            y + 92.0,
-            &Ui::court(&e.message, 42),
-            hex(0xe08a6a, 1.0),
-        );
+        let m = ui.ajuster(&e.message, pw - 36.0, 1.05);
+        ui.text_k(x + 18.0, y + 102.0, &m, ERREUR, 1.05, false);
     } else {
-        ui.text(
+        ui.text_k(
             x + 18.0,
-            y + 92.0,
+            y + 102.0,
             "PIN local : protège le profil sur ce PC.",
-            [0.66, 0.72, 0.84, 0.8],
+            DIM,
+            1.05,
+            false,
         );
     }
-    if ui.button(x + 18.0, y + ph - 34.0, 120.0, 22.0, "Annuler", true) || inp.hit(KeyCode::Escape)
+    if ui.button(x + 18.0, y + ph - 34.0, 110.0, 24.0, "Annuler", true) || inp.hit(KeyCode::Escape)
     {
         e.profil_en_attente = None;
         e.code.clear();
         e.message.clear();
         e.focus = Champ::Nom;
     }
-    if ui.button(
-        x + pw - 138.0,
+    if ui.bouton_or(
+        x + pw - 136.0,
         y + ph - 34.0,
-        120.0,
-        22.0,
+        118.0,
+        24.0,
         "Déverrouiller",
         true,
     ) || inp.hit(KeyCode::Enter)
@@ -1313,146 +1501,147 @@ fn fenetre_pin(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
 // Onglet Jouer : liste des versions (manifeste + versions installées) et notes
 // ---------------------------------------------------------------------------
 
-fn ecran_jouer(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
-    let (w, h) = (ui.w, ui.h);
-    let (x, y, pw, ph) = (16.0, 58.0, w - 32.0, h - 74.0);
-    ui.panel(x, y, pw, ph);
-    ui.text(x + 16.0, y + 14.0, "JOUER", BRASS);
+fn ecran_jouer(ui: &mut Ui, e: &mut Etat, inp: &Entrees, c: Cadre) {
+    let (x, y, w, bas) = (c.x, c.y, c.w, c.bas());
     let bilan = e.bilan();
-    ui.text(
-        x + 76.0,
-        y + 14.0,
-        &e.texte_jeu(&bilan),
-        if bilan.jeu_publie.is_some() && bilan.jeu_a_jour {
-            TEAL
-        } else if bilan.jeu_publie.is_some() {
-            BRASS
-        } else {
-            DIM
-        },
-    );
-    if ui.button(x + pw - 104.0, y + 8.0, 88.0, 18.0, "Actualiser", true) || inp.hit(KeyCode::F5) {
+    ui.text_k(x, y, "Jouer", CREAM, 2.2, false);
+    let bw = 80.0;
+    if ui.button(x + w - bw, y - 4.0, bw, 22.0, "Actualiser", true) || inp.hit(KeyCode::F5) {
         e.lancer_actualisation();
     }
-    if let Some(p) = e.profils.actif().cloned() {
-        ui.right(
-            x + pw - 116.0,
-            y + 14.0,
-            &format!("Profil : {}", Ui::court(&p.nom, 18)),
-            CREAM,
-        );
-    }
-    ui.rect(x + 12.0, y + 30.0, pw - 24.0, 1.0, LINE);
-    if !e.statut.is_empty() {
-        ui.text(
-            x + 16.0,
-            y + 36.0,
-            &Ui::court(&e.statut, 90),
-            if e.statut_ok { DIM } else { hex(0xe08a6a, 1.0) },
-        );
-    }
+    let statut_jeu = e.texte_jeu(&bilan);
+    let col_jeu = if bilan.jeu_publie.is_some() && bilan.jeu_a_jour {
+        TEAL
+    } else if bilan.jeu_publie.is_some() {
+        BRASS
+    } else {
+        DIM
+    };
+    let sj = ui.ajuster(&statut_jeu, w - bw - 22.0, 1.05);
+    ui.text_k(
+        x + w - bw - 12.0 - ui.width_k(&sj, 1.05),
+        y + 3.0,
+        &sj,
+        col_jeu,
+        1.05,
+        false,
+    );
+    filet(ui, x, y + 27.0, w);
+
+    let cy = c.contenu;
+    let zone_bas = bas - 16.0;
     let versions = e.versions();
     if versions.is_empty() {
-        ui.center(
-            x + pw / 2.0,
-            y + 108.0,
+        ui.center_k(
+            x + w / 2.0,
+            cy + 64.0,
             "Aucune version publiée pour l'instant.",
             CREAM,
+            1.4,
         );
-        let texte = "Le manifeste versions.json sera rempli à la prochaine release du jeu. Vous pouvez aussi lancer une version déjà installée dans le dossier du launcher.";
-        let mut ly = y + 128.0;
-        for l in ui.wrap(texte, pw - 100.0) {
-            ui.center(x + pw / 2.0, ly, &l, DIM);
-            ly += 11.0;
+        for (i, l) in ui
+            .wrap_k(
+                "Le manifeste versions.json sera rempli à la prochaine release du jeu. Vous pouvez aussi lancer une version déjà installée dans le dossier du launcher.",
+                w - 60.0,
+                1.1,
+            )
+            .iter()
+            .enumerate()
+        {
+            ui.center_k(x + w / 2.0, cy + 86.0 + i as f32 * 12.0, l, DIM, 1.1);
+        }
+        if !e.statut.is_empty() {
+            let st = ui.ajuster(&e.statut, w, 1.05);
+            ui.text_k(
+                x,
+                bas - 10.0,
+                &st,
+                if e.statut_ok { DIM } else { ERREUR },
+                1.05,
+                false,
+            );
         }
         return;
     }
-    let (lx, lw, ly0, rh, pas) = (x + 14.0, 216.0, y + 50.0, 40.0, 44.0);
-    let max = 5usize;
+    // liste des versions à gauche
+    let lw = (w * 0.34).clamp(172.0, 222.0);
+    let dx = x + lw + 16.0;
+    let dw = x + w - dx;
+    let rh = 38.0;
+    let pas = 42.0;
     let total = versions.len();
+    let capacite = (((zone_bas - cy) / pas).floor() as usize).max(1);
+    let (max, pager_y) = if total > capacite {
+        (
+            (((zone_bas - 20.0 - cy) / pas).floor() as usize).max(1),
+            Some(zone_bas - 17.0),
+        )
+    } else {
+        (capacite, None)
+    };
     defiler(
         inp,
-        lx,
-        ly0,
+        x,
+        cy,
         lw,
-        max as f32 * pas,
+        (zone_bas - cy).max(1.0),
         &mut e.scroll_jouer,
         total,
         max,
     );
-    if let Some(n) = pager(
-        ui,
-        lx,
-        ly0 + max as f32 * pas - 2.0,
-        e.scroll_jouer,
-        total,
-        max,
-    ) {
-        e.scroll_jouer = n;
-    }
-    for (i, v) in versions.iter().skip(e.scroll_jouer).take(max).enumerate() {
-        let ry = ly0 + i as f32 * pas;
-        let sel = e.version_choisie.as_deref() == Some(v.version.as_str());
-        let hov = ui.over(lx, ry, lw, rh);
-        ui.rect(
-            lx,
-            ry,
-            lw,
-            rh,
-            if sel {
-                hex(0x1b2946, 0.96)
-            } else if hov {
-                hex(0x141e35, 0.9)
-            } else {
-                hex(0x0c1322, 0.82)
-            },
-        );
-        ui.frame(
-            lx,
-            ry,
-            lw,
-            rh,
-            if sel {
-                BRASS
-            } else if hov {
-                LINE
-            } else {
-                hex(0x22314f, 0.9)
-            },
-        );
-        if sel {
-            ui.rect(lx + 3.0, ry + rh / 2.0 - 2.0, 3.0, 4.0, BRASS);
+    if let Some(py) = pager_y {
+        if let Some(n) = pager(ui, x, py, e.scroll_jouer, total, max) {
+            e.scroll_jouer = n;
         }
+    }
+    let debut = e.scroll_jouer.min(total.saturating_sub(max));
+    for (i, v) in versions.iter().skip(debut).take(max).enumerate() {
+        let ry = cy + i as f32 * pas;
+        let sel = e.version_choisie.as_deref() == Some(v.version.as_str());
+        let hov = ui.over(x, ry, lw, rh);
+        if sel {
+            ui.rect(x, ry, lw, rh, hex(0x16233b, 0.95));
+            ui.rect(x, ry, 2.0, rh, BRASS);
+        } else if hov {
+            ui.rect(x, ry, lw, rh, hex(0x101a2d, 0.8));
+        }
+        filet(ui, x, ry + rh, lw);
+        let num = format!("v{}", v.version);
         ui.text_k(
-            lx + 11.0,
-            ry + 8.0,
-            &format!("v{}", v.version),
+            x + 10.0,
+            ry + 6.0,
+            &num,
             if sel { BRASS } else { CREAM },
-            1.25,
-            true,
+            1.5,
+            false,
         );
         let inst = manifeste::version_installee(&v.version);
-        ui.right(
-            lx + lw - 8.0,
-            ry + 10.0,
-            if inst { "Installée" } else { "À installer" },
-            if inst { TEAL } else { hex(0x8a93aa, 1.0) },
+        let etat_txt = if inst { "Installée" } else { "À installer" };
+        let etat_col = if inst { TEAL } else { DIM };
+        let etat_txt = ui.ajuster(etat_txt, lw - 18.0 - ui.width_k(&num, 1.5), 1.0);
+        ui.text_k(
+            x + lw - 8.0 - ui.width_k(&etat_txt, 1.0),
+            ry + 8.0,
+            &etat_txt,
+            etat_col,
+            1.0,
+            false,
         );
-        ui.text(lx + 11.0, ry + 25.0, &Ui::court(&v.title, 31), DIM);
+        let titre = ui.ajuster(&v.title, lw - 18.0, 1.1);
+        ui.text_k(x + 10.0, ry + 22.0, &titre, DIM, 1.1, false);
         if hov && ui.click {
             e.version_choisie = Some(v.version.clone());
         }
     }
     // détail de la version choisie
-    let (dx, dw) = (lx + lw + 12.0, pw - 14.0 - (14.0 + lw + 12.0) - 14.0);
-    let choisie = versions
+    let Some(v) = versions
         .iter()
         .find(|v| e.version_choisie.as_deref() == Some(v.version.as_str()))
-        .or_else(|| versions.first());
-    let Some(v) = choisie else {
+        .or_else(|| versions.first())
+    else {
         return;
     };
-    ui.text_k(dx, y + 50.0, &Ui::court(&v.title, 40), CREAM, 1.15, true);
+    let apres_titre = titre_detail(ui, dx, cy, &v.title, dw);
     let mut sous = v.date.clone();
     if !v.channel.is_empty() {
         if !sous.is_empty() {
@@ -1460,54 +1649,72 @@ fn ecran_jouer(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
         }
         sous.push_str(&v.channel);
     }
-    if sous.is_empty() {
+    if sous.trim().is_empty() {
         sous = format!("Version {}", v.version);
     }
-    ui.text(dx, y + 66.0, &sous, DIM);
-    ui.rect(dx, y + 78.0, dw, 1.0, LINE);
+    let sous = ui.ajuster(&sous, dw, 1.05);
+    ui.text_k(dx, apres_titre + 1.0, &sous, DIM, 1.05, false);
+    ui.rect(dx, apres_titre + 14.0, 28.0, 2.0, BRASS);
+    let by = zone_bas - 24.0;
     let notes = if v.notes.trim().is_empty() {
         "Aucune note de version."
     } else {
         v.notes.as_str()
     };
-    let lignes = ui.wrap(notes, dw);
-    let maxl = ((y + ph - 46.0 - (y + 88.0)) / 10.0) as usize;
-    let mut ly = y + 88.0;
+    let lignes = ui.wrap_k(notes, dw, 1.1);
+    let haut_notes = apres_titre + 24.0;
+    let maxl = (((by - 8.0) - haut_notes) / 12.0).floor().max(0.0) as usize;
+    let mut ly = haut_notes;
     for (i, l) in lignes.iter().take(maxl).enumerate() {
         if i + 1 == maxl && lignes.len() > maxl {
-            ui.text(dx, ly, &format!("{}…", Ui::court(l, 50)), DIM);
+            let t = ui.ajuster(&format!("{l}…"), dw, 1.1);
+            ui.text_k(dx, ly, &t, DIM, 1.1, false);
         } else {
-            ui.text(dx, ly, l, DIM);
+            ui.text_k(dx, ly, l, DIM, 1.1, false);
         }
-        ly += 10.0;
+        ly += 12.0;
     }
-    // Action : installer la version choisie, ou jouer avec le profil actif.
+    // action principale
     let inst = manifeste::version_installee(&v.version);
     let libre = e.tache.is_none();
-    let by = y + ph - 36.0;
     if inst {
-        if ui.button(dx, by, 116.0, 22.0, "Jouer", libre) {
+        if ui.bouton_or(dx, by, 104.0, 24.0, "Jouer", libre) {
             e.lancer_jeu(&v.version);
         }
-        ui.text(
-            dx + 126.0,
-            by + 8.0,
-            "Sauvegarde auto avant changement.",
-            DIM,
-        );
+        let aide = ui.ajuster("Sauvegarde auto avant changement.", dw - 116.0, 1.0);
+        ui.text_k(dx + 116.0, by + 8.0, &aide, DIM, 1.0, false);
     } else if let Some(p) = &v.windows_x64 {
-        if ui.button(dx, by, 116.0, 22.0, "Installer", libre) {
+        if ui.bouton_or(dx, by, 104.0, 24.0, "Installer", libre) {
             e.lancer_installation(v.clone());
         }
-        ui.text(
-            dx + 126.0,
-            by + 8.0,
+        let aide = ui.ajuster(
             &format!("{} Ko · SHA-256 vérifié", p.size.div_ceil(1024)),
-            DIM,
+            dw - 116.0,
+            1.0,
         );
+        ui.text_k(dx + 116.0, by + 8.0, &aide, DIM, 1.0, false);
     } else {
-        let _ = ui.button(dx, by, 116.0, 22.0, "Indisponible", false);
-        ui.text(dx + 126.0, by + 8.0, "Aucun paquet Windows.", DIM);
+        let _ = ui.bouton_or(dx, by, 104.0, 24.0, "Indisponible", false);
+        ui.text_k(
+            dx + 116.0,
+            by + 8.0,
+            "Aucun paquet Windows.",
+            DIM,
+            1.0,
+            false,
+        );
+    }
+    // ligne de statut, tout en bas
+    if !e.statut.is_empty() {
+        let st = ui.ajuster(&e.statut, w, 1.05);
+        ui.text_k(
+            x,
+            bas - 10.0,
+            &st,
+            if e.statut_ok { DIM } else { ERREUR },
+            1.05,
+            false,
+        );
     }
 }
 
@@ -1515,124 +1722,133 @@ fn ecran_jouer(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
 // Onglet Actualités : entrées datées, copie locale lisible hors ligne
 // ---------------------------------------------------------------------------
 
-fn ecran_actualites(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
-    let (w, h) = (ui.w, ui.h);
-    let (x, y, pw, ph) = (16.0, 58.0, w - 32.0, h - 74.0);
-    ui.panel(x, y, pw, ph);
-    ui.text(x + 16.0, y + 14.0, "ACTUALITÉS", BRASS);
-    if ui.button(x + pw - 104.0, y + 8.0, 88.0, 18.0, "Actualiser", true) || inp.hit(KeyCode::F5) {
+fn ecran_actualites(ui: &mut Ui, e: &mut Etat, inp: &Entrees, c: Cadre) {
+    let (x, y, w, bas) = (c.x, c.y, c.w, c.bas());
+    ui.text_k(x, y, "Actualités", CREAM, 2.2, false);
+    let bw = 80.0;
+    if ui.button(x + w - bw, y - 4.0, bw, 22.0, "Actualiser", true) || inp.hit(KeyCode::F5) {
         e.lancer_actualisation();
     }
     if !e.manifeste.updated.is_empty() {
-        ui.right(
-            x + pw - 116.0,
-            y + 14.0,
-            &format!("Liste du {}", e.manifeste.updated),
+        let txt = format!("Liste du {}", e.manifeste.updated);
+        let txt = ui.ajuster(&txt, w - bw - 22.0, 1.05);
+        ui.text_k(
+            x + w - bw - 12.0 - ui.width_k(&txt, 1.05),
+            y + 3.0,
+            &txt,
             DIM,
+            1.05,
+            false,
         );
     }
-    ui.rect(x + 12.0, y + 30.0, pw - 24.0, 1.0, LINE);
-    if !e.statut.is_empty() {
-        ui.text(
-            x + 16.0,
-            y + 36.0,
-            &Ui::court(&e.statut, 90),
-            if e.statut_ok { DIM } else { hex(0xe08a6a, 1.0) },
-        );
-    }
+    filet(ui, x, y + 27.0, w);
+    let cy = c.contenu;
+    let zone_bas = bas - 16.0;
     if e.actualites.is_empty() {
-        ui.center(x + pw / 2.0, y + 104.0, "Aucune actualité chargée.", CREAM);
+        ui.center_k(
+            x + w / 2.0,
+            cy + 70.0,
+            "Aucune actualité chargée.",
+            CREAM,
+            1.4,
+        );
         for (i, l) in ui
-            .wrap(
+            .wrap_k(
                 "Le launcher lit actualites.json sur le dépôt du jeu, puis garde une copie locale pour lire hors ligne. Cliquez sur Actualiser ou appuyez sur F5.",
-                pw - 100.0,
+                w - 60.0,
+                1.1,
             )
             .iter()
             .enumerate()
         {
-            ui.center(x + pw / 2.0, y + 124.0 + i as f32 * 11.0, l, DIM);
+            ui.center_k(x + w / 2.0, cy + 92.0 + i as f32 * 12.0, l, DIM, 1.1);
+        }
+        if !e.statut.is_empty() {
+            let st = ui.ajuster(&e.statut, w, 1.05);
+            ui.text_k(
+                x,
+                bas - 10.0,
+                &st,
+                if e.statut_ok { DIM } else { ERREUR },
+                1.05,
+                false,
+            );
         }
         return;
     }
     if e.actu_sel >= e.actualites.len() {
         e.actu_sel = 0;
     }
-    let (lx, lw, ly0, rh, pas) = (x + 14.0, 204.0, y + 50.0, 32.0, 36.0);
-    let max = 6usize;
+    let lw = (w * 0.34).clamp(172.0, 218.0);
+    let dx = x + lw + 16.0;
+    let dw = x + w - dx;
+    let rh = 38.0;
+    let pas = 42.0;
     let total = e.actualites.len();
+    let capacite = (((zone_bas - cy) / pas).floor() as usize).max(1);
+    let (max, pager_y) = if total > capacite {
+        (
+            (((zone_bas - 20.0 - cy) / pas).floor() as usize).max(1),
+            Some(zone_bas - 17.0),
+        )
+    } else {
+        (capacite, None)
+    };
     defiler(
         inp,
-        lx,
-        ly0,
+        x,
+        cy,
         lw,
-        max as f32 * pas,
+        (zone_bas - cy).max(1.0),
         &mut e.scroll_actu,
         total,
         max,
     );
-    if let Some(n) = pager(
-        ui,
-        lx,
-        ly0 + max as f32 * pas - 4.0,
-        e.scroll_actu,
-        total,
-        max,
-    ) {
-        e.scroll_actu = n;
-        e.actu_sel = n;
+    if let Some(py) = pager_y {
+        if let Some(n) = pager(ui, x, py, e.scroll_actu, total, max) {
+            e.scroll_actu = n;
+            e.actu_sel = n;
+        }
     }
     if e.actu_sel < e.scroll_actu || e.actu_sel >= e.scroll_actu + max {
         e.actu_sel = e.scroll_actu;
     }
-    let debut = e.scroll_actu;
+    let debut = e.scroll_actu.min(total.saturating_sub(max));
     for (i, a) in e.actualites.iter().skip(debut).take(max).enumerate() {
         let idx = debut + i;
-        let ry = ly0 + i as f32 * pas;
+        let ry = cy + i as f32 * pas;
         let sel = e.actu_sel == idx;
-        let hov = ui.over(lx, ry, lw, rh);
-        ui.rect(
-            lx,
-            ry,
-            lw,
-            rh,
-            if sel {
-                hex(0x1b2946, 0.96)
-            } else if hov {
-                hex(0x141e35, 0.9)
-            } else {
-                hex(0x0c1322, 0.82)
-            },
-        );
-        ui.frame(
-            lx,
-            ry,
-            lw,
-            rh,
-            if sel {
-                BRASS
-            } else if hov {
-                LINE
-            } else {
-                hex(0x22314f, 0.9)
-            },
-        );
+        let hov = ui.over(x, ry, lw, rh);
         if sel {
-            ui.rect(lx + 3.0, ry + rh / 2.0 - 2.0, 3.0, 4.0, BRASS);
+            ui.rect(x, ry, lw, rh, hex(0x16233b, 0.95));
+            ui.rect(x, ry, 2.0, rh, BRASS);
+        } else if hov {
+            ui.rect(x, ry, lw, rh, hex(0x101a2d, 0.8));
         }
-        ui.text(lx + 11.0, ry + 6.0, &a.date, BRASS);
+        filet(ui, x, ry + rh, lw);
+        let date = ui.ajuster(&a.date, lw - 18.0, 1.05);
+        ui.text_k(x + 10.0, ry + 6.0, &date, BRASS, 1.05, false);
         if let Some(v) = &a.version {
-            ui.right(lx + lw - 8.0, ry + 6.0, &format!("v{v}"), TEAL);
+            let et = format!("v{v}");
+            ui.text_k(
+                x + lw - 8.0 - ui.width_k(&et, 1.0),
+                ry + 7.0,
+                &et,
+                TEAL,
+                1.0,
+                false,
+            );
         }
-        ui.text(lx + 11.0, ry + 19.0, &Ui::court(&a.titre, 29), CREAM);
+        let titre = ui.ajuster(&a.titre, lw - 18.0, 1.15);
+        ui.text_k(x + 10.0, ry + 21.0, &titre, CREAM, 1.15, false);
         if hov && ui.click {
             e.actu_sel = idx;
         }
     }
-    let (dx, dw) = (lx + lw + 12.0, pw - 14.0 - (14.0 + lw + 12.0) - 14.0);
     let Some(a) = e.actualites.get(e.actu_sel) else {
         return;
     };
-    ui.text_k(dx, y + 50.0, &Ui::court(&a.titre, 44), CREAM, 1.15, true);
+    let apres_titre = titre_detail(ui, dx, cy, &a.titre, dw);
     let mut sous = a.date.clone();
     if let Some(v) = &a.version {
         if !sous.is_empty() {
@@ -1640,18 +1856,32 @@ fn ecran_actualites(ui: &mut Ui, e: &mut Etat, inp: &Entrees) {
         }
         sous.push_str(&format!("Version {v}"));
     }
-    ui.text(dx, y + 66.0, &sous, DIM);
-    ui.rect(dx, y + 78.0, dw, 1.0, LINE);
-    let lignes = ui.wrap(&a.texte, dw);
-    let maxl = ((y + ph - 16.0 - (y + 88.0)) / 11.0) as usize;
-    let mut ly = y + 88.0;
+    let sous = ui.ajuster(&sous, dw, 1.05);
+    ui.text_k(dx, apres_titre + 1.0, &sous, DIM, 1.05, false);
+    ui.rect(dx, apres_titre + 14.0, 28.0, 2.0, BRASS);
+    let lignes = ui.wrap_k(&a.texte, dw, 1.1);
+    let haut_texte = apres_titre + 24.0;
+    let maxl = (((zone_bas - haut_texte) / 12.0).floor()).max(0.0) as usize;
+    let mut ly = haut_texte;
     for (i, l) in lignes.iter().take(maxl).enumerate() {
         if i + 1 == maxl && lignes.len() > maxl {
-            ui.text(dx, ly, &format!("{}…", Ui::court(l, 56)), DIM);
+            let t = ui.ajuster(&format!("{l}…"), dw, 1.1);
+            ui.text_k(dx, ly, &t, DIM, 1.1, false);
         } else {
-            ui.text(dx, ly, l, DIM);
+            ui.text_k(dx, ly, l, DIM, 1.1, false);
         }
-        ly += 11.0;
+        ly += 12.0;
+    }
+    if !e.statut.is_empty() {
+        let st = ui.ajuster(&e.statut, w, 1.05);
+        ui.text_k(
+            x,
+            bas - 10.0,
+            &st,
+            if e.statut_ok { DIM } else { ERREUR },
+            1.05,
+            false,
+        );
     }
 }
 
@@ -1663,6 +1893,10 @@ fn dessiner(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
     e.verif_horaire();
     e.poll_actualisation();
     e.poll_tache();
+    e.poll_maj();
+    if e.auto_maj {
+        e.verifier_maj_launcher();
+    }
     fond(ui, t);
     // création forcée quand aucun profil n'existe
     if e.creer_ouvert || e.profils.liste.is_empty() {
@@ -1671,10 +1905,13 @@ fn dessiner(ui: &mut Ui, e: &mut Etat, inp: &Entrees, t: f32) {
         return;
     }
     barre_laterale(ui, e, t);
+    let mut c = Cadre::neuf(ui);
+    let bh = bandeau_maj(ui, e, c.x, c.y + 38.0, c.w);
+    c.contenu = c.y + 38.0 + bh;
     match e.onglet {
-        Onglet::Jouer => ecran_jouer(ui, e, inp),
-        Onglet::Actualites => ecran_actualites(ui, e, inp),
-        Onglet::Profils => ecran_profils(ui, e, inp, t),
+        Onglet::Jouer => ecran_jouer(ui, e, inp, c),
+        Onglet::Actualites => ecran_actualites(ui, e, inp, c),
+        Onglet::Profils => ecran_profils(ui, e, inp, t, c),
     }
     fenetre_pin(ui, e, inp, t);
 }
@@ -1874,6 +2111,7 @@ fn capture(args: &[String]) -> i32 {
     let mut etat = Etat::charger();
     // pour les captures : ne jamais écrire dans le dossier réel du joueur
     etat.profils = Profils::default();
+    etat.auto_maj = false;
     if ecran != "creation" {
         let _ = etat.profils.creer("Rudy", 0, "");
         let _ = etat.profils.creer("Maëlle", 1, "2468");
@@ -1884,6 +2122,21 @@ fn capture(args: &[String]) -> i32 {
         "profils" | "pin" => Onglet::Profils,
         _ => Onglet::Jouer,
     };
+    if ecran == "maj" {
+        // aperçu de l'état « mise à jour prête » sans téléchargement réel
+        let version = "0.9.9";
+        etat.manifeste.launcher = Some(manifeste::PaquetLauncher {
+            version: version.into(),
+            file: "Fanal-Launcher-Windows.exe".into(),
+            url: "https://example.org/Fanal-Launcher-Windows.exe".into(),
+            size: 6_500_000,
+            sha256: "a".repeat(64),
+        });
+        etat.maj_etat = maj::EtatMaj::Prete {
+            version: version.into(),
+            fichier: maj::dossier_maj().join("Fanal-Launcher-Windows.exe"),
+        };
+    }
     if ecran == "pin" {
         etat.profil_en_attente = Some("ma-lle".into());
     }
@@ -1936,7 +2189,15 @@ fn capture(args: &[String]) -> i32 {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let bruts: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    // processus aide caché de la mise à jour : `--maj-installer <pid> <exe>`
+    if bruts.first().and_then(|a| a.to_str()) == Some("--maj-installer") {
+        std::process::exit(maj::executer_installeur(&bruts[1..]));
+    }
+    let args: Vec<String> = bruts
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
     if args.iter().any(|a| a == "--capture") {
         std::process::exit(capture(&args));
     }
@@ -2145,7 +2406,7 @@ mod tests {
             !b.launcher_a_jour,
             "le launcher courant est plus ancien que 9.9.9"
         );
-        assert!(e.texte_launcher(&b).contains("MAJ 9.9.9"));
+        assert!(e.resume_maj(&b).contains("launcher v9.9.9"));
         assert!(
             e.statut.contains("9.8.0") && e.statut.contains("9.9.9"),
             "le statut annonce les deux mises à jour : {}",
@@ -2168,6 +2429,94 @@ mod tests {
         assert!(e.resume_maj(&b2).starts_with("À jour"));
         std::env::remove_var("FANAL_LAUNCHER_MANIFESTE");
         std::env::remove_var("FANAL_LAUNCHER_ACTUALITES");
+        std::env::remove_var("FANAL_LAUNCHER_DOSSIER");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn maj_du_launcher_telecharge_verifie_et_reessaie() {
+        let _g = crate::verrou_essai::VERROU.lock().unwrap();
+        let d =
+            std::env::temp_dir().join(format!("fanal-launcher-maj-etat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::env::set_var("FANAL_LAUNCHER_DOSSIER", &d);
+        let source = d.join("source.exe");
+        let octets = b"MZ-launcher-plus-recent".repeat(30);
+        std::fs::write(&source, &octets).unwrap();
+        let paquet = manifeste::PaquetLauncher {
+            version: "9.9.9".into(),
+            file: "Fanal-Launcher-Windows.exe".into(),
+            url: format!("file://{}", source.display()),
+            size: octets.len() as u64,
+            sha256: sha256::hex(&sha256::somme(&octets)),
+        };
+        let mut e = Etat::charger();
+        // version publiée identique à la version courante : rien à télécharger
+        let mut courant = paquet.clone();
+        courant.version = env!("CARGO_PKG_VERSION").into();
+        e.manifeste.launcher = Some(courant);
+        e.verifier_maj_launcher();
+        assert!(e.maj_rx.is_none());
+        assert_eq!(e.maj_etat, maj::EtatMaj::Aucune);
+        // version plus récente : téléchargement en arrière-plan puis état prêt
+        e.manifeste.launcher = Some(paquet.clone());
+        e.verifier_maj_launcher();
+        assert!(matches!(e.maj_etat, maj::EtatMaj::Telechargement { .. }));
+        assert!(e.maj_rx.is_some());
+        // une deuxième vérification pendant le téléchargement ne relance rien
+        e.verifier_maj_launcher();
+        for _ in 0..500 {
+            e.poll_maj();
+            if e.maj_rx.is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let fichier = match &e.maj_etat {
+            maj::EtatMaj::Prete { version, fichier } => {
+                assert_eq!(version, "9.9.9");
+                fichier.clone()
+            }
+            autre => panic!("mise à jour prête attendue, obtenu {autre:?}"),
+        };
+        assert_eq!(std::fs::read(&fichier).unwrap(), octets);
+        // une fois prête, une nouvelle vérification ne relance rien
+        e.verifier_maj_launcher();
+        assert!(e.maj_rx.is_none());
+        // mauvaise empreinte : erreur affichée, fichier refusé ; Réessayer relance
+        std::fs::remove_file(&fichier).unwrap();
+        let mut mauvais = paquet.clone();
+        mauvais.sha256 = "0".repeat(64);
+        e.manifeste.launcher = Some(mauvais);
+        e.reessayer_maj();
+        for _ in 0..500 {
+            e.poll_maj();
+            if e.maj_rx.is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        match &e.maj_etat {
+            maj::EtatMaj::Erreur { version, message } => {
+                assert_eq!(version, "9.9.9");
+                assert!(message.contains("SHA-256"), "{message}");
+            }
+            autre => panic!("erreur de mise à jour attendue, obtenu {autre:?}"),
+        }
+        assert!(!fichier.exists());
+        // le bouton Réessayer repart avec un paquet valide
+        e.manifeste.launcher = Some(paquet);
+        e.reessayer_maj();
+        assert!(matches!(e.maj_etat, maj::EtatMaj::Telechargement { .. }));
+        for _ in 0..500 {
+            e.poll_maj();
+            if e.maj_rx.is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(matches!(e.maj_etat, maj::EtatMaj::Prete { .. }));
         std::env::remove_var("FANAL_LAUNCHER_DOSSIER");
         let _ = std::fs::remove_dir_all(&d);
     }

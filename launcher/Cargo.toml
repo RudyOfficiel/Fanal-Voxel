@@ -1,8 +1,8 @@
 [package]
 name = "fanal-launcher"
-version = "0.2.3"
+version = "0.3.0"
 edition = "2021"
-description = "Launcher de FANAL : profils locaux, actualités et versions du jeu"
+description = "Launcher de FANAL : profils locaux, actualités, versions du jeu et mises à jour automatiques"
 license = "MIT"
 authors = ["Rudy Gimenez <rudy.gimenez.perso@gmail.com>"]
 repository = "https://github.com/RudyOfficiel/Fanal-Voxel"
