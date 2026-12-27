@@ -1,4 +1,4 @@
-# Un tag vX.Y.Z construit, essaie puis publie l'installateur Windows, le ZIP portable et versions.json.
+# Un tag vX.Y.Z construit, essaie puis publie l'installateur Windows, le launcher, le ZIP portable, le ZIP du site et versions.json.
 name: Paquets
 on:
   push:
@@ -90,6 +90,12 @@ jobs:
         with: { name: windows, path: paquets }
       - uses: actions/download-artifact@v4
         with: { name: portable, path: paquets }
+      - name: Vérifier le site
+        run: python3 outils/site/verifier.py
+      - name: Paquet du site
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          python3 outils/paquets/site_zip.py --version "$VERSION" --sortie "paquets/Fanal-site-${VERSION}.zip"
       - name: Mettre à jour versions.json
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
@@ -108,4 +114,4 @@ jobs:
       - name: Publier le paquet
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "FANAL $GITHUB_REF_NAME" --notes-file outils/paquets/notes.md
-          gh release upload "$GITHUB_REF_NAME" paquets/Fanal-Windows.exe paquets/Fanal-Launcher-Windows.exe "paquets/Fanal-${GITHUB_REF_NAME#v}-windows-x64.zip" paquets/versions.json --clobber
+          gh release upload "$GITHUB_REF_NAME" paquets/Fanal-Windows.exe paquets/Fanal-Launcher-Windows.exe "paquets/Fanal-${GITHUB_REF_NAME#v}-windows-x64.zip" "paquets/Fanal-site-${GITHUB_REF_NAME#v}.zip" paquets/versions.json --clobber

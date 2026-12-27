@@ -2,7 +2,7 @@
 
 Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance : 18:34:00.
 
-Cet historique garde les **32 versions** publiées (v0.1.0 → v1.2.0) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
+Cet historique garde les **33 versions** publiées (v0.1.0 → v1.3.0) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
 
 Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'architecture](docs/ARCHITECTURE.md), [les tests](docs/TESTS.md) et le [rapport d'analyse](RAPPORT-ANALYSE.md). Les images de référence sont dans [`captures/`](captures/).
 
@@ -242,3 +242,13 @@ Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'a
   - **Sauvegarde automatique** : avant qu'un profil change de version, ses mondes sont copiés dans `sauvegardes\<id>\<horodatage>-v<ancienne>-vers-v<nouvelle>\`.
 - **Aussi** : chaque release publie maintenant `Fanal-Windows.exe` (installateur), `Fanal-Launcher-Windows.exe` (launcher), `Fanal-<version>-windows-x64.zip` (ZIP portable : `Fanal.exe` et `icone.ico`) et `versions.json` (manifeste mis à jour et poussé sur `main` par la CI). Le launcher est une caisse Rust séparée (`launcher/`) sans nouvelle dépendance ; SHA-256, CRC-32 et lecture ZIP sont écrits en Rust pur. Tests unitaires du launcher (profils, cache, manifeste, ZIP, empreinte, sauvegarde), captures hors écran `--capture`, documentation mise à jour.
 - **Défauts connus** : le launcher vise Windows 10/11 64 bits et n'a pas encore été essayé dans une vraie fenêtre sur deux PC physiques ni avec un vrai téléchargement GitHub ; le PIN local protège l'accès au profil sur le PC, ce n'est pas un mot de passe fort ; les options de monde et la limite du Cadre photo restent celles de la v1.1.0.
+
+## v1.3.0 — Le site du jeu et la release complète
+
+- **Date** : 27 décembre 2026 (hors défi)
+- **Visible** : le jeu lui-même ne change pas. La release rassemble le jeu, le launcher et le site : `Fanal-Windows.exe` (installateur), `Fanal-Launcher-Windows.exe`, le ZIP portable `Fanal-<version>-windows-x64.zip`, `versions.json` et `Fanal-site-<version>.zip` (copie du site statique). Le site est en ligne à <https://rudofficiel.github.io/Fanal-Voxel/> : accueil animé (lanternes célestes, parallaxe, marée d'encre), présentation du jeu et de la lumière (une scène que la lanterne du pointeur éclaire), le monde en cinq tableaux, une galerie de neuf captures du README avec visionneuse, et une carte « Installer le launcher ».
+  - **Launcher toujours à jour** : les boutons « Installer le launcher » pointent sur `releases/latest/download/Fanal-Launcher-Windows.exe` (dernière release publiée). La page interroge aussi l'API GitHub pour afficher le numéro de version et la date de publication, et pointe directement sur les fichiers de cette release.
+  - **Thème et police** : nuit d'encre, laiton, crème, panneaux à coins dorés ; la police pixel du site est générée depuis `src/font.rs` (`outils/site/police.py`), les captures sont converties en WebP (`outils/site/images.py`).
+  - **Mouvement réduit et sans JavaScript** : les animations s'arrêtent si le système le demande ; le contenu reste lisible sans JavaScript.
+- **Aussi** : site statique dans `site/` du même dépôt, servi par GitHub Pages (`.github/workflows/pages.yml`) ; `outils/site/verifier.py` contrôle fichiers, liens, ressources et fraîcheur de la police, et tourne en CI ; `outils/paquets/site_zip.py` fabrique `Fanal-site-<version>.zip` ; README, architecture, tests et guide de contribution mis à jour.
+- **Défauts connus** : le site a été vérifié dans un navigateur automatisé (Chromium) sur ordinateur, tablette et téléphone, mais pas sur téléphone réel ni sur Firefox ou Safari ; le launcher n'a toujours pas été essayé dans une vraie fenêtre sur deux PC physiques ni avec un vrai téléchargement GitHub ; le launcher n'est pas signé (avertissement SmartScreen possible au premier lancement).

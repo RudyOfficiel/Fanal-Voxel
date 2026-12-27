@@ -39,7 +39,7 @@ FANAL est un jeu original écrit en **Rust** avec **wgpu** (Vulkan ou DirectX 12
 
 Le jeu n'a pas de signature payante chez Microsoft, d'où un avertissement possible au premier lancement : *Informations complémentaires* → *Exécuter quand même*. L'installateur installe le jeu dans `%LOCALAPPDATA%\Programs\Fanal`.
 
-Chaque release fournit aussi `Fanal-Launcher-Windows.exe` (le launcher séparé décrit ci-dessous), un ZIP portable par version et un fichier `versions.json` (liste des versions, notes, taille et SHA-256 du ZIP). Le launcher et les outils s'appuient sur ce manifeste ; il est mis à jour automatiquement par la CI à chaque tag `v*`.
+Chaque release fournit aussi `Fanal-Launcher-Windows.exe` (le launcher séparé décrit ci-dessous), un ZIP portable par version, un fichier `versions.json` (liste des versions, notes, taille et SHA-256 du ZIP) et `Fanal-site-<version>.zip` (copie du site statique). Le launcher et les outils s'appuient sur ce manifeste ; il est mis à jour automatiquement par la CI à chaque tag `v*`.
 
 Le [site du jeu](https://rudofficiel.github.io/Fanal-Voxel/) installe le launcher en un clic : son bouton **Installer le launcher** pointe toujours vers la dernière release publiée (`releases/latest`), sans modification du site.
 
@@ -71,7 +71,7 @@ Le site du jeu est publié à l'adresse <https://rudofficiel.github.io/Fanal-Vox
 - **Présentation** : le jeu et sa jauge d'encre, la lumière avec une scène que la lanterne du pointeur éclaire, le monde en cinq tableaux, une galerie de neuf captures du README avec visionneuse, puis le launcher.
 - **Bouton « Installer le launcher »** : il pointe sur `releases/latest/download/Fanal-Launcher-Windows.exe`, donc toujours sur la dernière version publiée. Quand l'API GitHub répond, la page affiche le numéro de version et la date de publication, et pointe directement sur les fichiers de cette release ; sinon, le lien `latest` reste valable.
 - **Police pixel** : `outils/site/police.py` fabrique `site/assets/fanal-pixel.ttf` depuis `src/font.rs` (mêmes glyphes et accents que le jeu, sans dépendance). `outils/site/images.py` prépare les WebP, l'image de partage et les icônes depuis `captures/`.
-- **Contrôles et publication** : `python3 outils/site/verifier.py` vérifie les ressources locales, les ancres, les liens du launcher et la fraîcheur de la police ; la CI le lance dans le job `qualite`. `.github/workflows/pages.yml` vérifie puis déploie `site/` sur GitHub Pages à chaque changement de `site/` sur `main`, ou à la main. Le mouvement réduit et l'absence de JavaScript sont pris en charge (contenu lisible, animations coupées).
+- **Contrôles et publication** : `python3 outils/site/verifier.py` vérifie les ressources locales, les ancres, les liens du launcher et la fraîcheur de la police ; la CI le lance dans le job `qualite`. `.github/workflows/pages.yml` vérifie puis déploie `site/` sur GitHub Pages à chaque changement de `site/` sur `main`, ou à la main. Chaque release joint aussi une copie du site (`Fanal-site-<version>.zip`, fabriquée par `outils/paquets/site_zip.py`). Le mouvement réduit et l'absence de JavaScript sont pris en charge (contenu lisible, animations coupées).
 
 ## Interface et premiers pas
 
