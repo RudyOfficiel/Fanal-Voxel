@@ -2,6 +2,13 @@
   "schema": 1,
   "entrees": [
     {
+      "id": "v1.4.6-correctif-multijoueur",
+      "date": "2026-12-27",
+      "titre": "FANAL v1.4.6 : correctif du multijoueur en ligne",
+      "version": "1.4.6",
+      "texte": "Le multijoueur en ligne reçoit son premier correctif. Chaque entrée d'un invité (regard, clics, touches) porte un seul numéro de séquence : quand le repli TCP double l'envoi pendant qu'un instantané UDP tarde, l'hôte n'applique l'entrée qu'une seule fois et ignore les entrées plus anciennes arrivées en retard. Le regard ne tourne plus deux fois et un clic droit ne pose plus deux blocs.\n\nLe repli TCP devient fluide : le fil de l'invité lit et écrit sans bloquer et traite toutes les commandes en attente à chaque tour. L'hôte envoie ses instantanés par TCP aussi quand l'état dépasse la taille d'un datagramme UDP, puis revient à l'UDP dès qu'un paquet valide arrive.\n\nLe launcher reste en 0.3.1. Limites inchangées : UPnP ou redirection du port 7777 TCP et UDP, pare-feu Windows, pas de relais public, CGNAT via Tailscale ou ZeroTier, pas de chat. Le jeu en ligne n'a pas encore été essayé sur un vrai PC Windows ni sur une vraie box : vos retours sont bienvenus."
+    },
+    {
       "id": "v1.4.5-multijoueur-en-ligne",
       "date": "2026-12-27",
       "titre": "FANAL v1.4.5 : multijoueur par Internet, PVP et tout le monde synchronisé",

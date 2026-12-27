@@ -761,10 +761,6 @@ impl App {
                     e.renaitre = self.renaissance_invite > 0.0 && g.hp <= 0.0;
                     self.renaissance_invite = (self.renaissance_invite - dt).max(0.0);
                     inv.envoyer_entree(self.id_invite, &e);
-                    if !inv.udp_actif() {
-                        // repli TCP : les instantanés UDP de l'hôte n'arrivent pas (réseau filtré)
-                        inv.envoyer_entree_tcp(self.id_invite, &e);
-                    }
                 }
             }
             crate::reseau::RoleJeu::Solo => {

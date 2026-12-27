@@ -2,7 +2,7 @@
 
 Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance : 18:34:00.
 
-Cet historique garde les **39 versions** publiées (v0.1.0 → v1.4.5) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
+Cet historique garde les **40 versions** publiées (v0.1.0 → v1.4.6) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
 
 Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'architecture](docs/ARCHITECTURE.md), [les tests](docs/TESTS.md) et le [rapport d'analyse](RAPPORT-ANALYSE.md). Les images de référence sont dans [`captures/`](captures/).
 
@@ -309,3 +309,12 @@ Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'a
 - **Launcher 0.3.1** : même correction d'icône ; le launcher se met à jour tout seul depuis la 0.3.0.
 - **Limites et défauts connus** : le jeu en ligne dépend d'UPnP ou d'une redirection manuelle du port 7777 TCP+UDP, plus le pare-feu Windows ; pas de serveur relais public et le CGNAT n'est pas résolu (passer par Tailscale ou ZeroTier) ; les particules ne sont pas synchronisées, les créatures hostiles et le Léviathan ciblent l'hôte, le monde est chargé autour de l'hôte seulement et il n'y a pas de chat. UPnP, la traversée NAT et le jeu en ligne n'ont pas encore été essayés sur un vrai PC Windows ni sur une vraie box : à confirmer.
 - **Vérifications** : formatage, Clippy (jeu, robot, launcher), 36 tests du jeu et 23 tests du launcher, vérification du site et scénario robot `multi` (52 vérifications) : OK.
+
+## v1.4.6 — Correctif du multijoueur en ligne
+
+- **Date** : 27 décembre 2026 (hors défi)
+- **Jeu 1.4.6 — une entrée d'invité n'est appliquée qu'une fois** : chaque entrée porte un seul numéro de séquence, utilisé à la fois par l'UDP et par le repli TCP quand les instantanés UDP de l'hôte tardent. L'hôte n'applique qu'une fois une entrée reçue en double (même numéro) et ignore les entrées plus anciennes arrivées en retard. Le regard ne tourne plus deux fois et un clic droit ne pose plus deux blocs pendant un repli.
+- **Repli TCP fluide** : le fil de l'invité lit et écrit sans bloquer et traite toutes les commandes en attente à chaque tour, au lieu d'une seule toutes les 20 ms. L'hôte envoie ses instantanés par TCP aussi quand l'état dépasse la taille d'un datagramme UDP ou tant que l'adresse UDP de l'invité n'est pas connue, puis reprend l'UDP dès qu'un paquet UDP valide arrive.
+- **Launcher** : inchangé (0.3.1).
+- **Limites et défauts connus** : mêmes limites que la 1.4.5 (UPnP ou redirection manuelle du port 7777 TCP+UDP, pare-feu Windows, pas de serveur relais public, CGNAT via Tailscale ou ZeroTier, particules non synchronisées, créatures hostiles et Léviathan ciblés sur l'hôte, monde chargé autour de l'hôte, pas de chat). UPnP, la traversée NAT et le jeu en ligne restent à essayer sur un vrai PC Windows et une vraie box.
+- **Vérifications** : formatage, Clippy (jeu, robot, launcher), 37 tests du jeu et 23 tests du launcher, vérification du site et scénario robot `multi` (52 vérifications) en release : OK.

@@ -765,6 +765,21 @@ struct FluxClient {
     udp: Option<SocketAddr>,
     /// l'invité passe par TCP (son UDP est filtré)
     tcp_etat: bool,
+    /// numéro de la dernière entrée appliquée (UDP et repli TCP confondus)
+    dernier_seq: Option<u32>,
+}
+
+/// Vrai si `seq` est plus récent que la dernière entrée appliquée de ce client.
+/// La même entrée peut arriver deux fois (UDP puis repli TCP, ou l'inverse) :
+/// elle ne doit être appliquée qu'une seule fois (regard, clics, renaissance).
+fn entree_plus_recente(f: &mut FluxClient, seq: u32) -> bool {
+    match f.dernier_seq {
+        Some(d) if (seq.wrapping_sub(d) as i32) <= 0 => false,
+        _ => {
+            f.dernier_seq = Some(seq);
+            true
+        }
+    }
 }
 
 fn serveur(
@@ -812,19 +827,19 @@ fn serveur(
                         if f.id.is_none() {
                             continue;
                         }
-                        if let Some(a) = f.udp.filter(|a| a.port() != 0) {
-                            // un datagramme UDP tient dans 65 507 octets : on n'envoie pas un état trop lourd
-                            if j.len() <= 60_000 {
+                        // un datagramme UDP tient dans 65 507 octets : au-delà, ou si l'UDP
+                        // de l'invité ne passe pas, l'instantané part par TCP
+                        if !f.tcp_etat && j.len() <= 60_000 {
+                            if let Some(a) = f.udp.filter(|a| a.port() != 0) {
                                 let _ = udp.send_to(&j, a);
+                                continue;
                             }
-                        } else if f.tcp_etat {
-                            // repli TCP : l'UDP de cet invité ne passe pas (réseau filtré)
-                            if tcp.is_none() {
-                                tcp = trame(&MessageHote::Etat(etat.clone())).ok();
-                            }
-                            if let Some(t) = &tcp {
-                                f.buf_out.extend_from_slice(t);
-                            }
+                        }
+                        if tcp.is_none() {
+                            tcp = trame(&MessageHote::Etat(etat.clone())).ok();
+                        }
+                        if let Some(t) = &tcp {
+                            f.buf_out.extend_from_slice(t);
                         }
                     }
                 }
@@ -847,6 +862,7 @@ fn serveur(
                         // connaître son adresse réelle (celle que sa box a ouverte).
                         udp: Some(SocketAddr::new(addr.ip(), 0)),
                         tcp_etat: false,
+                        dernier_seq: None,
                     });
                     occupe = true;
                 }
@@ -916,7 +932,7 @@ fn serveur(
                             if let Some(id) = f.id {
                                 if let MessageInvite::Entree(e) = m {
                                     // repli TCP de l'entrée : l'UDP de cet invité ne passe pas
-                                    if e.id == id {
+                                    if e.id == id && entree_plus_recente(f, e.seq) {
                                         f.tcp_etat = true;
                                         let _ = evts.send(EvtHote::Entree {
                                             id,
@@ -986,6 +1002,7 @@ fn serveur(
                         // annoncé n'est pas le port public, mais la boîte NAT accepte
                         // la réponse de l'hôte vers l'adresse d'où le paquet est parti.
                         let mut legitime = false;
+                        let mut acceptee = false;
                         if m.id != 0 {
                             if let Some(f) = clients.iter_mut().find(|f| {
                                 f.id == Some(m.id) && f.udp.is_some_and(|a| a.ip() == src.ip())
@@ -997,10 +1014,11 @@ fn serveur(
                                 if legitime {
                                     // l'UDP passe : on reprend les instantanés par UDP
                                     f.tcp_etat = false;
+                                    acceptee = entree_plus_recente(f, m.seq);
                                 }
                             }
                         }
-                        if legitime {
+                        if legitime && acceptee {
                             let _ = evts.send(EvtHote::Entree {
                                 id: m.id,
                                 entree: assainir_entree(m.entree),
@@ -1071,7 +1089,7 @@ impl Invite {
         let t = trame(&bonjour)?;
         tcp.write_all(&t)
             .map_err(|e| format!("Envoi de la connexion impossible : {e}"))?;
-        let _ = tcp.set_read_timeout(Some(Duration::from_millis(20)));
+        let _ = tcp.set_nonblocking(true);
         let ecoute_udp = udp.try_clone().map_err(|e| e.to_string())?;
         let (tx, rx) = mpsc::channel::<CmdInvite>();
         let (etx, erx) = mpsc::channel::<EvtInvite>();
@@ -1107,16 +1125,18 @@ impl Invite {
         let last = self.dernier_udp.load(Ordering::Relaxed);
         last != 0 && (self.debut.elapsed().as_millis() as u64).saturating_sub(last) < 800
     }
+    /// Envoie l'entrée par UDP, et aussi par TCP quand les instantanés UDP de l'hôte
+    /// n'arrivent plus (repli). Le même numéro de séquence sert aux deux chemins :
+    /// l'hôte n'applique l'entrée qu'une seule fois.
     pub fn envoyer_entree(&mut self, id: u8, e: &EntreeJoueur) {
         let m = self.entree(id, e);
         if let Ok(j) = serde_json::to_vec(&m) {
             let _ = self.udp.send_to(&j, self.cible);
         }
-    }
-    /// Repli TCP de l'entrée, quand l'UDP ne passe pas (réseau filtré).
-    pub fn envoyer_entree_tcp(&mut self, id: u8, e: &EntreeJoueur) {
-        let m = self.entree(id, e);
-        self.envoyer_local(&MessageInvite::Entree(m));
+        if !self.udp_actif() {
+            // repli TCP : les instantanés UDP de l'hôte n'arrivent pas (réseau filtré)
+            self.envoyer_local(&MessageInvite::Entree(m));
+        }
     }
     /// Envoie un message fiable (sac, panneau ouvert, conteneur) à l'hôte.
     pub fn envoyer_local(&mut self, m: &MessageInvite) {
@@ -1140,18 +1160,41 @@ fn client(
 ) {
     let _ = udp.set_nonblocking(true);
     let mut buf = Vec::new();
+    let mut buf_out: Vec<u8> = Vec::new();
     let mut tampon_tcp = [0u8; 8192];
     let mut tampon_udp = [0u8; 65536];
     let mut occupe = false;
     loop {
-        match cmd.try_recv() {
-            Ok(CmdInvite::Arreter) | Err(mpsc::TryRecvError::Disconnected) => return,
-            Ok(CmdInvite::Envoyer(m)) => {
-                if let Ok(t) = trame(&m) {
-                    let _ = tcp.write_all(&t);
+        // toutes les commandes en attente, sans bloquer : le repli TCP reste fluide
+        loop {
+            match cmd.try_recv() {
+                Ok(CmdInvite::Arreter) | Err(mpsc::TryRecvError::Disconnected) => return,
+                Ok(CmdInvite::Envoyer(m)) => {
+                    if let Ok(t) = trame(&m) {
+                        buf_out.extend_from_slice(&t);
+                        occupe = true;
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+            }
+        }
+        // --- écriture TCP des messages fiables
+        while !buf_out.is_empty() {
+            match tcp.write(&buf_out) {
+                Ok(0) => {
+                    let _ = evts.send(EvtInvite::Ferme("L'hôte a fermé la partie.".into()));
+                    return;
+                }
+                Ok(n) => {
+                    buf_out.drain(..n);
+                    occupe = true;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(e) => {
+                    let _ = evts.send(EvtInvite::Ferme(format!("Connexion perdue : {e}")));
+                    return;
                 }
             }
-            Err(mpsc::TryRecvError::Empty) => {}
         }
         // --- TCP (fiables)
         loop {
@@ -1164,12 +1207,7 @@ fn client(
                     occupe = true;
                     buf.extend_from_slice(&tampon_tcp[..n]);
                 }
-                Err(e)
-                    if e.kind() == std::io::ErrorKind::WouldBlock
-                        || e.kind() == std::io::ErrorKind::TimedOut =>
-                {
-                    break;
-                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                 Err(e) => {
                     let _ = evts.send(EvtInvite::Ferme(format!("Connexion perdue : {e}")));
                     return;
@@ -1368,13 +1406,17 @@ mod tests {
                 None => panic!("connexion non reçue"),
             }
         };
-        let message =
-            |entree: EntreeJoueur| serde_json::to_vec(&EntreeUdp { id, seq: 0, entree }).unwrap();
-        let j = message(EntreeJoueur {
-            avant: 1,
-            regard: [1.0, 2.0],
-            ..Default::default()
-        });
+        let message = |seq: u32, entree: EntreeJoueur| {
+            serde_json::to_vec(&EntreeUdp { id, seq, entree }).unwrap()
+        };
+        let j = message(
+            0,
+            EntreeJoueur {
+                avant: 1,
+                regard: [1.0, 2.0],
+                ..Default::default()
+            },
+        );
         inv.send_to(&j, ("127.0.0.1", port)).unwrap();
         let (recu_id, recu) = loop {
             match attendre(&hote.evts, Duration::from_secs(3)) {
@@ -1405,11 +1447,14 @@ mod tests {
             "une entrée pour un autre joueur doit être ignorée"
         );
         // valeurs démesurées : bornées avant d'atteindre la simulation
-        let enorme = message(EntreeJoueur {
-            regard: [1.0e38, -1.0e38],
-            molette: 1.0e38,
-            ..Default::default()
-        });
+        let enorme = message(
+            1,
+            EntreeJoueur {
+                regard: [1.0e38, -1.0e38],
+                molette: 1.0e38,
+                ..Default::default()
+            },
+        );
         inv.send_to(&enorme, ("127.0.0.1", port)).unwrap();
         let recu = loop {
             match attendre(&hote.evts, Duration::from_secs(3)) {
@@ -1656,6 +1701,91 @@ mod tests {
         let (n, _) = udp.recv_from(&mut b2).expect("instantané reparti en UDP");
         let e: EtatReseau = serde_json::from_slice(&b2[..n]).unwrap();
         assert_eq!(e.tick, 6);
+        drop(tcp);
+    }
+
+    #[test]
+    fn entree_en_double_udp_tcp_appliquee_une_fois() {
+        let hote = Hote::demarrer_nomme(0, "Essai").unwrap();
+        let port = hote.port;
+        let mut tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        tcp.set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        tcp.write_all(
+            &trame(&Bonjour {
+                nom: "Double".into(),
+                udp: 1,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let id = loop {
+            match attendre(&hote.evts, Duration::from_secs(3)) {
+                Some(EvtHote::Connexion { id, .. }) => break id,
+                Some(_) => continue,
+                None => panic!("connexion non reçue"),
+            }
+        };
+        let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let envoi_udp = |seq: u32, regard: f32| {
+            let m = EntreeUdp {
+                id,
+                seq,
+                entree: EntreeJoueur {
+                    regard: [regard, 0.0],
+                    droite_pressee: true,
+                    ..Default::default()
+                },
+            };
+            udp.send_to(&serde_json::to_vec(&m).unwrap(), ("127.0.0.1", port))
+                .unwrap();
+        };
+        let mut envoi_tcp = |seq: u32, regard: f32| {
+            let m = MessageInvite::Entree(EntreeUdp {
+                id,
+                seq,
+                entree: EntreeJoueur {
+                    regard: [regard, 0.0],
+                    droite_pressee: true,
+                    ..Default::default()
+                },
+            });
+            tcp.write_all(&trame(&m).unwrap()).unwrap();
+        };
+        let compte = |attente: Duration| -> Vec<(f32, bool)> {
+            let mut vus = vec![];
+            let fin = Instant::now() + attente;
+            while Instant::now() < fin {
+                if let Some(EvtHote::Entree { id: r, entree }) =
+                    attendre(&hote.evts, Duration::from_millis(20))
+                {
+                    if r == id {
+                        vus.push((entree.regard[0], entree.droite_pressee));
+                    }
+                }
+            }
+            vus
+        };
+        // même entrée envoyée en UDP puis en repli TCP : un seul numéro, une seule application
+        envoi_udp(7, 1.0);
+        envoi_tcp(7, 1.0);
+        let vus = compte(Duration::from_millis(350));
+        assert_eq!(
+            vus,
+            vec![(1.0, true)],
+            "l'entrée en double n'est appliquée qu'une fois"
+        );
+        // une entrée TCP plus ancienne est ignorée (retard du repli)
+        envoi_tcp(5, 2.0);
+        // une entrée plus récente est acceptée, même si elle arrive aussi en double
+        envoi_udp(8, 3.0);
+        envoi_tcp(8, 3.0);
+        let vus = compte(Duration::from_millis(350));
+        assert_eq!(
+            vus,
+            vec![(3.0, true)],
+            "seule l'entrée la plus récente compte"
+        );
         drop(tcp);
     }
 
