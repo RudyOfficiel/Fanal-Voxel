@@ -144,6 +144,28 @@ impl Drop for World {
     }
 }
 
+/// Colonnes à charger autour du joueur, de la plus proche à la plus lointaine.
+///
+/// Une colonne du rayon d'affichage a besoin de ses voisines éclairées (rayon + 1),
+/// qui ont elles-mêmes besoin d'être générées avec leurs voisines : l'ensemble couvre
+/// le disque de rayon `r` élargi de 2 colonnes en carré, sans les coins inutiles.
+pub fn ordre_colonnes(r: i32) -> Vec<(i32, i32)> {
+    let k = r + 2;
+    let mut v: Vec<(i32, i32)> = (-k..=k)
+        .flat_map(|z| (-k..=k).map(move |x| (x, z)))
+        .filter(|&(x, z)| {
+            (-2..=2).any(|dx| {
+                (-2..=2).any(|dz| {
+                    let (a, b) = (x - dx, z - dz);
+                    a * a + b * b <= r * r
+                })
+            })
+        })
+        .collect();
+    v.sort_by_key(|&(x, z)| x * x + z * z);
+    v
+}
+
 impl World {
     pub fn new_mode(seed: u32, store: Store, radius: i32, sans_ruines: bool) -> World {
         let q = Arc::new(Queue {
@@ -194,14 +216,7 @@ impl World {
             self.sim_radius.min(r)
         };
         self.set_sim_radius(s);
-        // + 2 : une colonne du rayon a besoin de ses voisines éclairées (rayon + 1),
-        // qui ont elles-mêmes besoin d'être générées avec leurs voisines (rayon + 2)
-        let k = r + 2;
-        self.order = (-k..=k)
-            .flat_map(|z| (-k..=k).map(move |x| (x, z)))
-            .filter(|(x, z)| x * x + z * z <= k * k)
-            .collect();
-        self.order.sort_by_key(|(x, z)| x * x + z * z);
+        self.order = ordre_colonnes(r);
     }
     /// Distance de simulation en chunks (bornée par la distance d'affichage).
     pub fn set_sim_radius(&mut self, s: i32) {
@@ -867,3 +882,52 @@ fn light_column(b: &[Secs; 9]) -> Secs {
 }
 #[allow(dead_code)]
 pub const _V: usize = VOL;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn l_ordre_couvre_les_voisines_pour_eclairer_et_mailler() {
+        // chaque colonne du rayon d'affichage doit avoir ses huit voisines (maillage),
+        // et ces voisines doivent avoir les leurs (éclairage), dans l'ordre de chargement
+        const HUIT: [(i32, i32); 8] = [
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (-1, 0),
+            (1, 0),
+            (-1, 1),
+            (0, 1),
+            (1, 1),
+        ];
+        for r in [5, 8, 11, 18] {
+            let ordre = ordre_colonnes(r);
+            for &(x, z) in &ordre {
+                if x * x + z * z > r * r {
+                    continue;
+                }
+                for (dx, dz) in HUIT {
+                    assert!(
+                        ordre.contains(&(x + dx, z + dz)),
+                        "voisine ({}, {}) absente pour r={r}",
+                        x + dx,
+                        z + dz
+                    );
+                    for (ex, ez) in HUIT {
+                        assert!(
+                            ordre.contains(&(x + dx + ex, z + dz + ez)),
+                            "voisine de voisine ({}, {}) absente pour r={r}",
+                            x + dx + ex,
+                            z + dz + ez
+                        );
+                    }
+                }
+            }
+            // l'ordre reste trié par distance
+            assert!(ordre
+                .windows(2)
+                .all(|w| w[0].0 * w[0].0 + w[0].1 * w[0].1 <= w[1].0 * w[1].0 + w[1].1 * w[1].1));
+        }
+    }
+}
