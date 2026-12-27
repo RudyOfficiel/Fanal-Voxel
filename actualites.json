@@ -2,6 +2,13 @@
   "schema": 1,
   "entrees": [
     {
+      "id": "v1.4.2-icones",
+      "date": "2026-12-27",
+      "titre": "FANAL v1.4.2 : des icônes dans la barre des tâches",
+      "version": "1.4.2",
+      "texte": "Le jeu et le launcher affichent maintenant l'icône FANAL (le fanal sur fond transparent) dans la barre des tâches Windows, à côté de leur bouton, ainsi que dans la barre de titre.\n\nAvant, la barre des tâches montrait une icône vide ou générique : sous Windows, la petite icône de la barre de titre et celle de la barre des tâches sont deux réglages séparés. Les deux programmes fournissent maintenant les deux.\n\nLe jeu et le launcher ne changent pas par ailleurs. Si vous avez déjà le launcher 0.2.1, il voit la version 0.2.2 dans versions.json et l'annonce dans la barre du haut ; téléchargez Fanal-Launcher-Windows.exe depuis la dernière release (ou le bouton Installer le launcher du site), puis laissez le launcher installer la version 1.4.2 du jeu."
+    },
+    {
       "id": "v1.4.1-launcher-compact",
       "date": "2026-12-27",
       "titre": "FANAL v1.4.1 : un launcher plus discret",
