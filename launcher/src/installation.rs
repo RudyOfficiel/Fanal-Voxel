@@ -158,6 +158,12 @@ pub fn lancer_version(profil: &Profil, version: &str) -> Result<Lancement, Strin
     if let Some(d) = exe.parent() {
         cmd.current_dir(d);
     }
+    #[cfg(windows)]
+    {
+        // CREATE_NO_WINDOW : pas de console si le jeu lancé n'est pas en mode fenêtre.
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
     cmd.spawn()
         .map_err(|e| format!("Lancement de FANAL impossible : {e}"))?;
     Ok(Lancement { exe, sauvegarde })

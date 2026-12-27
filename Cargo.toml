@@ -1,6 +1,6 @@
 [package]
 name = "fanal"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2021"
 description = "FANAL - survie et construction en voxels ou la lumiere est une matiere"
 license = "MIT"

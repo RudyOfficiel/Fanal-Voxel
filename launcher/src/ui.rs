@@ -294,7 +294,8 @@ mod tests {
             (2560, 1440),
             (3840, 2160),
             (1024, 768),
-            (880, 540),
+            (800, 450),
+            (640, 360),
         ] {
             let ui = Ui::new(&a, w, h, (0.0, 0.0));
             assert_eq!(ui.s, ui.s.floor(), "facteur entier pour {w}x{h}");
@@ -309,5 +310,10 @@ mod tests {
         assert_eq!((u.s, u.w, u.h), (3.0, 640.0, 360.0));
         let u = Ui::new(&a, 1440, 900, (0.0, 0.0));
         assert_eq!((u.s, u.w, u.h), (2.0, 720.0, 450.0));
+        // taille de départ du launcher et taille minimale
+        let u = Ui::new(&a, 800, 450, (0.0, 0.0));
+        assert_eq!((u.s, u.w, u.h), (1.0, 800.0, 450.0));
+        let u = Ui::new(&a, 640, 360, (0.0, 0.0));
+        assert_eq!((u.s, u.w, u.h), (1.0, 640.0, 360.0));
     }
 }

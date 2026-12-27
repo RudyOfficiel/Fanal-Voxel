@@ -2,6 +2,13 @@
   "schema": 1,
   "entrees": [
     {
+      "id": "v1.4.1-launcher-compact",
+      "date": "2026-12-27",
+      "titre": "FANAL v1.4.1 : un launcher plus discret",
+      "version": "1.4.1",
+      "texte": "Le launcher s'ouvre désormais dans une fenêtre plus petite, 800×450 au lieu de 1280×720, que vous pouvez encore redimensionner jusqu'à 640×360.\n\nAucun terminal ne s'ouvre plus au lancement ni pendant les actualisations et les téléchargements : les commandes réseau et le jeu sont lancés sans fenêtre de console.\n\nLe jeu et le site ne changent pas dans cette version. Si vous avez déjà le launcher 0.2.0, il voit la version 0.2.1 dans versions.json et l'annonce dans la barre du haut ; téléchargez Fanal-Launcher-Windows.exe depuis la dernière release (ou le bouton Installer le launcher du site) pour en profiter."
+    },
+    {
       "id": "v1.4.0-verif-horaire",
       "date": "2026-12-27",
       "titre": "FANAL v1.4.0 : le launcher vérifie ses mises à jour",

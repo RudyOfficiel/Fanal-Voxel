@@ -253,6 +253,20 @@ fn verifier_taille(dest: &Path, taille_max: u64) -> Result<(), String> {
     }
 }
 
+/// Commande externe sans fenêtre de console sous Windows : le launcher tourne en mode
+/// fenêtre, donc `curl` ou PowerShell ne doivent pas ouvrir de terminal.
+fn commande_cachee(programme: &str) -> std::process::Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut c = std::process::Command::new(programme);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW
+        c.creation_flags(0x0800_0000);
+    }
+    c
+}
+
 /// Télécharge une URL HTTPS ou copie un fichier local vers `dest`, sans dépasser `taille_max`.
 /// Sous Windows, utilise `curl.exe` (présent depuis Windows 10) puis PowerShell en secours.
 pub fn telecharger(url: &str, dest: &Path, taille_max: u64) -> Result<(), String> {
@@ -270,7 +284,7 @@ pub fn telecharger(url: &str, dest: &Path, taille_max: u64) -> Result<(), String
     }
     let _ = std::fs::remove_file(dest);
     // 1) curl (Windows 10/11 et Linux) : HTTPS seul, taille et durée bornées
-    let curl = std::process::Command::new("curl")
+    let curl = commande_cachee("curl")
         .args([
             "-fsSL",
             "--proto",
@@ -300,7 +314,7 @@ pub fn telecharger(url: &str, dest: &Path, taille_max: u64) -> Result<(), String
     // 2) PowerShell sous Windows
     #[cfg(windows)]
     {
-        let ps = std::process::Command::new("powershell")
+        let ps = commande_cachee("powershell")
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -322,7 +336,7 @@ pub fn telecharger(url: &str, dest: &Path, taille_max: u64) -> Result<(), String
     // 3) wget sous Linux
     #[cfg(not(windows))]
     {
-        let wget = std::process::Command::new("wget")
+        let wget = commande_cachee("wget")
             .args(["--https-only", "-q", "-T", "30", "-t", "2", "-O"])
             .arg(dest)
             .arg(url)

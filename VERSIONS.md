@@ -2,7 +2,7 @@
 
 Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance : 18:34:00.
 
-Cet historique garde les **34 versions** publiées (v0.1.0 → v1.4.0) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
+Cet historique garde les **35 versions** publiées (v0.1.0 → v1.4.1) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
 
 Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'architecture](docs/ARCHITECTURE.md), [les tests](docs/TESTS.md) et le [rapport d'analyse](RAPPORT-ANALYSE.md). Les images de référence sont dans [`captures/`](captures/).
 
@@ -263,3 +263,11 @@ Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'a
 - **Site** : CSP, focus du menu mobile au clavier, boutons de la visionneuse sur petits écrans, alt et légende du Multijoueur, adresses de release vérifiées ; le site a été contrôlé dans Chromium.
 - **Aussi** : scénario robot `contenu` ajouté à la CI, actions GitHub épinglées par SHA, rapport d'analyse marqué historique, TODO et TESTS mis à jour.
 - **Défauts connus** : le launcher signale une nouvelle version mais ne se remplace pas tout seul ; il n'est pas signé (avertissement SmartScreen possible) et n'a toujours pas été essayé dans une vraie fenêtre sur deux PC physiques avec un vrai téléchargement GitHub ; le site n'a pas été testé sur Firefox ni Safari.
+
+## v1.4.1 — Launcher compact et sans terminal
+
+- **Date** : 27 décembre 2026 (hors défi)
+- **Visible** : le launcher s'ouvre dans une fenêtre plus petite, **800×450** au lieu de 1280×720 (redimensionnable, 640×360 au minimum), et aucun terminal ne s'ouvre au lancement ni pendant les actualisations et les téléchargements. Les commandes réseau (`curl`, PowerShell) et le jeu sont lancés sans fenêtre de console.
+- **Launcher 0.2.1** : option Windows `CREATE_NO_WINDOW` pour `curl`, PowerShell et le lancement de `Fanal.exe` ; taille de départ 800×450 et taille minimale 640×360 ; test d'échelle étendu à ces deux tailles.
+- **Aussi** : le jeu lui-même et le site ne changent pas. Le launcher 0.2.0 lit le bloc `launcher` de `versions.json` : dès que la CI a publié la release, il affiche `LAUNCHER 0.2.0 · MAJ 0.2.1` et « Mise à jour disponible : launcher v0.2.1. » ; il faut télécharger `Fanal-Launcher-Windows.exe` (ou utiliser le bouton du site) pour l'installer.
+- **Défauts connus** : le launcher n'a toujours pas été essayé dans une vraie fenêtre sur un PC Windows ; le masquage de la console et la nouvelle taille restent à confirmer sur un vrai PC. Il n'est pas signé (avertissement SmartScreen possible) et ne se remplace pas tout seul.

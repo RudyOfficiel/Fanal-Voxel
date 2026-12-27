@@ -1703,8 +1703,8 @@ impl ApplicationHandler for Appli {
         }
         let attr = Window::default_attributes()
             .with_title("FANAL — Launcher")
-            .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
-            .with_min_inner_size(winit::dpi::LogicalSize::new(880.0, 540.0));
+            .with_inner_size(winit::dpi::LogicalSize::new(800.0, 450.0))
+            .with_min_inner_size(winit::dpi::LogicalSize::new(640.0, 360.0));
         let win = match el.create_window(attr) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -2099,7 +2099,10 @@ mod tests {
         assert_eq!(b.jeu_publie.as_deref(), Some("9.8.0"));
         assert!(!b.jeu_a_jour, "aucune version du jeu installée");
         assert_eq!(b.launcher_publie.as_deref(), Some("9.9.9"));
-        assert!(!b.launcher_a_jour, "launcher 0.2.0 plus ancien que 9.9.9");
+        assert!(
+            !b.launcher_a_jour,
+            "le launcher courant est plus ancien que 9.9.9"
+        );
         assert!(e.texte_launcher(&b).contains("MAJ 9.9.9"));
         assert!(
             e.statut.contains("9.8.0") && e.statut.contains("9.9.9"),
