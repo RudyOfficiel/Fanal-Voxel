@@ -387,7 +387,7 @@ impl Game {
         for b in &self.barques {
             let p = b.prev.lerp(b.p, self.alpha as f64);
             let rel = (p - cam).as_vec3();
-            if rel.length() > 120.0 {
+            if rel.length() > 120.0 * self.entites_pct as f32 / 100.0 {
                 continue;
             }
             let yaw = b.prev_yaw + (b.yaw - b.prev_yaw) * self.alpha;

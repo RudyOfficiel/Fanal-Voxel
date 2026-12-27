@@ -255,6 +255,10 @@ pub struct Game {
     pub toast: Vec<(String, f32)>,
     /// la vue suit le pas et les chocs
     pub balance: bool,
+    /// qualité des particules : 0 minimal, 1 réduits, 2 toutes
+    pub particules: u8,
+    /// distance des entités en pourcentage (50 à 100)
+    pub entites_pct: u8,
     pub ready: bool,
     pub freeze_time: bool,
     pub sfx: Vec<(Sfx, Option<DVec3>, f32)>,
@@ -505,6 +509,8 @@ impl Game {
             autosave: 0.0,
             toast: vec![],
             balance: true,
+            particules: 2,
+            entites_pct: 100,
             ready: false,
             freeze_time: false,
             sfx: vec![],
@@ -1340,6 +1346,15 @@ impl Game {
     // --- particules
     pub fn chips(&mut self, p: IVec3, s: State, n: usize, face: Option<(Vec3, IVec3)>) {
         let d = blocks::def(s);
+        let n = if n == 0 {
+            0
+        } else {
+            match self.particules {
+                0 => (n / 5).max(1),
+                1 => (n / 2).max(1),
+                _ => n,
+            }
+        };
         for _ in 0..n {
             let r = Vec3::new(self.rng.f(), self.rng.f(), self.rng.f());
             let mut l = r;
@@ -1373,8 +1388,13 @@ impl Game {
                 grav: 13.0,
             });
         }
-        if self.parts.len() > 3000 {
-            let k = self.parts.len() - 3000;
+        let cap = match self.particules {
+            0 => 300,
+            1 => 1200,
+            _ => 3000,
+        };
+        if self.parts.len() > cap {
+            let k = self.parts.len() - cap;
             self.parts.drain(..k);
         }
     }
@@ -1390,7 +1410,17 @@ impl Game {
     }
     /// Quelques feuilles se détachent des houppiers voisins.
     fn feuilles(&mut self, dt: f32) {
-        let k = dt * (55.0 + 90.0 * self.sky.rain);
+        let part = match self.particules {
+            0 => 0.2,
+            1 => 0.55,
+            _ => 1.0,
+        };
+        let cap = match self.particules {
+            0 => 90,
+            1 => 400,
+            _ => 900,
+        };
+        let k = dt * (55.0 + 90.0 * self.sky.rain) * part;
         for _ in 0..k as i32 + (self.rng.f() < k.fract()) as i32 {
             let (a, r) = (
                 self.rng.f() * std::f32::consts::TAU,
@@ -1407,7 +1437,7 @@ impl Game {
             let s = self.world.get(q.x, q.y, q.z);
             if blocks::def(s).kind != Kind::Leaves
                 || self.world.get(q.x, q.y - 1, q.z) != 0
-                || self.parts.len() > 900
+                || self.parts.len() > cap
             {
                 continue;
             }
@@ -1783,10 +1813,11 @@ impl Game {
         }
     }
     fn drop_geo(&self, r: &Renderer, cam: DVec3, out: &mut Vec<(usize, EInst)>) {
+        let dmax = 60.0 * self.entites_pct as f32 / 100.0;
         for d in &self.drops {
             let p = DVec3::from(d.p);
             let rel = (p - cam).as_vec3();
-            if rel.length() > 60.0 {
+            if rel.length() > dmax {
                 continue;
             }
             let Some(&m) = r.item_models.get(&(d.s.id as u32)) else {

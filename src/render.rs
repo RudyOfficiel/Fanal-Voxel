@@ -355,6 +355,8 @@ pub struct Renderer {
     t: Option<Targets>,
     pub scale: f32,
     pub shadows: bool,
+    /// transparences améliorées : translucides triés du loin au proche, vitraux dans les ombres
+    pub transparence: bool,
     pub stats: [usize; 3],
     /// incidents de rendu (mémoire vidéo insuffisante…), remontés au joueur
     incidents: Vec<String>,
@@ -1315,6 +1317,7 @@ impl Renderer {
             t: None,
             scale: 1.0,
             shadows: true,
+            transparence: true,
             stats: [0; 3],
             incidents: vec![],
             erreur_gpu,
@@ -2000,7 +2003,10 @@ impl Renderer {
             }
         }
         // --- couleur des vitraux sur la lumière du soleil
-        let vit = self.shadows && s.light_col.length() >= 0.002 && all.iter().any(|(s, _)| s.vit);
+        let vit = self.transparence
+            && self.shadows
+            && s.light_col.length() >= 0.002
+            && all.iter().any(|(s, _)| s.vit);
         if vit || self.vit_on {
             self.vit_on = vit;
             for i in 0..2 {
@@ -2113,9 +2119,18 @@ impl Renderer {
                 dq(&mut p, s.cut, s.slot);
             }
             p.set_pipeline(&self.p.phase);
-            for (s, _, d) in &vis {
-                if *d < 200.0 {
-                    dq(&mut p, s.phase, s.slot);
+            if self.transparence {
+                // transparences améliorées : du plus loin au plus proche
+                for (s, _, d) in vis.iter().rev() {
+                    if *d < 200.0 {
+                        dq(&mut p, s.phase, s.slot);
+                    }
+                }
+            } else {
+                for (s, _, d) in &vis {
+                    if *d < 200.0 {
+                        dq(&mut p, s.phase, s.slot);
+                    }
                 }
             }
             p.set_pipeline(&self.p.detail);
@@ -2246,8 +2261,14 @@ impl Renderer {
             p.set_bind_group(3, &t.bg_scene_tex, &[]);
             p.set_index_buffer(self.index.slice(..), wgpu::IndexFormat::Uint32);
             p.set_vertex_buffer(0, self.detail.buf.slice(..));
-            for (s, _, _) in &vis {
-                dd(&mut p, s.water, s.slot);
+            if self.transparence {
+                for (s, _, _) in vis.iter().rev() {
+                    dd(&mut p, s.water, s.slot);
+                }
+            } else {
+                for (s, _, _) in &vis {
+                    dd(&mut p, s.water, s.slot);
+                }
             }
         }
         pass(

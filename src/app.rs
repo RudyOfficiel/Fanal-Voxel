@@ -21,7 +21,10 @@ pub const Y_BOUTONS_TITRE: f32 = 112.0;
 pub struct Settings {
     pub fov: f32,
     pub sens: f32,
+    /// distance d'affichage, en chunks
     pub radius: i32,
+    /// distance de simulation, en chunks (au plus la distance d'affichage)
+    pub sim_dist: i32,
     pub scale: f32,
     pub vsync: bool,
     pub shadows: bool,
@@ -33,6 +36,18 @@ pub struct Settings {
     /// crans retirés à la taille de l'interface
     pub menu: u8,
     pub touches: Vec<crate::touches::Lien>,
+    /// luminosité de l'image (0,5 à 1,5 ; 1 = normale)
+    pub luminosite: f32,
+    /// FPS maximal : 0 = illimité, sinon 30 à 240
+    pub fps_max: u16,
+    /// transparences améliorées (tri du loin au proche, vitraux dans les ombres)
+    pub transparence: bool,
+    /// particules : 0 minimal, 1 réduits, 2 toutes
+    pub particules: u8,
+    /// distance des entités en pourcentage (50 à 100)
+    pub entites: u8,
+    /// réduire les FPS quand le joueur ne touche à rien
+    pub inactif: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -40,6 +55,7 @@ impl Default for Settings {
             fov: 75.0,
             sens: 1.0,
             radius: 11,
+            sim_dist: 8,
             scale: 1.0,
             vsync: true,
             shadows: true,
@@ -49,7 +65,31 @@ impl Default for Settings {
             balance: true,
             menu: 0,
             touches: vec![],
+            luminosite: 1.0,
+            fps_max: 0,
+            transparence: true,
+            particules: 2,
+            entites: 100,
+            inactif: false,
         }
+    }
+}
+
+/// FPS max depuis la position du curseur : 30 par pas de 10, et tout à droite illimité (0).
+fn fps_depuis_slider(v: f32) -> u16 {
+    let k = (v * 22.0).round() as i32;
+    if k >= 22 {
+        0
+    } else {
+        30 + (k.clamp(0, 21) as u16) * 10
+    }
+}
+/// Position du curseur pour un FPS max donné.
+fn slider_depuis_fps(f: u16) -> f32 {
+    if f == 0 {
+        1.0
+    } else {
+        ((f.clamp(30, 240) - 30) / 10) as f32 / 22.0
     }
 }
 impl Settings {
@@ -69,6 +109,13 @@ impl Settings {
         self.fov = borne(self.fov, 50.0, 110.0, 75.0).round();
         self.sens = borne(self.sens, 0.2, 2.5, 1.0);
         self.radius = self.radius.clamp(5, 18);
+        self.sim_dist = self.sim_dist.clamp(2, 12).min(self.radius);
+        self.luminosite = borne(self.luminosite, 0.5, 1.5, 1.0);
+        if self.fps_max != 0 {
+            self.fps_max = self.fps_max.clamp(30, 240);
+        }
+        self.particules = self.particules.min(2);
+        self.entites = self.entites.clamp(50, 100);
         self.scale = borne(self.scale, 0.5, 1.0, 1.0);
         self.volume = borne(self.volume, 0.0, 1.0, 0.8);
         self.music = borne(self.music, 0.0, 1.0, 0.6);
@@ -118,6 +165,8 @@ pub enum Screen {
     Worlds,
     Create,
     Settings,
+    /// options graphiques : distances, luminosité, FPS, transparences, particules…
+    Graphismes,
     /// liste des commandes
     Keys,
     /// écran de crédits
@@ -515,7 +564,7 @@ impl App {
                 | Screen::Rejoindre
         ) || (matches!(
             self.screen,
-            Screen::Settings | Screen::Keys | Screen::Credits
+            Screen::Settings | Screen::Graphismes | Screen::Keys | Screen::Credits
         ) && self.back == Screen::Title)
             || (self.screen == Screen::Loading
                 && matches!(
@@ -569,6 +618,7 @@ impl App {
         self.sounds(dt);
         r.scale = self.set.scale;
         r.shadows = self.set.shadows;
+        r.transparence = self.set.transparence;
         self.reseau_evenements();
         if self.screen == Screen::Play
             && self.bag.page == 2
@@ -593,7 +643,7 @@ impl App {
                 | Screen::Rejoindre
         ) || (matches!(
             self.screen,
-            Screen::Settings | Screen::Keys | Screen::Credits
+            Screen::Settings | Screen::Graphismes | Screen::Keys | Screen::Credits
         ) && self.back == Screen::Title);
         if self.photo.is_some() && (!playing || self.game.as_ref().is_none_or(|g| g.hp <= 0.0)) {
             self.photo_fin();
@@ -651,6 +701,10 @@ impl App {
                     self.set.store();
                     self.screen = self.back.clone();
                 }
+                Screen::Graphismes => {
+                    self.set.store();
+                    self.screen = Screen::Settings;
+                }
                 Screen::Keys => {
                     self.screen = if self.back == Screen::Pause {
                         Screen::Pause
@@ -700,6 +754,14 @@ impl App {
         };
         if g.world.radius != self.set.radius && !menu_bg {
             g.world.set_radius(self.set.radius);
+        }
+        if !menu_bg {
+            let sim = self.set.sim_dist.min(self.set.radius);
+            if g.world.sim_radius != sim {
+                g.world.set_sim_radius(sim);
+            }
+            g.particules = self.set.particules;
+            g.entites_pct = self.set.entites;
         }
         if !menu_bg && g.ready {
             self.carte
@@ -800,6 +862,7 @@ impl App {
             },
             self.hud && !menu_bg && self.photo.is_none(),
         );
+        f.exposure *= self.set.luminosite;
         if menu_bg {
             f.view_ents.clear();
             f.parts.clear();
@@ -1272,25 +1335,14 @@ impl App {
                     a,
                     row,
                     sw,
-                    &format!("Vue : {} blocs", s.radius * 32),
-                    (s.radius - 5) as f32 / 13.0,
-                    held,
-                ) {
-                    s.radius = 5 + (v * 13.0).round() as i32;
-                }
-                if let Some(v) = ui.slider(
-                    b,
-                    row,
-                    sw,
                     &format!("Finesse : {} %", (s.scale * 100.0).round()),
                     (s.scale - 0.5) / 0.5,
                     held,
                 ) {
                     s.scale = ((0.5 + v * 0.5) * 20.0).round() / 20.0;
                 }
-                row += 22.0;
                 if let Some(v) = ui.slider(
-                    a,
+                    b,
                     row,
                     sw,
                     &format!("Volume : {} %", (s.volume * 100.0).round()),
@@ -1299,8 +1351,9 @@ impl App {
                 ) {
                     s.volume = v;
                 }
+                row += 22.0;
                 if let Some(v) = ui.slider(
-                    b,
+                    a,
                     row,
                     sw,
                     &format!("Musique : {} %", (s.music * 100.0).round()),
@@ -1309,30 +1362,18 @@ impl App {
                 ) {
                     s.music = v;
                 }
-                row += 22.0;
                 let oui = |b: bool| if b { "oui" } else { "non" };
-                if ui.button(
-                    a,
-                    row,
-                    sw,
-                    16.0,
-                    &format!("Ombres : {}", oui(s.shadows)),
-                    true,
-                ) {
-                    s.shadows = !s.shadows;
-                }
                 if ui.button(
                     b,
                     row,
                     sw,
                     16.0,
-                    &format!("Synchro verticale : {}", oui(s.vsync)),
+                    &format!("Balancement : {}", oui(s.balance)),
                     true,
                 ) {
-                    s.vsync = !s.vsync;
-                    self.apply = true;
+                    s.balance = !s.balance;
                 }
-                row += 20.0;
+                row += 22.0;
                 if ui.button(
                     a,
                     row,
@@ -1343,20 +1384,6 @@ impl App {
                 ) {
                     s.full = !s.full;
                     self.apply = true;
-                }
-                if ui.button(b, row, sw, 16.0, "Commandes", true) {
-                    self.screen = Screen::Keys;
-                }
-                row += 20.0;
-                if ui.button(
-                    a,
-                    row,
-                    sw,
-                    16.0,
-                    &format!("Balancement : {}", oui(s.balance)),
-                    true,
-                ) {
-                    s.balance = !s.balance;
                 }
                 if ui.button(
                     b,
@@ -1371,9 +1398,141 @@ impl App {
                 ) {
                     s.menu = (s.menu + 1) % 3;
                 }
+                row += 20.0;
+                if ui.button(a, row, sw, 16.0, "Graphismes…", true) {
+                    self.screen = Screen::Graphismes;
+                }
+                if ui.button(b, row, sw, 16.0, "Commandes", true) {
+                    self.screen = Screen::Keys;
+                }
                 if ui.button(cx - 50.0, y + 154.0, 100.0, 18.0, "Retour", true) {
                     self.set.store();
                     self.screen = self.back.clone();
+                }
+            }
+            Screen::Graphismes => {
+                ui.rect(0.0, 0.0, w, h, hex(0x0a0f1e, 0.55));
+                let (pw, ph) = (380.0_f32.min(w - 16.0), 180.0);
+                let (x, y) = ((cx - pw / 2.0).round(), (h - ph) / 2.0);
+                ui.panel(x, y, pw, ph);
+                ui.center(cx, y + 9.0, "GRAPHISMES", BRASS);
+                let held = inp.lmb;
+                let s = &mut self.set;
+                let (a, b, sw) = (x + 12.0, x + 192.0, 176.0);
+                let oui = |b: bool| if b { "oui" } else { "non" };
+                let mut row = y + 26.0;
+                if let Some(v) = ui.slider(
+                    a,
+                    row,
+                    sw,
+                    &format!("Affichage : {} chunks", s.radius),
+                    (s.radius - 5) as f32 / 13.0,
+                    held,
+                ) {
+                    s.radius = 5 + (v * 13.0).round() as i32;
+                    s.sim_dist = s.sim_dist.min(s.radius);
+                }
+                if let Some(v) = ui.slider(
+                    b,
+                    row,
+                    sw,
+                    &format!("Simulation : {} chunks", s.sim_dist),
+                    (s.sim_dist - 2) as f32 / 10.0,
+                    held,
+                ) {
+                    s.sim_dist = (2 + (v * 10.0).round() as i32).min(s.radius);
+                }
+                row += 22.0;
+                if let Some(v) = ui.slider(
+                    a,
+                    row,
+                    sw,
+                    &format!("Luminosité : {} %", (s.luminosite * 100.0).round()),
+                    (s.luminosite - 0.5) / 1.0,
+                    held,
+                ) {
+                    s.luminosite = ((0.5 + v) * 20.0).round() / 20.0;
+                }
+                let fps_txt = if s.fps_max == 0 {
+                    "FPS max : illimité".to_string()
+                } else {
+                    format!("FPS max : {}", s.fps_max)
+                };
+                if let Some(v) = ui.slider(b, row, sw, &fps_txt, slider_depuis_fps(s.fps_max), held)
+                {
+                    s.fps_max = fps_depuis_slider(v);
+                }
+                row += 22.0;
+                if ui.button(
+                    a,
+                    row,
+                    sw,
+                    16.0,
+                    &format!("Synchro verticale : {}", oui(s.vsync)),
+                    true,
+                ) {
+                    s.vsync = !s.vsync;
+                    self.apply = true;
+                }
+                if ui.button(
+                    b,
+                    row,
+                    sw,
+                    16.0,
+                    &format!("Transparences améliorées : {}", oui(s.transparence)),
+                    true,
+                ) {
+                    s.transparence = !s.transparence;
+                }
+                row += 22.0;
+                if ui.button(
+                    a,
+                    row,
+                    sw,
+                    16.0,
+                    &format!(
+                        "Particules : {}",
+                        ["Minimal", "Réduits", "Toutes"][s.particules.min(2) as usize]
+                    ),
+                    true,
+                ) {
+                    s.particules = (s.particules + 1) % 3;
+                }
+                if let Some(v) = ui.slider(
+                    b,
+                    row,
+                    sw,
+                    &format!("Entités : {} %", s.entites),
+                    (s.entites - 50) as f32 / 50.0,
+                    held,
+                ) {
+                    let e = 50.0 + (v * 10.0).round() * 5.0;
+                    s.entites = e.clamp(50.0, 100.0) as u8;
+                }
+                row += 22.0;
+                if ui.button(
+                    a,
+                    row,
+                    sw,
+                    16.0,
+                    &format!("FPS réduits inactif : {}", oui(s.inactif)),
+                    true,
+                ) {
+                    s.inactif = !s.inactif;
+                }
+                if ui.button(
+                    b,
+                    row,
+                    sw,
+                    16.0,
+                    &format!("Ombres : {}", oui(s.shadows)),
+                    true,
+                ) {
+                    s.shadows = !s.shadows;
+                }
+                if ui.button(cx - 50.0, y + 154.0, 100.0, 18.0, "Retour", true) {
+                    self.set.store();
+                    self.screen = Screen::Settings;
                 }
             }
             Screen::Keys => {
@@ -1878,6 +2037,7 @@ impl App {
             self.set.fov
         };
         let mut f = g.frame(r, fov, sortie && but != But::Demarrage);
+        f.exposure *= self.set.luminosite;
         if but == But::Demarrage {
             f.view_ents.clear();
             f.parts.clear();
@@ -3117,5 +3277,47 @@ mod tests {
         assert_eq!(s.fov, 75.0);
         std::env::remove_var("FANAL_MONDES");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn reglages_graphismes_bornes_et_fps() {
+        let mut s = Settings {
+            sim_dist: 99,
+            radius: 6,
+            luminosite: 9.0,
+            fps_max: 5,
+            particules: 9,
+            entites: 10,
+            ..Default::default()
+        };
+        s.assainir();
+        assert!(s.sim_dist >= 2 && s.sim_dist <= s.radius);
+        assert!((0.5..=1.5).contains(&s.luminosite));
+        assert_eq!(s.fps_max, 30);
+        assert_eq!(s.particules, 2);
+        assert_eq!(s.entites, 50);
+        // curseur des FPS : 30 au début, pas de 10, et illimité tout à droite
+        assert_eq!(fps_depuis_slider(0.0), 30);
+        assert_eq!(fps_depuis_slider(1.0), 0);
+        assert_eq!(slider_depuis_fps(0), 1.0);
+        for f in [30u16, 60, 120, 240] {
+            assert_eq!(fps_depuis_slider(slider_depuis_fps(f)), f);
+        }
+        // la simulation ne dépasse jamais l'affichage
+        let mut t = Settings {
+            radius: 5,
+            sim_dist: 12,
+            ..Default::default()
+        };
+        t.assainir();
+        assert_eq!(t.sim_dist, 5);
+        // valeurs par défaut : illimité, transparences oui, toutes les particules
+        let d = Settings::default();
+        assert_eq!(d.fps_max, 0);
+        assert!(d.transparence);
+        assert_eq!(d.particules, 2);
+        assert_eq!(d.entites, 100);
+        assert!(!d.inactif);
+        assert_eq!(d.luminosite, 1.0);
     }
 }

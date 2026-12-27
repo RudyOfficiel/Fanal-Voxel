@@ -90,6 +90,8 @@ struct Main {
     grabbed: bool,
     focus: bool,
     frames: (u32, Instant),
+    /// dernière entrée du joueur (clavier, souris) pour réduire les FPS au repos
+    activite: Instant,
     err: Option<String>,
     /// essai automatique en vraie fenêtre : temps écoulé
     #[cfg(feature = "robot")]
@@ -172,6 +174,7 @@ impl ApplicationHandler for Main {
             if self.grabbed {
                 self.inp.look.0 += delta.0 as f32;
                 self.inp.look.1 += delta.1 as f32;
+                self.activite = Instant::now();
             }
         }
     }
@@ -193,6 +196,7 @@ impl ApplicationHandler for Main {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
+                self.activite = Instant::now();
                 if let PhysicalKey::Code(brut) = event.physical_key {
                     if event.state.is_pressed() && !event.repeat {
                         self.inp.brute = Some((brut, touches::libelle(&event.logical_key, brut)));
@@ -228,9 +232,11 @@ impl ApplicationHandler for Main {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
+                self.activite = Instant::now();
                 self.inp.mouse = (position.x as f32, position.y as f32)
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                self.activite = Instant::now();
                 let d = state.is_pressed();
                 match button {
                     MouseButton::Left => {
@@ -246,6 +252,7 @@ impl ApplicationHandler for Main {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                self.activite = Instant::now();
                 self.inp.wheel += match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
@@ -377,6 +384,25 @@ impl ApplicationHandler for Main {
                 if w.app.quit {
                     el.exit();
                 }
+                // limite d'images : réglage du joueur, et ralentissement si personne ne joue
+                let mut cible_fps = w.app.set.fps_max;
+                let inactif = w.app.set.inactif
+                    && w.app.screen == app::Screen::Play
+                    && self.activite.elapsed().as_secs_f32() > 4.0;
+                if inactif {
+                    cible_fps = if cible_fps == 0 {
+                        20
+                    } else {
+                        cible_fps.min(20)
+                    };
+                }
+                if cible_fps > 0 {
+                    let budget = Duration::from_secs_f32(1.0 / cible_fps as f32);
+                    let ecoule = now.elapsed();
+                    if budget > ecoule {
+                        std::thread::sleep(budget - ecoule);
+                    }
+                }
             }
             _ => {}
         }
@@ -471,6 +497,7 @@ fn main() {
         grabbed: false,
         focus: true,
         frames: (0, Instant::now()),
+        activite: Instant::now(),
         err: None,
         #[cfg(feature = "robot")]
         auto: args.first().filter(|a| *a == "--fenetre").map(|_| 0.0),

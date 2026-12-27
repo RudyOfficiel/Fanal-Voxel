@@ -1578,10 +1578,11 @@ impl Game {
     // --- animation
     pub fn mob_geo(&self, rigs: &[Vec<usize>], cam: DVec3, out: &mut Vec<(usize, EInst)>) {
         let al = (self.mob_acc / STEP).clamp(0.0, 1.0) as f64;
+        let dmax = 110.0 * self.entites_pct as f32 / 100.0;
         for m in &self.mobs {
             let p = m.prev.lerp(m.p, al);
             let rel = (p - cam).as_vec3();
-            if rel.length() > 110.0 {
+            if rel.length() > dmax {
                 continue;
             }
             let rig = &rigs[if m.k == VEILLEUR {

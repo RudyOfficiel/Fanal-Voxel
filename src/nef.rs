@@ -354,7 +354,7 @@ impl Game {
                 self.alpha as f64
             };
             let p = j.pl.prev.lerp(j.pl.pos, a) + DVec3::Y * j.pl.smooth_y as f64;
-            if (p - cam).length() > 110.0 {
+            if (p - cam).length() > 110.0 * self.entites_pct as f64 / 100.0 {
                 continue;
             }
             let _ = self.avatar_geo(j, rigs, cam, out);
@@ -847,7 +847,7 @@ impl Game {
             let n = &self.nefs[i];
             let p = n.prev.lerp(n.pos, al);
             let rel = (p - cam).as_vec3();
-            if rel.length() > 700.0 {
+            if rel.length() > 700.0 * self.entites_pct as f32 / 100.0 {
                 continue;
             }
             let h = Vec3::new(0.5, 0.0, 0.5);
