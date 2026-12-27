@@ -236,6 +236,10 @@ pub struct App {
     pub adresse_publique: Option<String>,
     /// secondes restantes pour répéter la demande de renaissance de l'invité
     renaissance_invite: f32,
+    /// carte : cache du relief pour la minimap et la grande carte
+    pub carte: crate::carte::Carte,
+    /// grande carte ouverte (touche M)
+    pub carte_grande: bool,
 }
 
 impl App {
@@ -298,6 +302,8 @@ impl App {
             pvp_hote: true,
             adresse_publique: None,
             renaissance_invite: 0.0,
+            carte: crate::carte::Carte::new(),
+            carte_grande: false,
         }
     }
     /// Application prête d'emblée (outils de test et scénarios du robot) : la scène du
@@ -670,6 +676,19 @@ impl App {
         if inp.hit(K::F3) {
             self.debug = !self.debug;
         }
+        if inp.hit(K::KeyM)
+            && playing
+            && self.photo.is_none()
+            && self
+                .game
+                .as_ref()
+                .is_some_and(|g| g.open.is_none() && g.hp > 0.0)
+        {
+            self.carte_grande = !self.carte_grande;
+        }
+        if !playing {
+            self.carte_grande = false;
+        }
         if inp.hit(K::F2) {
             self.shot = true;
         }
@@ -681,6 +700,10 @@ impl App {
         };
         if g.world.radius != self.set.radius && !menu_bg {
             g.world.set_radius(self.set.radius);
+        }
+        if !menu_bg && g.ready {
+            self.carte
+                .actualiser(&g.world.gen, g.pl.pos.x, g.pl.pos.z, dt);
         }
         if menu_bg {
             g.pl.yaw = 0.6 + self.t * 0.012;
@@ -794,6 +817,10 @@ impl App {
                     }
                 } else if self.hud {
                     hud(&mut ui, g, self.debug, self.fps, r);
+                    crate::carte::minimap(&mut ui, g, &self.carte);
+                }
+                if self.carte_grande {
+                    crate::carte::grande(&mut ui, g, &self.carte);
                 }
                 if let Some(o) = g.open {
                     self.bag.show(&mut ui, g, inp, o);
@@ -1395,7 +1422,7 @@ impl App {
                     ui.text(
                         x + 12.0,
                         by + 13.0,
-                        "Molette, 1-9 objet · F1 interface · F2 image · F3 infos · F11 écran",
+                        "Molette, 1-9 objet · M carte · F1 interface · F2 image · F3 infos · F11 écran",
                         DIM,
                     );
                     ui.text(

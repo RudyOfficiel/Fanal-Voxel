@@ -9,6 +9,7 @@ mod audio;
 mod barque;
 mod blocks;
 mod carnet;
+mod carte;
 mod celeste;
 mod chant;
 mod chargement;
