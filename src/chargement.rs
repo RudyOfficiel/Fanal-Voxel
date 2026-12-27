@@ -957,18 +957,21 @@ pub fn dessiner(ui: &mut Ui, ch: &Chargement, alpha: f32) {
         opacite(BRASS, 0.75 * op),
     );
 
-    // --- astuce en rotation douce
-    let duree = 5.5f32;
-    let k = (t / duree) as usize % ASTUCES.len();
-    let local = t % duree;
-    let ta = (local / 0.6).min((duree - local) / 0.6).clamp(0.0, 1.0);
-    if ta > 0.01 {
-        ui.center(
-            cx,
-            by + 19.0,
-            ASTUCES[k],
-            opacite(hex(0xc4cadb, 0.9 * ta), op),
-        );
+    // --- astuce en rotation douce : chargement d'une partie ou création,
+    // mais pas au démarrage du jeu
+    if ch.but != But::Demarrage {
+        let duree = 5.0f32;
+        let k = (t / duree) as usize % ASTUCES.len();
+        let local = t % duree;
+        let ta = (local / 0.6).min((duree - local) / 0.6).clamp(0.0, 1.0);
+        if ta > 0.01 {
+            ui.center(
+                cx,
+                by + 19.0,
+                ASTUCES[k],
+                opacite(hex(0xc4cadb, 0.9 * ta), op),
+            );
+        }
     }
 
     // --- pied de page
