@@ -239,8 +239,9 @@ Les captures de la version 1.0.7 dans `captures/` ont été produites avec ces c
 
 ## Intégration continue
 
-- **`.github/workflows/ci.yml`** (pull requests, push sur `main`, lancement manuel) : sous Ubuntu, `cargo fmt --all --check`, `cargo clippy --locked -- -D warnings` avec et sans la fonctionnalité `robot`, `cargo clippy --locked -p fanal-launcher -- -D warnings`, puis `cargo test --locked` et `cargo test --locked -p fanal-launcher` ; sous Windows, `cargo test --locked --release`, `cargo test --locked --release -p fanal-launcher`, `cargo build --release --locked` et `cargo build --release --locked -p fanal-launcher`.
+- **`.github/workflows/ci.yml`** (pull requests, push sur `main`, lancement manuel) : sous Ubuntu, `python3 outils/site/verifier.py`, `cargo fmt --all --check`, `cargo clippy --locked -- -D warnings` avec et sans la fonctionnalité `robot`, `cargo clippy --locked -p fanal-launcher -- -D warnings`, puis `cargo test --locked` et `cargo test --locked -p fanal-launcher` ; sous Windows, `cargo test --locked --release`, `cargo test --locked --release -p fanal-launcher`, `cargo build --release --locked` et `cargo build --release --locked -p fanal-launcher`.
 - **`.github/workflows/paquets.yml`** (tags `v*` ou lancement manuel) : construit avec `robot`, exécute le scénario `nef`, vérifie que le repère du robot n'est pas dans l'exécutable sans `robot`, essaie et compile le launcher (`Fanal-Launcher-Windows.exe`), construit l'installateur Inno Setup, installe réellement le paquet et lance le jeu 45 s, puis publie la release (installateur, launcher, ZIP portable et `versions.json`).
+- **`.github/workflows/pages.yml`** (push `main` touchant `site/**`, lancement manuel) : vérifie le site (`python3 outils/site/verifier.py`) puis déploie `site/` sur GitHub Pages. `outils/site/verifier.py` contrôle les fichiers, les ressources locales, les ancres, les liens `releases/latest/download` du launcher, l'absence de ressource externe et la fraîcheur de la police pixel ; il ne remplace pas une relecture visuelle.
 
 Les scénarios autres que `nef` ne tournent pas automatiquement dans la CI de publication : ils sont lancés à la main avant une version (voir la section « Vérifications » de [CONTRIBUTING.md](CONTRIBUTING.md)). C'est un choix de coût : faire tourner 27 scénarios rendrait chaque publication beaucoup plus longue ; `nef` sert de test de fumée du moteur complet et de la sauvegarde.
 
@@ -261,6 +262,7 @@ Les scénarios autres que `nef` ne tournent pas automatiquement dans la CI de pu
 - **Une vraie carte physique variée** : les essais tournent sur une seule configuration (Windows 11, RTX 4060) et sur llvmpipe en CI. Les pilotes anciens ou les cartes très limitées en mémoire ne sont pas couverts.
 - **Le réseau** : `multi` teste le réseau local entre deux robots sur la même machine (`127.0.0.1`) ; deux machines distinctes, le Wi-Fi réel et le jeu en ligne ne sont pas couverts.
 - **Le launcher en conditions réelles** : l'installation est essayée avec un ZIP factice local ; le vrai téléchargement GitHub, le lancement du vrai `Fanal.exe` depuis le launcher, la fenêtre du launcher et l'ouverture sur deux PC physiques ne sont pas vérifiés par les tests automatiques.
+- **Le rendu du site web** : `outils/site/verifier.py` contrôle les fichiers, les liens et les ressources ; l'aspect (animations, mise en page sur ordinateur, tablette et téléphone, mouvement réduit, absence de JavaScript) a été relu sur captures dans un navigateur, sans comparaison automatique de pixels ni essai sur tous les navigateurs.
 - **Le jeu à la manette, la traduction, les très longues parties** (le singe borne son temps de jeu).
 
 Pour ajouter un scénario ou un test, suivez [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -2,6 +2,8 @@
 
 **Survie et construction en voxels, à la première personne. Ici, la lumière est une matière.**
 
+Site officiel : <https://rudofficiel.github.io/Fanal-Voxel/> — présentation animée, captures du jeu et bouton pour installer le launcher dans sa dernière version.
+
 ![Veillée sous les lanternes célestes](captures/v0.21.0-lanternes.png)
 
 *Les lanternes célestes éclairent la nuit au-dessus d'un hameau relevé. La lumière n'est pas qu'un décor : elle repousse l'encre, compose certains blocs et commande des ponts.*
@@ -14,6 +16,7 @@ FANAL est un jeu original écrit en **Rust** avec **wgpu** (Vulkan ou DirectX 12
 
 - [Installer](#installer)
 - [Le launcher FANAL](#le-launcher-fanal)
+- [Site web](#site-web)
 - [Interface et premiers pas](#interface-et-premiers-pas)
 - [Commandes](#commandes)
 - [Une première journée](#une-première-journée)
@@ -38,6 +41,8 @@ Le jeu n'a pas de signature payante chez Microsoft, d'où un avertissement possi
 
 Chaque release fournit aussi `Fanal-Launcher-Windows.exe` (le launcher séparé décrit ci-dessous), un ZIP portable par version et un fichier `versions.json` (liste des versions, notes, taille et SHA-256 du ZIP). Le launcher et les outils s'appuient sur ce manifeste ; il est mis à jour automatiquement par la CI à chaque tag `v*`.
 
+Le [site du jeu](https://rudofficiel.github.io/Fanal-Voxel/) installe le launcher en un clic : son bouton **Installer le launcher** pointe toujours vers la dernière release publiée (`releases/latest`), sans modification du site.
+
 Mondes, réglages et photos sont conservés lors des mises à jour et après désinstallation, dans `%LOCALAPPDATA%\Programs\Fanal\mondes` (ou `mondes\` à côté de `Fanal.exe` s'il est lancé sans installation).
 
 > **In English**: FANAL is a first-person voxel survival and building game where light is a building material. Download the Windows installer above (Windows 10/11 only). If a warning appears on first launch, choose *More info → Run anyway*. The game's text is in French; keys follow their position, so WASD works on a US keyboard.
@@ -57,6 +62,16 @@ Le lien de téléchargement pointe vers la dernière release GitHub. Hors de Git
 Le dossier de données est `%LOCALAPPDATA%\FanalLauncher` sous Windows (surcharge possible avec `FANAL_LAUNCHER_DOSSIER`). Il contient `profils.json`, `profils\`, `versions\`, `sauvegardes\` et `cache\`. Le code source du launcher est dans `launcher/` : `cargo build --release --locked -p fanal-launcher`. Ses captures d'écran hors fenêtre se font avec `--capture fichier.png --ecran creation|profils|pin|jouer|actualites`.
 
 Limites actuelles : le launcher vise Windows 10/11 64 bits. Sur ce dépôt, il a été vérifié par compilation, tests unitaires et captures hors écran ; il n'a pas encore été essayé sur deux PC physiques ni avec un vrai téléchargement GitHub dans une fenêtre.
+
+## Site web
+
+Le site du jeu est publié à l'adresse <https://rudofficiel.github.io/Fanal-Voxel/> par GitHub Pages. Il vit dans `site/`, dans le même dépôt : un site statique (HTML, CSS, JavaScript) sans dépendance ni ressource externe, dans le thème du jeu (nuit d'encre, laiton, crème, police pixel, panneaux à coins dorés).
+
+- **Accueil animé** : la capture des lanternes célestes, une parallaxe, des lanternes qui montent (canvas) et la marée d'encre.
+- **Présentation** : le jeu et sa jauge d'encre, la lumière avec une scène que la lanterne du pointeur éclaire, le monde en cinq tableaux, une galerie de neuf captures du README avec visionneuse, puis le launcher.
+- **Bouton « Installer le launcher »** : il pointe sur `releases/latest/download/Fanal-Launcher-Windows.exe`, donc toujours sur la dernière version publiée. Quand l'API GitHub répond, la page affiche le numéro de version et la date de publication, et pointe directement sur les fichiers de cette release ; sinon, le lien `latest` reste valable.
+- **Police pixel** : `outils/site/police.py` fabrique `site/assets/fanal-pixel.ttf` depuis `src/font.rs` (mêmes glyphes et accents que le jeu, sans dépendance). `outils/site/images.py` prépare les WebP, l'image de partage et les icônes depuis `captures/`.
+- **Contrôles et publication** : `python3 outils/site/verifier.py` vérifie les ressources locales, les ancres, les liens du launcher et la fraîcheur de la police ; la CI le lance dans le job `qualite`. `.github/workflows/pages.yml` vérifie puis déploie `site/` sur GitHub Pages à chaque changement de `site/` sur `main`, ou à la main. Le mouvement réduit et l'absence de JavaScript sont pris en charge (contenu lisible, animations coupées).
 
 ## Interface et premiers pas
 
@@ -301,7 +316,7 @@ Chaque scénario affiche ses vérifications (`[ok]` ou `[ÉCHEC]`), puis `N vér
 
 Scénarios disponibles pour `--test` : `base`, `survie`, `betes`, `phare`, `nef`, `temps`, `carnet`, `levi`, `partie`, `grotte`, `batir`, `rayon`, `hameau`, `mer`, `photo`, `equerre`, `chant`, `gobe`, `celeste`, `anciens`, `credits`, `coop`, `multi`, `contenu`, `chargement`, `touches`, `vitrail`, et `singe` suivi d'un nombre (`singe1`, `singe42`…) pour un singe au clavier qui joue au hasard, voyage, sauvegarde et reprend.
 
-Autres outils de la compilation `robot` : `--fenetre` (essai automatique en vraie fenêtre), `--perf` (durées d'image et mémoire), `--capture fichier.png` (image reproductible), `--menu fichier.png --ecran titre|creer|reglages|commandes|credits|multijoueur|heberger|rejoindre|mondes` (capture d'un menu), `--chargement fichier.png` (aperçu d'un écran de chargement : `--genre demarrage|creation|ouverture`, `--nom`, `--avancement`, `--temps`), `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`. La CI de PR (`.github/workflows/ci.yml`) vérifie le formatage, Clippy et les tests sans GPU sous Linux et Windows ; la CI de publication (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel.
+Autres outils de la compilation `robot` : `--fenetre` (essai automatique en vraie fenêtre), `--perf` (durées d'image et mémoire), `--capture fichier.png` (image reproductible), `--menu fichier.png --ecran titre|creer|reglages|commandes|credits|multijoueur|heberger|rejoindre|mondes` (capture d'un menu), `--chargement fichier.png` (aperçu d'un écran de chargement : `--genre demarrage|creation|ouverture`, `--nom`, `--avancement`, `--temps`), `--sons`, `--icones`, `--carte`, `--biomes`, `--ruines`. La CI de PR (`.github/workflows/ci.yml`) vérifie le formatage, Clippy, les tests sans GPU sous Linux et Windows, et le site (`python3 outils/site/verifier.py`) ; la CI de publication (`.github/workflows/paquets.yml`) n'exécute que `nef`, sur tag `v*` ou lancement manuel. Le site est déployé sur GitHub Pages par `.github/workflows/pages.yml`.
 
 Pour en savoir plus : [docs/TESTS.md](docs/TESTS.md) décrit le harnais, les 27 scénarios, les options et les bonnes pratiques ; [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) donne les conventions de code et la liste des vérifications avant envoi.
 

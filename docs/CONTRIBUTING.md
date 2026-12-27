@@ -56,6 +56,7 @@ La CI applique ces contrôles. Lancez-les avant de proposer une branche pour gag
 | `cargo build --release --locked` | le jeu livré (sans `robot`) compile | avant de conclure |
 | `cargo test --locked --release` sous Windows | tests unitaires en optimisé, dont les écritures répétées | si vous touchez à la sauvegarde ou au système de fichiers |
 | `FANAL_MONDES=… fanal.exe --test nef` | test de fumée du moteur complet | toute modification du monde, du rendu ou de la partie |
+| `python3 outils/site/verifier.py` | fichiers, liens, ressources et police du site | toute modification de `site/`, `outils/site/` ou `src/font.rs` |
 | scénarios ciblés (`--test coop`, `--test hameau`, etc.) | la fonctionnalité touchée | selon le tableau ci-dessous |
 
 Sous PowerShell, pour un scénario :
@@ -102,6 +103,7 @@ Le formatage automatique évite les différences de style dans les diffs. Clippy
 | un écran ou un bouton | `src/app.rs` (`Screen`), `src/ui.rs` (primitives, thème) | ajoutez un scénario `robot` si l'écran est nouveau (voir `credits`, `coop` et `multi`) |
 | le réseau local | `src/reseau.rs`, méthodes réseau de `Game` et `App` | gardez l'hôte comme seule autorité ; `multi` doit passer |
 | le menu, une capture | `--menu` dans `src/tools.rs` | une capture de doc se produit avec `robot`, pas avec une image retouchée |
+| le site web | `site/` (page, style, script), `outils/site/` (police, images, vérification) | sans dépendance ni ressource externe ; après un changement de `src/font.rs`, relancer `python3 outils/site/police.py` ; après une nouvelle capture, `python3 outils/site/images.py` ; puis `python3 outils/site/verifier.py` |
 | l'écran de chargement | `src/chargement.rs` | la barre ne doit jamais reculer ; ajoutez ou adaptez un test unitaire |
 | l'audio | `src/audio.rs` | synthèse procédurale ; pas de fichier externe |
 | le rendu, un shader | `src/render.rs`, `src/shaders/*.wgsl` | toute allocation GPU passe par les arènes ; un échec doit être signalé, jamais ignorer une section |
