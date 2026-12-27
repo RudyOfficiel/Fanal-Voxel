@@ -17,6 +17,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Vérifier le site
+        run: python3 outils/site/verifier.py
       - name: Outils Rust
         run: rustup component add rustfmt clippy
       - name: ALSA (lien audio sous Linux)

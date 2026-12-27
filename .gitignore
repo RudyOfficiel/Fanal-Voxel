@@ -5,3 +5,6 @@
 *.log
 .claude/
 Fanal.ancien*.exe
+
+.apercus/
+__pycache__/

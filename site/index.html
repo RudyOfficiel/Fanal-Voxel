@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FANAL — Ici, la lumière est une matière</title>
+  <meta name="description" content="FANAL est un jeu de survie et de construction en voxels à la première personne. Chaque nuit, une marée d'encre monte du sol ; la lumière la repousse et façonne le monde. Installez le launcher FANAL pour Windows 10/11.">
+  <meta name="theme-color" content="#090e1a">
+  <meta name="color-scheme" content="dark">
+  <link rel="canonical" href="https://rudofficiel.github.io/Fanal-Voxel/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:site_name" content="FANAL">
+  <meta property="og:title" content="FANAL — Ici, la lumière est une matière">
+  <meta property="og:description" content="Un jeu de survie et de construction en voxels où la lumière repousse la marée d'encre et compose la matière. Téléchargez le launcher FANAL, toujours dans sa dernière version.">
+  <meta property="og:url" content="https://rudofficiel.github.io/Fanal-Voxel/">
+  <meta property="og:image" content="https://rudofficiel.github.io/Fanal-Voxel/assets/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Lanternes célestes au-dessus d'un hameau relevé, la nuit.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icone-32.png">
+  <link rel="apple-touch-icon" href="assets/icone-180.png">
+  <link rel="preload" href="assets/fanal-pixel.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="assets/captures/lanternes-1600.webp" as="image" imagesrcset="assets/captures/lanternes-960.webp 960w, assets/captures/lanternes-1600.webp 1600w" imagesizes="100vw">
+  <link rel="stylesheet" href="style.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <a class="saut" href="#contenu">Aller au contenu</a>
+
+  <header class="entete" id="entete">
+    <div class="entete__boite">
+      <a class="marque" href="#accueil" aria-label="FANAL, retour en haut de la page">
+        <img src="assets/icone.png" alt="" width="36" height="36">
+        <span class="marque__nom">FANAL</span>
+      </a>
+      <nav class="nav" id="nav" aria-label="Navigation principale">
+        <ul>
+          <li><a href="#jeu">Le jeu</a></li>
+          <li><a href="#lumiere">La lumière</a></li>
+          <li><a href="#monde">Le monde</a></li>
+          <li><a href="#galerie">Galerie</a></li>
+          <li><a href="#launcher">Le launcher</a></li>
+          <li class="nav__cta"><a class="bouton bouton--laiton" href="https://github.com/RudyOfficiel/Fanal-Voxel/releases/latest/download/Fanal-Launcher-Windows.exe" data-lien-launcher>Installer le launcher</a></li>
+        </ul>
+      </nav>
+      <a class="bouton bouton--laiton entete__cta" href="https://github.com/RudyOfficiel/Fanal-Voxel/releases/latest/download/Fanal-Launcher-Windows.exe" data-lien-launcher>Installer le launcher</a>
+      <button class="burger" id="burger" type="button" aria-expanded="false" aria-controls="nav" aria-label="Ouvrir le menu">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <main id="contenu">
+
+    <!-- Accueil : la veillée sous les lanternes -->
+    <section class="hero" id="accueil" aria-label="FANAL, présentation">
+      <div class="hero__decor" aria-hidden="true">
+        <picture class="hero__image">
+          <source type="image/webp" srcset="assets/captures/lanternes-960.webp 960w, assets/captures/lanternes-1600.webp 1600w" sizes="100vw">
+          <img src="assets/captures/lanternes-1600.webp" alt="" width="1600" height="900" fetchpriority="high" decoding="async">
+        </picture>
+        <div class="hero__voile"></div>
+        <canvas class="hero__lanternes" id="lanternes"></canvas>
+      </div>
+      <div class="hero__contenu">
+        <p class="hero__surtitre">Survie et construction en voxels</p>
+        <h1 class="hero__titre">FANAL</h1>
+        <p class="hero__devise">Ici, la lumière est une matière.</p>
+        <p class="hero__texte">Chaque nuit, une marée d'encre monte du sol et efface ce qu'elle touche. La lumière la repousse, façonne la pierre et fait s'envoler des nefs.</p>
+        <div class="hero__actions">
+          <a class="bouton bouton--laiton bouton--grand" href="https://github.com/RudyOfficiel/Fanal-Voxel/releases/latest/download/Fanal-Launcher-Windows.exe" data-lien-launcher>
+            <img src="assets/icone-32.png" alt="" width="26" height="26">
+            Installer le launcher
+          </a>
+          <a class="bouton bouton--contour bouton--grand" href="#jeu">Découvrir le jeu</a>
+        </div>
+        <p class="hero__version">
+          <span class="pastille" aria-hidden="true"></span>
+          <span data-version-launcher>La dernière version publiée sur GitHub</span>
+          <span class="hero__plateformes">Windows 10/11, 64 bits</span>
+        </p>
+      </div>
+      <a class="hero__defiler" href="#jeu">
+        <span>La nuit tombe</span>
+        <svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true"><path d="M1 1h2v1h1v1h1v1h2V3h1V2h1V1h2v2H9v1H8v1H7v1H5V6H4V5H3V4H2V3H1z" fill="currentColor"/></svg>
+      </a>
+      <div class="hero__maree" aria-hidden="true">
+        <svg class="hero__vague hero__vague--arriere" viewBox="0 0 1440 90" preserveAspectRatio="none"><path d="M0 46 C 120 22 240 68 360 48 S 600 20 720 44 S 960 70 1080 46 S 1320 24 1440 46 L1440 90 L0 90 Z"/></svg>
+        <svg class="hero__vague hero__vague--avant" viewBox="0 0 1440 90" preserveAspectRatio="none"><path d="M0 58 C 140 36 260 74 420 56 S 700 34 840 56 S 1120 76 1260 54 S 1380 48 1440 56 L1440 90 L0 90 Z"/></svg>
+      </div>
+    </section>
+
+    <!-- Le jeu -->
+    <section class="section section--jeu" id="jeu">
+      <div class="enveloppe">
+        <div class="section__entete reveler">
+          <h2 class="titre-section">Chaque nuit, l'encre monte.</h2>
+          <p class="chapeau">La marée d'encre efface ce qu'elle touche. La lumière la repousse, mais elle fait surtout mieux : elle compose la matière.</p>
+        </div>
+        <div class="jeu__grille">
+          <div class="jeu__recit reveler">
+            <p>La <strong>pierre de veille</strong> n'est solide que dans la lumière ; la <strong>pierre d'ombre</strong> n'est solide que dans le noir. Une torche déplacée ouvre une porte, une lanterne éteinte retire un pont, un rayon bien dirigé construit à distance.</p>
+            <p>Le jour, récoltez, creusez et bâtissez. La nuit, tenez l'encre à distance : rester dans le noir trop longtemps ronge la santé. Quatre éclats de luminite rallument un phare ; chaque phare éveillé devient un refuge, repousse l'encre à 96 blocs et sert d'étape de voyage.</p>
+            <p class="jeu__note">Trois phares rallumés attirent quelque chose. Le jeu ne le dit pas dès le début.</p>
+          </div>
+          <figure class="jauge reveler">
+            <div class="jauge__ciel panneau" aria-hidden="true">
+              <div class="jauge__etoiles"></div>
+              <div class="jauge__encre">
+                <svg viewBox="0 0 400 26" preserveAspectRatio="none"><path d="M0 17 C 34 5 66 23 104 13 S 170 4 212 14 S 296 24 336 11 S 386 8 400 15 L400 26 L0 26 Z"/></svg>
+              </div>
+              <div class="jauge__ligne jauge__ligne--phare"><span>Phare éveillé : l'encre recule à 96 blocs</span></div>
+              <div class="jauge__fanal"><img src="assets/icone.png" alt="" width="72" height="72"></div>
+              <div class="jauge__ligne jauge__ligne--nuit"><span>La marée monte</span></div>
+            </div>
+            <figcaption>La jauge d'encre, à droite de l'écran en jeu, montre jusqu'où monte la marée. Un phare éveillé la repousse à 96 blocs.</figcaption>
+          </figure>
+        </div>
+        <ul class="chiffres reveler">
+          <li>
+            <span class="chiffres__nombre" data-compteur="24">24</span>
+            <span class="chiffres__unite">blocs</span>
+            <span class="chiffres__legende">portée d'une lentille</span>
+          </li>
+          <li>
+            <span class="chiffres__nombre" data-compteur="2400">2 400</span>
+            <span class="chiffres__unite">blocs</span>
+            <span class="chiffres__legende">soulevés par un cœur de nef</span>
+          </li>
+          <li>
+            <span class="chiffres__nombre" data-compteur="96">96</span>
+            <span class="chiffres__unite">blocs</span>
+            <span class="chiffres__legende">repoussés par un phare éveillé</span>
+          </li>
+          <li>
+            <span class="chiffres__nombre" data-compteur="4">4</span>
+            <span class="chiffres__unite">joueurs</span>
+            <span class="chiffres__legende">en coopératif sur réseau local</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- La lumière -->
+    <section class="section section--lumiere" id="lumiere">
+      <div class="enveloppe">
+        <div class="section__entete reveler">
+          <h2 class="titre-section">La lumière est une matière.</h2>
+          <p class="chapeau">Lentilles, miroirs, vitraux et carillons obéissent au même calcul de lumière. Rien n'est scripté : tout se combine.</p>
+        </div>
+        <div class="lumiere__grille">
+          <figure class="scene reveler" id="scene">
+            <div class="scene__cadre">
+              <div class="scene__vue" data-lanterne>
+                <img class="scene__image" src="assets/captures/rayons-960.webp" srcset="assets/captures/rayons-960.webp 960w, assets/captures/rayons-1600.webp 1600w" sizes="(max-width: 900px) 94vw, 720px" width="1600" height="900" loading="lazy" decoding="async" alt="Un réseau de lentilles et de miroirs : des rayons colorés traversent des vitraux et éclairent des blocs de pierre de veille.">
+                <div class="scene__nuit" aria-hidden="true"></div>
+                <div class="scene__flamme" aria-hidden="true"><img src="assets/icone-32.png" alt="" width="36" height="36"></div>
+                <p class="scene__invite" data-invite>Déplacez la lanterne pour éclairer la scène</p>
+              </div>
+            </div>
+            <figcaption>Un réseau de lentilles et de miroirs : les rayons traversent les vitraux et composent la pierre de veille à distance.</figcaption>
+          </figure>
+          <ul class="regles">
+            <li class="regle reveler" style="--c: var(--laiton)">
+              <h3>Lentille</h3>
+              <p>Posée, elle vise où vous regardez et projette jusqu'à 24 blocs la lumière posée dans son dos. Le rayon solidifie la pierre de veille, chasse l'encre et se coupe dès qu'un corps le traverse.</p>
+            </li>
+            <li class="regle reveler" style="--c: var(--azur)">
+              <h3>Miroir</h3>
+              <p>Un clic droit le tourne sur six orientations. Posé accroupi, il renvoie le rayon vers le haut et lui rend toute sa portée.</p>
+            </li>
+            <li class="regle reveler" style="--c: var(--garance)">
+              <h3>Vitrail</h3>
+              <p>Il change la nature du rayon : garance brûle les bêtes, mousse fait pousser blé, arbres et baies, azur vous porte dans les airs.</p>
+            </li>
+            <li class="regle reveler" style="--c: var(--mousse)">
+              <h3>Carillon</h3>
+              <p>Une impulsion parcourt le rayon six fois par seconde et fait sonner les carillons traversés. Quinze notes, quatre timbres : tous les rayons jouent ensemble.</p>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Le monde -->
+    <section class="section section--monde" id="monde">
+      <div class="enveloppe">
+        <div class="section__entete reveler">
+          <h2 class="titre-section">Un monde à parcourir,<br>des nuits à tenir.</h2>
+          <p class="chapeau">Des prairies aux cavernes, des hameaux aux temples noyés : chaque lieu a sa lumière, ses règles et ses surprises.</p>
+        </div>
+
+        <article class="monde__rangee reveler">
+          <figure class="monde__image">
+            <div class="cadre">
+              <img src="assets/captures/nef-800.webp" srcset="assets/captures/nef-800.webp 800w, assets/captures/nef-1280.webp 1280w" sizes="(max-width: 820px) 94vw, 600px" width="1280" height="720" loading="lazy" decoding="async" alt="Une nef en vol au-dessus d'une prairie fleurie, près de la mer.">
+            </div>
+            <figcaption>Une nef soulevée par son cœur d'aéronef, vue de l'extérieur.</figcaption>
+          </figure>
+          <div class="monde__texte">
+            <h3><span class="puce" aria-hidden="true"></span>La nef</h3>
+            <p>Un cœur d'aéronef soulève jusqu'à 2 400 blocs façonnés : planches, pierre taillée, verre, coffres et fourneaux compris. La nef reste faite des mêmes blocs que le reste du monde : on la modifie en vol et on y range ses réserves.</p>
+            <p>Prenez la barre, virez par quarts de tour, posez-vous où vous voulez. Les épaves de nef permettent de décoller dès le premier jour.</p>
+            <p class="monde__touches"><span class="touche">V</span> prendre la barre <span class="touche">C</span> amarrer <span class="touche">T</span> changer de vue</p>
+          </div>
+        </article>
+
+        <article class="monde__rangee monde__rangee--inversee reveler">
+          <figure class="monde__image">
+            <div class="cadre">
+              <img src="assets/captures/hameau-800.webp" srcset="assets/captures/hameau-800.webp 800w, assets/captures/hameau-1280.webp 1280w" sizes="(max-width: 820px) 94vw, 600px" width="1280" height="720" loading="lazy" decoding="async" alt="Un hameau relevé : maison au toit jaune, chemin pavé, lampadaire allumé et fleurs.">
+            </div>
+            <figcaption>Un hameau relevé et reconstruit par ses habitants.</figcaption>
+          </figure>
+          <div class="monde__texte">
+            <h3><span class="puce" aria-hidden="true"></span>Les hameaux</h3>
+            <p>Rallumez tous les lampadaires : trois habitants reviennent, l'encre n'approche plus et le troc s'ouvre. Le village se rebâtit alors jour après jour, même en votre absence.</p>
+            <p>Une fois le hameau achevé, ses habitants lâchent chaque soir des lanternes célestes. Vous pouvez aussi en fabriquer pour marquer un refuge visible de très loin.</p>
+          </div>
+        </article>
+
+        <article class="monde__rangee reveler">
+          <figure class="monde__image">
+            <div class="cadre">
+              <img src="assets/captures/dessous-800.webp" srcset="assets/captures/dessous-800.webp 800w, assets/captures/dessous-1280.webp 1280w" sizes="(max-width: 820px) 94vw, 600px" width="1280" height="720" loading="lazy" decoding="async" alt="Une caverne souterraine éclairée par des lianes, des champignons luisants et des géodes.">
+            </div>
+            <figcaption>Une salle souterraine et ses concrétions lumineuses.</figcaption>
+          </figure>
+          <div class="monde__texte">
+            <h3><span class="puce" aria-hidden="true"></span>Sous terre</h3>
+            <p>Jardins de lampignons sous les lianes luisantes, géodes d'améthyle, coulées de roche ardente : les cavernes sont des milieux à part entière, avec leurs matériaux et leurs dangers.</p>
+            <p>Le gobe-lueur avale les torches qu'il voit. Offrez-lui-en trois : il vous suit partout et remplace votre fanal, pierres de veille et marée d'encre comprises.</p>
+          </div>
+        </article>
+
+        <article class="monde__rangee monde__rangee--inversee reveler">
+          <figure class="monde__image">
+            <div class="cadre">
+              <img src="assets/captures/barque-800.webp" srcset="assets/captures/barque-800.webp 800w, assets/captures/barque-1280.webp 1280w" sizes="(max-width: 820px) 94vw, 600px" width="1280" height="720" loading="lazy" decoding="async" alt="La barque à rames et sa lampe de proue sur la mer au coucher du soleil.">
+            </div>
+            <figcaption>La barque à rames et sa lampe de proue, au coucher du soleil.</figcaption>
+          </figure>
+          <div class="monde__texte">
+            <h3><span class="puce" aria-hidden="true"></span>La mer</h3>
+            <p>La barque à rames longe les côtes et mène aux temples noyés : une rotonde engloutie tous les 260 blocs environ, avec un coffre et des évents où reprendre son souffle.</p>
+            <p>La mer n'est pas une frontière. C'est un autre terrain de jeu, avec ses courants, ses méduses et ses profondeurs.</p>
+          </div>
+        </article>
+
+        <article class="monde__rangee reveler">
+          <figure class="monde__image">
+            <div class="cadre">
+              <img src="assets/captures/multijoueur.webp" width="960" height="540" loading="lazy" decoding="async" alt="L'écran Multijoueur de FANAL, avec les boutons pour créer un serveur ou rejoindre une partie.">
+            </div>
+            <figcaption>L'écran Multijoueur (v1.0.7) : héberger ou rejoindre une partie en réseau local.</figcaption>
+          </figure>
+          <div class="monde__texte">
+            <h3><span class="puce" aria-hidden="true"></span>Le coopératif local</h3>
+            <p>De 2 à 4 joueurs sur le même réseau local. L'hôte fait autorité et garde le monde ; les invités envoient leurs entrées et reçoivent l'état des blocs, des créatures, des conteneurs et des nefs.</p>
+            <p>Le monde solo reste strictement solo. Le jeu en ligne, hors réseau local, n'existe pas encore.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Galerie -->
+    <section class="section section--galerie" id="galerie">
+      <div class="enveloppe">
+        <div class="section__entete reveler">
+          <h2 class="titre-section">FANAL en images</h2>
+          <p class="chapeau">Des captures prises dans le jeu, sans retouche. Cliquez sur une image pour l'agrandir.</p>
+        </div>
+        <ul class="galerie" data-galerie>
+          <li class="galerie__vedette reveler">
+            <button class="vignette vignette--vedette" type="button" data-image="assets/captures/menu.webp" data-legende="Le menu principal, sur fond de panorama vivant.">
+              <span class="vignette__vue cadre">
+                <img src="assets/captures/menu.webp" alt="Le menu principal de FANAL : Nouveau monde, Multijoueur, Mondes, Réglages / Quitter et Crédits." width="960" height="540" loading="lazy" decoding="async">
+              </span>
+              <span class="vignette__legende">Le menu principal, sur fond de panorama vivant <span class="vignette__plus" aria-hidden="true">+</span></span>
+            </button>
+          </li>
+          <li class="reveler">
+            <button class="vignette" type="button" data-image="assets/captures/creation.webp" data-legende="Création d'un monde : nom, graine, mode Survie ou Créatif et options.">
+              <span class="vignette__vue cadre">
+                <img src="assets/captures/creation.webp" alt="L'écran de création d'un monde : nom, graine, mode Survie ou Créatif et options." width="960" height="540" loading="lazy" decoding="async">
+              </span>
+              <span class="vignette__legende">Créer un monde <span class="vignette__plus" aria-hidden="true">+</span></span>
+            </button>
+          </li>
+          <li class="reveler">
+            <button class="vignette" type="button" data-image="assets/captures/boussole.webp" data-legende="La boussole indique les phares éteints, leur nom et leur distance.">
+              <span class="vignette__vue cadre">
+                <img src="assets/captures/boussole.webp" alt="Le ruban de boussole en haut de l'écran, avec les icônes de phares, et la barre d'objets en bas." width="960" height="540" loading="lazy" decoding="async">
+              </span>
+              <span class="vignette__legende">La boussole et le HUD <span class="vignette__plus" aria-hidden="true">+</span></span>
+            </button>
+          </li>
+          <li class="reveler">
+            <button class="vignette" type="button" data-image="assets/captures/chant-1280.webp" data-legende="Des carillons reliés par des rayons de lumière colorés, la nuit.">
+              <span class="vignette__vue cadre">
+                <img src="assets/captures/chant-1280.webp" alt="Des carillons reliés par des rayons de lumière colorés, la nuit." width="1280" height="720" loading="lazy" decoding="async">
+              </span>
+              <span class="vignette__legende">Les carillons et leurs rayons <span class="vignette__plus" aria-hidden="true">+</span></span>
+            </button>
+          </li>
+          <li class="reveler">
+            <button class="vignette" type="button" data-image="assets/captures/hameau-nuit-1280.webp" data-legende="Un hameau sous la lune, entouré de collines fleuries.">
+              <span class="vignette__vue cadre">
+                <img src="assets/captures/hameau-nuit-1280.webp" alt="Un hameau sous la lune, entouré de collines fleuries." width="1280" height="720" loading="lazy" decoding="async">
+              </span>
+              <span class="vignette__legende">Un hameau sous la lune <span class="vignette__plus" aria-hidden="true">+</span></span>
+            </button>
+          </li>
+          <li class="reveler">
+            <button class="vignette" type="button" data-image="assets/captures/gobe-lueur-1280.webp" data-legende="Quatre gobe-lueur au ventre lumineux, la nuit, sur l'herbe.">
+              <span class="vignette__vue cadre">
+                <img src="assets/captures/gobe-lueur-1280.webp" alt="Quatre gobe-lueur au ventre lumineux, la nuit, sur l'herbe." width="1280" height="720" loading="lazy" decoding="async">
+              </span>
+              <span class="vignette__legende">Les gobe-lueur <span class="vignette__plus" aria-hidden="true">+</span></span>
+            </button>
+          </li>
+          <li class="reveler">
+            <button class="vignette" type="button" data-image="assets/captures/reglages.webp" data-legende="Réglages : image, son, souris, commandes et interface.">
+              <span class="vignette__vue cadre">
+                <img src="assets/captures/reglages.webp" alt="L'écran des réglages : champ de vision, souris, vue, finesse, volume, ombres, plein écran et commandes." width="960" height="540" loading="lazy" decoding="async">
+              </span>
+              <span class="vignette__legende">Les réglages <span class="vignette__plus" aria-hidden="true">+</span></span>
+            </button>
+          </li>
+          <li class="reveler">
+            <button class="vignette" type="button" data-image="assets/captures/chargement.webp" data-legende="L'écran de chargement : la scène du phare, le logo FANAL et la barre de laiton.">
+              <span class="vignette__vue cadre">
+                <img src="assets/captures/chargement.webp" alt="L'écran de chargement : la scène du phare, le logo FANAL et la barre de laiton." width="960" height="540" loading="lazy" decoding="async">
+              </span>
+              <span class="vignette__legende">L'écran de chargement <span class="vignette__plus" aria-hidden="true">+</span></span>
+            </button>
+          </li>
+          <li class="reveler">
+            <button class="vignette" type="button" data-image="assets/captures/hameau-avant-1280.webp" data-legende="Un hameau endormi et ses lampadaires éteints, avant d'être rallumé.">
+              <span class="vignette__vue cadre">
+                <img src="assets/captures/hameau-avant-1280.webp" alt="Un hameau endormi et ses lampadaires éteints, avant d'être rallumé." width="1280" height="720" loading="lazy" decoding="async">
+              </span>
+              <span class="vignette__legende">Le hameau avant d'être rallumé <span class="vignette__plus" aria-hidden="true">+</span></span>
+            </button>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Le launcher -->
+    <section class="section section--launcher" id="launcher">
+      <div class="enveloppe">
+        <div class="launcher">
+          <div class="launcher__intro section__entete reveler">
+            <h2 class="titre-section">Le launcher FANAL</h2>
+            <p class="chapeau">Un compagnon séparé du jeu, dans le même thème : nuit d'encre, laiton et police pixel. Aucun compte en ligne : tout reste sur votre PC.</p>
+          </div>
+          <div class="telechargement panneau reveler">
+            <div class="telechargement__haut">
+              <img src="assets/icone.png" alt="" width="64" height="64">
+              <div>
+                <h3 class="telechargement__titre">Installer le launcher</h3>
+                <p class="telechargement__version">
+                  <span class="pastille" aria-hidden="true"></span>
+                  <span data-version-launcher>La dernière version publiée</span>
+                </p>
+              </div>
+            </div>
+            <a class="bouton bouton--laiton bouton--grand bouton--large" href="https://github.com/RudyOfficiel/Fanal-Voxel/releases/latest/download/Fanal-Launcher-Windows.exe" data-lien-launcher>
+              <img src="assets/icone-32.png" alt="" width="26" height="26">
+              Installer le launcher
+            </a>
+            <p class="telechargement__meta">Windows 10/11, 64 bits · fichier unique <code>Fanal-Launcher-Windows.exe</code></p>
+            <p class="telechargement__note">Le bouton suit toujours la dernière version publiée du launcher : chaque nouvelle release devient automatiquement la version proposée, sans modification du site.</p>
+            <ol class="etapes">
+              <li>Téléchargez le fichier.</li>
+              <li>Ouvrez-le. Si Windows affiche un avertissement : <em>Informations complémentaires</em>, puis <em>Exécuter quand même</em>.</li>
+              <li>Créez un profil, choisissez une version et cliquez sur <em>Installer</em>.</li>
+            </ol>
+            <div class="telechargement__autres">
+              <a class="lien-souligne" href="https://github.com/RudyOfficiel/Fanal-Voxel/releases/latest/download/Fanal-Windows.exe" data-lien-jeu>Télécharger le jeu directement (installateur Windows)</a>
+              <a class="lien-souligne" href="https://github.com/RudyOfficiel/Fanal-Voxel/releases" target="_blank" rel="noopener">Toutes les versions sur GitHub</a>
+            </div>
+          </div>
+          <ul class="atouts">
+              <li class="atout reveler">
+                <span class="atout__icone" aria-hidden="true">
+                  <svg viewBox="0 0 10 10" width="22" height="22" fill="currentColor" shape-rendering="crispEdges"><rect x="3" y="1" width="4" height="4"/><rect x="2" y="6" width="6" height="3"/><rect x="1" y="7" width="1" height="2"/><rect x="8" y="7" width="1" height="2"/></svg>
+                </span>
+                <div>
+                  <h3>Profils locaux</h3>
+                  <p>Un nom, une couleur, un code PIN facultatif de 4 à 8 chiffres. Chaque profil garde ses propres mondes, réglages et photos.</p>
+                </div>
+              </li>
+              <li class="atout reveler">
+                <span class="atout__icone" aria-hidden="true">
+                  <svg viewBox="0 0 10 10" width="22" height="22" fill="currentColor" shape-rendering="crispEdges"><rect x="2" y="1" width="6" height="2"/><rect x="1" y="4" width="8" height="2"/><rect x="2" y="7" width="6" height="2"/></svg>
+                </span>
+                <div>
+                  <h3>Versions au choix</h3>
+                  <p>La liste vient de <code>versions.json</code>. Le launcher télécharge le ZIP portable, vérifie sa taille et son SHA-256, puis installe la version choisie.</p>
+                </div>
+              </li>
+              <li class="atout reveler">
+                <span class="atout__icone" aria-hidden="true">
+                  <svg viewBox="0 0 10 10" width="22" height="22" fill="currentColor" shape-rendering="crispEdges"><rect x="4" y="1" width="2" height="4"/><rect x="2" y="4" width="2" height="1"/><rect x="6" y="4" width="2" height="1"/><rect x="1" y="7" width="8" height="2"/></svg>
+                </span>
+                <div>
+                  <h3>Sauvegarde automatique</h3>
+                  <p>Avant chaque changement de version, les mondes du profil sont copiés dans une sauvegarde. Rien n'est écrasé.</p>
+                </div>
+              </li>
+              <li class="atout reveler">
+                <span class="atout__icone" aria-hidden="true">
+                  <svg viewBox="0 0 10 10" width="22" height="22" fill="currentColor" shape-rendering="crispEdges"><path fill-rule="evenodd" d="M2 1h6v8H2V1zm1 2h4v1H3V3zm0 2h4v1H3V5zm0 2h3v1H3V7z"/></svg>
+                </span>
+                <div>
+                  <h3>Actualités hors ligne</h3>
+                  <p>L'onglet Actualités lit les nouvelles du jeu et en garde une copie locale : elles restent lisibles sans connexion.</p>
+                </div>
+              </li>
+            </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pied">
+    <div class="enveloppe pied__grille">
+      <div class="pied__marque">
+        <a class="marque" href="#accueil" aria-label="FANAL, retour en haut de la page">
+          <img src="assets/icone.png" alt="" width="36" height="36">
+          <span class="marque__nom">FANAL</span>
+        </a>
+        <p>Survie et construction en voxels, à la première personne.<br>Ici, la lumière est une matière.</p>
+      </div>
+      <nav class="pied__liens" aria-label="Liens du projet">
+        <div>
+          <h2>Le projet</h2>
+          <ul>
+            <li><a href="https://github.com/RudyOfficiel/Fanal-Voxel" target="_blank" rel="noopener">Dépôt GitHub</a></li>
+            <li><a href="https://github.com/RudyOfficiel/Fanal-Voxel/releases" target="_blank" rel="noopener">Releases</a></li>
+            <li><a href="https://github.com/RudyOfficiel/Fanal-Voxel/blob/main/VERSIONS.md" target="_blank" rel="noopener">Histoire des versions</a></li>
+            <li><a href="https://github.com/RudyOfficiel/Fanal-Voxel/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">Documentation</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>Jouer</h2>
+          <ul>
+            <li><a href="https://github.com/RudyOfficiel/Fanal-Voxel/releases/latest/download/Fanal-Launcher-Windows.exe" data-lien-launcher>Installer le launcher</a></li>
+            <li><a href="https://github.com/RudyOfficiel/Fanal-Voxel/releases/latest/download/Fanal-Windows.exe" data-lien-jeu>Installer le jeu</a></li>
+            <li><a href="https://github.com/RudyOfficiel/Fanal-Voxel/blob/main/LICENSE" target="_blank" rel="noopener">Licence MIT</a></li>
+          </ul>
+        </div>
+      </nav>
+    </div>
+    <div class="enveloppe pied__bas">
+      <p>Jeu original en Rust et wgpu. Textures, sons, police et icônes sont produits par le code du dépôt.</p>
+      <p>Site statique servi par GitHub Pages depuis le même dépôt.</p>
+    </div>
+  </footer>
+
+  <dialog class="visionneuse" id="visionneuse" aria-label="Visionneuse d'images">
+    <figure class="visionneuse__corps">
+      <img class="visionneuse__image" data-visionneuse-image src="assets/captures/menu.webp" alt="">
+      <figcaption class="visionneuse__legende">
+        <span data-visionneuse-legende></span>
+        <span class="visionneuse__compteur" data-visionneuse-compteur></span>
+      </figcaption>
+    </figure>
+    <button class="visionneuse__bouton visionneuse__fermer" type="button" data-visionneuse-fermer aria-label="Fermer la visionneuse">×</button>
+    <button class="visionneuse__bouton visionneuse__nav visionneuse__nav--prec" type="button" data-visionneuse-prec aria-label="Image précédente">←</button>
+    <button class="visionneuse__bouton visionneuse__nav visionneuse__nav--suiv" type="button" data-visionneuse-suiv aria-label="Image suivante">→</button>
+  </dialog>
+</body>
+</html>
