@@ -3,6 +3,20 @@
   "updated": "2026-12-27",
   "versions": [
     {
+      "version": "1.3.0",
+      "tag": "v1.3.0",
+      "date": "2026-12-27",
+      "title": "Le site du jeu et la release complète",
+      "channel": "stable",
+      "notes": "- Date : 27 décembre 2026 (hors défi)\n- Visible : le jeu lui-même ne change pas. La release rassemble le jeu, le launcher et le site : Fanal-Windows.exe (installateur), Fanal-Launcher-Windows.exe, le ZIP portable Fanal-<version>-windows-x64.zip, versions.json et Fanal-site-<version>.zip (copie du site statique). Le site est en ligne à <https://rudofficiel.github.io/Fanal-Voxel/> : accueil animé (lanternes célestes, parallaxe, marée d'encre), présentation du jeu et de la lumière (une scène que la lanterne du pointeur éclaire), le monde en cinq tableaux, une galerie de neuf captures du README avec visionneuse, et une carte « Installer le launcher ».\n- Launcher toujours à jour : les boutons « Installer le launcher » pointent sur releases/latest/download/Fanal-Launcher-Windows.exe (dernière release publiée). La page interroge aussi l'API GitHub pour afficher le numéro de version et la date de publication, et pointe directement sur les fichiers de cette release.\n- Thème et police : nuit d'encre, laiton, crème, panneaux à coins dorés ; la police pixel du site est générée depuis src/font.rs (outils/site/police.py), les captures sont converties en WebP (outils/site/images.py).\n- Mouvement réduit et sans JavaScript : les animations s'arrêtent si le système le demande ; le contenu reste lisible sans JavaScript.\n- Aussi : site statique dans site/ du même dépôt, servi par GitHub Pages (.github/workflows/pages.yml) ; outils/site/verifier.py contrôle fichiers, liens, ressources et fraîcheur de la police, et tourne en CI ; outils/paquets/site_zip.py fabrique Fanal-site-<version>.zip ; README, architecture, tests et guide de contribution mis à jour.\n- Défauts connus : le site a été vérifié dans un navigateur automatisé (Chromium) sur ordinateur, tablette et téléphone, mais pas sur téléphone réel ni sur Firefox ou Safari ; le launcher n'a toujours pas été essayé dans une vraie fenêtre sur deux PC physiques ni avec un vrai téléchargement GitHub ; le launcher n'est pas signé (avertissement SmartScreen possible au premier lancement).",
+      "windows_x64": {
+        "file": "Fanal-1.3.0-windows-x64.zip",
+        "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.3.0/Fanal-1.3.0-windows-x64.zip",
+        "size": 3742434,
+        "sha256": "d499463c9f4ca5a32377755463e52146abc521be55d1db832291380bb58aeaa5"
+      }
+    },
+    {
       "version": "1.2.0",
       "tag": "v1.2.0",
       "date": "2026-12-27",
