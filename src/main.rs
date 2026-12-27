@@ -289,7 +289,7 @@ impl ApplicationHandler for Main {
                     }
                     if at(6.0) || at(8.0) || at(10.0) {
                         println!(
-                            "{:.0} i/s en {}x{} · {}",
+                            "{:.0} FPS en {}x{} · {}",
                             w.app.fps, w.size.0, w.size.1, w.r.adapter_name
                         );
                     }

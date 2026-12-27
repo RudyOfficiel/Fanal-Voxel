@@ -2510,8 +2510,9 @@ fn hud(ui: &mut Ui, g: &Game, debug: bool, fps: f32, r: &Renderer) {
         let p = g.pl.pos;
         let s = g.world.gen.surf(p.x.floor() as i32, p.z.floor() as i32);
         let td = env::tod(g.time) * 24.0;
+        let ms = if fps > 0.1 { 1000.0 / fps } else { 0.0 };
         for (i, t) in [
-            format!("{fps:.0} i/s · {} ", r.adapter_name),
+            format!("{fps:.0} FPS · {ms:.1} ms · {}", r.adapter_name),
             format!(
                 "x {:.1}  y {:.1}  z {:.1} · graine {}",
                 p.x, p.y, p.z, g.meta.seed
@@ -2524,8 +2525,15 @@ fn hud(ui: &mut Ui, g: &Game, debug: bool, fps: f32, r: &Renderer) {
                 (td.fract() * 60.0) as i32
             ),
             format!(
-                "sections {}/{} · travaux {:?} · rayon {:.1}",
+                "sections {}/{} · tâches {:?} · rayon {:.1}",
                 r.stats[0], r.stats[1], g.world.inflight, g.world.ready_radius
+            ),
+            format!(
+                "instances {} · créatures {} · particules {} · fluide {}",
+                r.stats[2],
+                g.mobs.len(),
+                g.parts.len(),
+                g.world.inflight[3]
             ),
         ]
         .iter()

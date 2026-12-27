@@ -1924,7 +1924,7 @@ impl Renderer {
             }
         }
         vis.sort_by(|a, b| a.2.total_cmp(&b.2));
-        self.stats = [vis.len(), all.len(), 0];
+        self.stats = [vis.len(), all.len(), inst.len()];
 
         let mut enc = self.dev.create_command_encoder(&Default::default());
         let dq = |p: &mut wgpu::RenderPass, r: Range, slot: u32| {
