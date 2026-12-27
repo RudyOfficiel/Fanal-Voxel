@@ -3,6 +3,20 @@
   "updated": "2026-12-27",
   "versions": [
     {
+      "version": "1.4.1",
+      "tag": "v1.4.1",
+      "date": "2026-12-27",
+      "title": "Launcher compact et sans terminal",
+      "channel": "stable",
+      "notes": "- Date : 27 décembre 2026 (hors défi)\n- Visible : le launcher s'ouvre dans une fenêtre plus petite, 800×450 au lieu de 1280×720 (redimensionnable, 640×360 au minimum), et aucun terminal ne s'ouvre au lancement ni pendant les actualisations et les téléchargements. Les commandes réseau (curl, PowerShell) et le jeu sont lancés sans fenêtre de console.\n- Launcher 0.2.1 : option Windows CREATE_NO_WINDOW pour curl, PowerShell et le lancement de Fanal.exe ; taille de départ 800×450 et taille minimale 640×360 ; test d'échelle étendu à ces deux tailles.\n- Aussi : le jeu lui-même et le site ne changent pas. Le launcher 0.2.0 lit le bloc launcher de versions.json : dès que la CI a publié la release, il affiche LAUNCHER 0.2.0 · MAJ 0.2.1 et « Mise à jour disponible : launcher v0.2.1. » ; il faut télécharger Fanal-Launcher-Windows.exe (ou utiliser le bouton du site) pour l'installer.\n- Défauts connus : le launcher n'a toujours pas été essayé dans une vraie fenêtre sur un PC Windows ; le masquage de la console et la nouvelle taille restent à confirmer sur un vrai PC. Il n'est pas signé (avertissement SmartScreen possible) et ne se remplace pas tout seul.",
+      "windows_x64": {
+        "file": "Fanal-1.4.1-windows-x64.zip",
+        "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.4.1/Fanal-1.4.1-windows-x64.zip",
+        "size": 3751013,
+        "sha256": "996ae760716d5317e4317af6776fa7788da5bb57c7a3c1bdf4daf774a86fbe22"
+      }
+    },
+    {
       "version": "1.4.0",
       "tag": "v1.4.0",
       "date": "2026-12-27",
@@ -46,10 +60,10 @@
     }
   ],
   "launcher": {
-    "version": "0.2.0",
+    "version": "0.2.1",
     "file": "Fanal-Launcher-Windows.exe",
-    "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.4.0/Fanal-Launcher-Windows.exe",
+    "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.4.1/Fanal-Launcher-Windows.exe",
     "size": 6412288,
-    "sha256": "09b57019c870aaf639e3c486d3fe226628f4865e2572fe66778e64454050fcb4"
+    "sha256": "0bcb5dc458474796b6f24226a42095f7ef0c74dd638d230672cd99f5c737f736"
   }
 }
