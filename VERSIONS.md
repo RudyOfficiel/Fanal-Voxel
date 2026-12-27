@@ -2,7 +2,7 @@
 
 Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance : 18:34:00.
 
-Cet historique garde les **40 versions** publiées (v0.1.0 → v1.4.6) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
+Cet historique garde les **41 versions** publiées (v0.1.0 → v1.5.0) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
 
 Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'architecture](docs/ARCHITECTURE.md), [les tests](docs/TESTS.md) et le [rapport d'analyse](RAPPORT-ANALYSE.md). Les images de référence sont dans [`captures/`](captures/).
 
@@ -318,3 +318,17 @@ Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'a
 - **Launcher** : inchangé (0.3.1).
 - **Limites et défauts connus** : mêmes limites que la 1.4.5 (UPnP ou redirection manuelle du port 7777 TCP+UDP, pare-feu Windows, pas de serveur relais public, CGNAT via Tailscale ou ZeroTier, particules non synchronisées, créatures hostiles et Léviathan ciblés sur l'hôte, monde chargé autour de l'hôte, pas de chat). UPnP, la traversée NAT et le jeu en ligne restent à essayer sur un vrai PC Windows et une vraie box.
 - **Vérifications** : formatage, Clippy (jeu, robot, launcher), 37 tests du jeu et 23 tests du launcher, vérification du site et scénario robot `multi` (52 vérifications) en release : OK.
+
+## v1.5.0 — Carte, réglages graphiques et FPS maîtrisés
+
+- **Date** : 27 décembre 2026 (hors défi)
+- **Jeu 1.5.0 — HUD allégé** : le cadran et la jauge d'encre à droite de l'écran en jeu sont retirés. La boussole est réduite (176 pixels de large au lieu de 252) : graduations, points cardinaux, phares, point de retour, flèche de phare éteint et bandeau du Léviathan sont replacés dans la bande plus courte.
+- **Carte** : une minimap de 64 pixels s'affiche en haut à droite (256 blocs de côté), avec relief ombré, eau, phares, départ et autres joueurs ; **M** ouvre la grande carte au centre (512 blocs) et **M** la referme. Les repères (départ, phares, autres joueurs) et la flèche du joueur y figurent.
+- **Heure sous la carte** : « Jour N · hh:mm » s'affiche sous la minimap et sous la grande carte (avec le rappel « M : réduire la carte »).
+- **F3 amélioré** : la première ligne affiche les FPS (« 60 FPS · 16,7 ms · carte ») à la place des i/s, avec une ligne de compteurs (instances, créatures, particules, fluide). Le F3 masque les petits objectifs (étape en haut à gauche, bandeau « Étape franchie ») et glisse depuis le bord gauche en fondu sur environ 0,2 s à l'ouverture comme à la fermeture ; les messages passent sous le panneau.
+- **Streaming optimisé** : le système de chunks existait déjà (colonnes de 32 blocs, ouvriers de génération, d'éclairage et de maillage, tuiles lointaines) ; il reçoit une **distance de simulation** propre en chunks (les créatures hors simulation restent figées, disparaissent au-delà, les apparitions et les récoltes aléatoires s'y limitent), un rayon de génération réduit (R+2 colonnes) et un terrain lointain adaptatif (5 à 9 tuiles selon la distance d'affichage).
+- **Page Graphismes** (façon Sodium) : distance d'affichage (5 à 18 chunks), distance de simulation (2 à 12 chunks, au plus l'affichage), luminosité (50 à 150 %), synchro verticale, FPS max (curseur de 30 à 240 par pas de 10, illimité tout à droite), transparences améliorées (translucides triés du loin au proche et vitraux dans les ombres, désactivables), particules (Minimal, Réduits, Toutes), distance des entités (50 à 100 % : récoltes, créatures, joueurs, barques, nefs), réduction des FPS si inactif (20 FPS après 4 s sans entrée en jeu) et ombres. Les réglages généraux gardent le champ de vision, la souris, la finesse, le volume, la musique, le balancement, le plein écran, la taille de l'interface et les commandes.
+- **Astuces** : les écrans de chargement d'une partie et de création affichent une astuce toutes les 5 secondes, en fondu ; le démarrage du jeu n'en montre pas.
+- **Launcher** : inchangé (0.3.1).
+- **Limites connues** : mêmes limites multijoueur que la 1.4.5/1.4.6 ; la limite de FPS et la réduction au repos ne s'appliquent qu'à la fenêtre réelle, pas aux outils de capture. Les nouveaux réglages graphiques n'ont pas été essayés sur un vrai GPU Windows (captures et essais locaux sous Vulkan logiciel llvmpipe).
+- **Vérifications** : formatage, Clippy (jeu, robot, launcher), 41 tests du jeu et 23 tests du launcher, vérification du site ; captures hors écran des écrans Réglages, Graphismes et chargement (création avec astuce, démarrage sans astuce).

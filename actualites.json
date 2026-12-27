@@ -2,6 +2,13 @@
   "schema": 1,
   "entrees": [
     {
+      "id": "v1.5.0-carte-graphismes",
+      "date": "2026-12-27",
+      "titre": "FANAL v1.5.0 : carte, réglages graphiques et FPS maîtrisés",
+      "version": "1.5.0",
+      "texte": "Une mise à jour d'interface et de performance.\n\nLe HUD perd le cadran et la jauge d'encre à droite, et la boussole devient plus discrète. Une minimap s'affiche en haut à droite avec le relief, les eaux, les phares et les autres joueurs ; la touche M ouvre une grande carte au centre. L'heure du monde s'affiche sous la carte. Le F3 montre désormais les FPS (et non plus des i/s) avec les compteurs d'instances, de créatures, de particules et de fluide ; il masque les petits objectifs et s'anime en fondu.\n\nUne nouvelle page Graphismes, façon Sodium, règle la distance d'affichage et la distance de simulation (en chunks), la luminosité, la synchro verticale, les FPS max (curseur jusqu'à 240, illimité tout à droite), les transparences améliorées, les particules (Minimal, Réduits, Toutes), la distance des entités en pourcentage et la réduction des FPS quand le joueur est inactif. Le streaming des chunks est optimisé : la simulation a sa propre distance et le terrain lointain s'adapte à la vue.\n\nLes écrans de chargement d'une partie et de création affichent une astuce toutes les 5 secondes ; le démarrage du jeu n'en montre pas. Le launcher reste en 0.3.1."
+    },
+    {
       "id": "v1.4.6-correctif-multijoueur",
       "date": "2026-12-27",
       "titre": "FANAL v1.4.6 : correctif du multijoueur en ligne",

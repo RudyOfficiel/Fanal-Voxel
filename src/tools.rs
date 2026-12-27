@@ -296,6 +296,7 @@ pub fn run(args: &[String]) -> i32 {
         a.screen = match o.get("--ecran") {
             Some("creer") => Screen::Create,
             Some("reglages") => Screen::Settings,
+            Some("graphismes") => Screen::Graphismes,
             Some("commandes") => Screen::Keys,
             Some("credits") => Screen::Credits,
             Some("multijoueur") | Some("multi") => Screen::Multiplayer,
@@ -395,6 +396,9 @@ pub fn run(args: &[String]) -> i32 {
         );
         a.play(g);
         a.hud = o.has("--hud");
+        a.debug = o.has("--f3");
+        a.debug_k = if a.debug { 1.0 } else { 0.0 };
+        a.carte_grande = o.has("--grande-carte");
         let t = Instant::now();
         let ok = settle(&mut r, &mut a, w, h, 60.0);
         println!(
