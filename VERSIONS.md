@@ -2,7 +2,7 @@
 
 Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance : 18:34:00.
 
-Cet historique garde les **31 versions** publiées (v0.1.0 → v1.1.0) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
+Cet historique garde les **32 versions** publiées (v0.1.0 → v1.2.0) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
 
 Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'architecture](docs/ARCHITECTURE.md), [les tests](docs/TESTS.md) et le [rapport d'analyse](RAPPORT-ANALYSE.md). Les images de référence sont dans [`captures/`](captures/).
 
@@ -232,3 +232,13 @@ Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'a
   - **Phare constructible** : le **foyer** s'artisanant à l'établi (8 briques de roche, 2 éclats de luminite, 1 lentille) et se trouve au catalogue créatif ; un clic droit avec 4 éclats l'éveille, repousse l'encre à 96 blocs et l'ajoute aux points de voyage.
 - **Aussi** : module `src/album.rs`, bloc et texture `CADRE`, recettes `CADRE` et `FOYER`, champs `Meta` (`balises`, `cadres`, `melodie`, `timbre_melodie`, `paisible`, `difficile`, `encre`, `jour_court`, `mort_definitive`, `sans_ruines`), `OptionsMonde` et `Game::create_opts`, scénario robot `contenu` (19 vérifications), documentation mise à jour.
 - **Défauts connus** : les options sont fixées à la création ; le bloc Cadre photo affiche pour l'instant la même marine de nuit et garde seulement le nom de la photo dans le monde (projeter l'image choisie reste à faire) ; la mélodie est une grille personnelle distincte des carillons posés dans le monde ; toujours pas d'essai sur deux PC physiques ni sur une carte modeste.
+
+## v1.2.0 — Le launcher et les paquets portables
+
+- **Date** : 27 décembre 2026 (hors défi)
+- **Visible** : le jeu lui-même ne change pas. La release ajoute un compagnon séparé, **FANAL Launcher** (`Fanal-Launcher-Windows.exe`), dans le même thème que le jeu : nuit d'encre, laiton, phare et police pixel. Il crée des profils locaux sur le PC (nom, couleur, code PIN facultatif de 4 à 8 chiffres, stocké salé et haché), verrouille un profil, sépare les mondes de chaque profil et les transmet au jeu avec `FANAL_MONDES`.
+  - **Actualités** : l'onglet lit `actualites.json` et garde une copie locale pour lire hors ligne ; **Actualiser** ou **F5** relit le dépôt.
+  - **Jouer** : la liste des versions vient de `versions.json` (titre, date, notes, taille, SHA-256) et reconnaît les versions déjà installées. **Installer** télécharge le ZIP portable, contrôle sa taille et son SHA-256, vérifie le CRC-32 et l'extrait dans `versions\<version>\Fanal.exe`. **Jouer** lance la version choisie.
+  - **Sauvegarde automatique** : avant qu'un profil change de version, ses mondes sont copiés dans `sauvegardes\<id>\<horodatage>-v<ancienne>-vers-v<nouvelle>\`.
+- **Aussi** : chaque release publie maintenant `Fanal-Windows.exe` (installateur), `Fanal-Launcher-Windows.exe` (launcher), `Fanal-<version>-windows-x64.zip` (ZIP portable : `Fanal.exe` et `icone.ico`) et `versions.json` (manifeste mis à jour et poussé sur `main` par la CI). Le launcher est une caisse Rust séparée (`launcher/`) sans nouvelle dépendance ; SHA-256, CRC-32 et lecture ZIP sont écrits en Rust pur. Tests unitaires du launcher (profils, cache, manifeste, ZIP, empreinte, sauvegarde), captures hors écran `--capture`, documentation mise à jour.
+- **Défauts connus** : le launcher vise Windows 10/11 64 bits et n'a pas encore été essayé dans une vraie fenêtre sur deux PC physiques ni avec un vrai téléchargement GitHub ; le PIN local protège l'accès au profil sur le PC, ce n'est pas un mot de passe fort ; les options de monde et la limite du Cadre photo restent celles de la v1.1.0.

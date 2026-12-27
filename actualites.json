@@ -2,6 +2,13 @@
   "schema": 1,
   "entrees": [
     {
+      "id": "v1.2.0-launcher",
+      "date": "2026-12-27",
+      "titre": "FANAL v1.2.0 : le launcher et le ZIP portable",
+      "version": "1.2.0",
+      "texte": "La version 1.2.0 ajoute FANAL Launcher, un compagnon séparé du jeu dans le même thème. Il crée des profils locaux avec code PIN facultatif, garde les mondes de chaque profil séparés et sauvegarde automatiquement ces mondes avant tout changement de version.\n\nL'onglet Actualités lit actualites.json et garde une copie locale pour lire hors ligne. L'onglet Jouer liste les versions publiées dans versions.json : Installer télécharge le ZIP portable, vérifie sa taille et son SHA-256 puis l'extrait ; Jouer lance la version choisie avec le profil actif.\n\nChaque release publie désormais l'installateur, le launcher, le ZIP portable Fanal-<version>-windows-x64.zip et versions.json."
+    },
+    {
       "id": "launcher-2026-12-27",
       "date": "2026-12-27",
       "titre": "Bienvenue dans le launcher FANAL",

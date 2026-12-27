@@ -272,9 +272,8 @@ pub fn rafraichir_actualites() -> Result<Actualites, String> {
             a.schema
         ));
     }
-    // les plus récentes d'abord, puis par identifiant pour un ordre stable
-    a.entrees
-        .sort_by(|x, y| y.date.cmp(&x.date).then_with(|| x.id.cmp(&y.id)));
+    // les plus récentes d'abord ; à date égale, l'ordre du fichier est conservé
+    a.entrees.sort_by(|x, y| y.date.cmp(&x.date));
     ecrire_cache(&fichier_cache_actualites(), &a)?;
     Ok(a)
 }
