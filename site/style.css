@@ -1712,13 +1712,16 @@ body.visionneuse-ouverte {
     opacity: 0;
     visibility: hidden;
     transform: translateY(-10px);
-    transition: opacity .25s ease, transform .25s ease, visibility .25s ease;
+    /* visible dès l'ouverture pour que le focus clavier entre dans le menu ;
+       masqué seulement à la fin du fondu de fermeture */
+    transition: opacity .25s ease, transform .25s ease, visibility 0s linear .25s;
   }
 
   .js .nav.est-ouvert {
     opacity: 1;
     visibility: visible;
     transform: none;
+    transition-delay: 0s;
   }
 
   .js .nav ul {
@@ -1923,6 +1926,7 @@ body.visionneuse-ouverte {
     animation-duration: .001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: .001ms !important;
+    transition-delay: 0s !important;
   }
 
   .hero__image,

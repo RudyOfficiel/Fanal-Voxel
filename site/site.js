@@ -34,7 +34,7 @@
       burger.setAttribute('aria-expanded', String(ouvert));
       burger.setAttribute('aria-label', ouvert ? 'Fermer le menu' : 'Ouvrir le menu');
       if (ouvert) {
-        // le clavier entre dans le menu dès son ouverture
+        // le menu est visible dès l'ouverture : le focus clavier entre dans le premier lien
         const premier = nav.querySelector('a[href]');
         if (premier) premier.focus();
       } else {
