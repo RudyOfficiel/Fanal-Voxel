@@ -42,6 +42,29 @@ pub fn boucle(n: usize) -> usize {
     n.div_ceil(4).max(1) * 4
 }
 
+/// Décode un code `FANAL-MEL-1-<timbre>-<16 notes en hexadécimal>` sans jamais paniquer,
+/// même avec des octets non ASCII ou un code abîmé.
+pub fn decoder_melodie(code: &str) -> Result<(u8, Vec<u8>), String> {
+    let p: Vec<&str> = code.trim().split('-').collect();
+    if p.len() != 5 || p[0] != "FANAL" || p[1] != "MEL" || p[2] != "1" {
+        return Err("Code de mélodie inconnu.".into());
+    }
+    let timbre: u8 = p[3].parse().map_err(|_| "Timbre invalide.".to_string())?;
+    if timbre > 3 || p[4].len() != MELODIE_PAS * 2 || !p[4].is_ascii() {
+        return Err("Code de mélodie trop court ou invalide.".into());
+    }
+    let mut v = Vec::with_capacity(MELODIE_PAS);
+    for i in 0..MELODIE_PAS {
+        let n = u8::from_str_radix(&p[4][i * 2..i * 2 + 2], 16)
+            .map_err(|_| "Note invalide.".to_string())?;
+        if n >= NOTES && n != MELODIE_SILENCE {
+            return Err("Note hors gamme.".into());
+        }
+        v.push(n);
+    }
+    Ok((timbre, v))
+}
+
 impl Game {
     /// Repère les rayons qui portent des carillons.
     pub fn chant_liste(&mut self) {
@@ -151,23 +174,7 @@ impl Game {
     }
     /// Lit un code `FANAL-MEL-1-<timbre>-<16 notes en hexadécimal>`.
     pub fn melodie_decoder(&mut self, code: &str) -> Result<(), String> {
-        let p: Vec<&str> = code.trim().split('-').collect();
-        if p.len() != 5 || p[0] != "FANAL" || p[1] != "MEL" || p[2] != "1" {
-            return Err("Code de mélodie inconnu.".into());
-        }
-        let timbre: u8 = p[3].parse().map_err(|_| "Timbre invalide.".to_string())?;
-        if timbre > 3 || p[4].len() != MELODIE_PAS * 2 {
-            return Err("Code de mélodie trop court ou invalide.".into());
-        }
-        let mut v = Vec::with_capacity(MELODIE_PAS);
-        for i in 0..MELODIE_PAS {
-            let n = u8::from_str_radix(&p[4][i * 2..i * 2 + 2], 16)
-                .map_err(|_| "Note invalide.".to_string())?;
-            if n >= NOTES && n != MELODIE_SILENCE {
-                return Err("Note hors gamme.".into());
-            }
-            v.push(n);
-        }
+        let (timbre, v) = decoder_melodie(code)?;
         self.meta.timbre_melodie = timbre;
         self.meta.melodie = v;
         Ok(())
@@ -267,5 +274,39 @@ impl Game {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn code_valide() -> String {
+        let notes: String = (0..15).map(|i| format!("{i:02x}")).collect();
+        format!("FANAL-MEL-1-2-{notes}ff")
+    }
+
+    #[test]
+    fn code_melodie_valide_se_decode() {
+        let (timbre, notes) = decoder_melodie(&code_valide()).unwrap();
+        assert_eq!(timbre, 2);
+        assert_eq!(notes.len(), MELODIE_PAS);
+        assert_eq!(notes[0], 0);
+        assert_eq!(notes[14], 14);
+        assert_eq!(notes[15], MELODIE_SILENCE);
+    }
+
+    #[test]
+    fn code_melodie_malforme_ne_panique_pas() {
+        // 32 octets non ASCII : l'ancien découpage par octets paniquait
+        let multi = format!("FANAL-MEL-1-0-{}", "é".repeat(MELODIE_PAS));
+        assert_eq!(multi.len(), "FANAL-MEL-1-0-".len() + MELODIE_PAS * 2);
+        assert!(decoder_melodie(&multi).is_err());
+        assert!(decoder_melodie(&format!("FANAL-MEL-1-0-{}", "z".repeat(32))).is_err());
+        assert!(decoder_melodie("FANAL-MEL-1-9-00000000000000000000000000000000").is_err());
+        assert!(decoder_melodie("FANAL-MEL-1-0-trop-court").is_err());
+        assert!(decoder_melodie("autre-chose").is_err());
+        let hors = format!("FANAL-MEL-1-0-{}0f{}", "00".repeat(15), "");
+        assert!(decoder_melodie(&hors).is_err(), "note 0f hors gamme");
     }
 }

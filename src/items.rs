@@ -79,6 +79,33 @@ pub fn max_stack(i: u16) -> u16 {
 pub fn durability(i: u16) -> u16 {
     tool(i).map_or(0, |t| [60, 140, 260, 520, 1400][t.1 as usize - 1])
 }
+/// Vrai si l'identifiant correspond à un objet connu (bloc plaçable ou objet fabriqué).
+pub fn valide(i: u16) -> bool {
+    (1..b::table().len() as u16).contains(&i)
+        || (256..=276).contains(&i)
+        || (280..=287).contains(&i)
+        || tool(i).is_some()
+}
+/// Contrôle une pile venue du réseau et la borne : identifiant connu, quantité permise,
+/// usure dans les limites. Une pile vide est remise à zéro ; `None` si elle est invalide.
+pub fn assainir_pile(s: &Stack) -> Option<Stack> {
+    if s.n == 0 {
+        return Some(Stack::default());
+    }
+    if !valide(s.id) || s.n > max_stack(s.id) {
+        return None;
+    }
+    let d = if tool(s.id).is_some() {
+        s.d.min(durability(s.id))
+    } else {
+        0
+    };
+    Some(Stack {
+        id: s.id,
+        n: s.n,
+        d,
+    })
+}
 /// (faim, santé)
 pub fn food(i: u16) -> Option<(f32, f32)> {
     Some(match i {

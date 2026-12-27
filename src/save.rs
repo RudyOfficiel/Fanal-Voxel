@@ -518,7 +518,7 @@ mod tests {
             assert!(relu.contains_key(&(1, 0)), "{nom}: bonne colonne perdue");
             let octets = std::fs::read(dir.join("r.0.0.fnl")).unwrap();
             assert!(octets.len() < fichier.len(), "{nom}");
-            assert!(dir.join("r.0.0.fnl.tmp").exists() == false);
+            assert!(!dir.join("r.0.0.fnl.tmp").exists());
             // une relecture fraîche ne signale plus rien
             let st2 = Store::new(Some(d.0.join("monde")));
             assert!(st2.get(0, 0).is_none(), "{nom}");

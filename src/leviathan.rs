@@ -222,6 +222,7 @@ impl Game {
         if self.levi.is_none() {
             if self.meta.creative
                 || self.no_spawn
+                || self.meta.paisible
                 || self.meta.flags & crate::carnet::AUBE != 0
                 || self.meta.phares.len() < 3
                 || self.hp <= 0.0

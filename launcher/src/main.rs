@@ -9,11 +9,6 @@ mod profils;
 mod sha256;
 mod ui;
 
-#[cfg(test)]
-mod verrou_essai {
-    pub static VERROU: std::sync::Mutex<()> = std::sync::Mutex::new(());
-}
-
 use gfx::Gfx;
 use manifeste::{Actualite, Actualites, Manifeste, Version};
 
@@ -1654,4 +1649,9 @@ fn main() {
         eprintln!("{e}");
         std::process::exit(1);
     }
+}
+
+#[cfg(test)]
+mod verrou_essai {
+    pub static VERROU: std::sync::Mutex<()> = std::sync::Mutex::new(());
 }

@@ -86,7 +86,9 @@ pub struct Ui<'a> {
 }
 impl<'a> Ui<'a> {
     pub fn new(a: &'a Atlas, w: u32, h: u32, mouse: (f32, f32)) -> Ui<'a> {
-        let s = ((h as f32 / 270.0).min(w as f32 / 440.0))
+        // la mise en page est dessinée pour 640×360 au minimum : le facteur entier
+        // garantit toujours au moins cette surface logique, quelle que soit la fenêtre
+        let s = ((h as f32 / 360.0).min(w as f32 / 640.0))
             .floor()
             .clamp(1.0, 6.0);
         Ui {
@@ -272,5 +274,40 @@ impl<'a> Ui<'a> {
             s.push('…');
             s
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn echelle_garde_la_mise_en_page_minimale() {
+        let a = Atlas::new();
+        // 640×360 logiques au minimum : la mise en page ne déborde jamais,
+        // y compris en 1080p et en 1440×900
+        for (w, h) in [
+            (1280u32, 720u32),
+            (1366, 768),
+            (1440, 900),
+            (1920, 1080),
+            (2560, 1440),
+            (3840, 2160),
+            (1024, 768),
+            (880, 540),
+        ] {
+            let ui = Ui::new(&a, w, h, (0.0, 0.0));
+            assert_eq!(ui.s, ui.s.floor(), "facteur entier pour {w}x{h}");
+            assert!(
+                ui.w >= 640.0 && ui.h >= 360.0,
+                "{w}x{h} donne {}x{} logiques",
+                ui.w,
+                ui.h
+            );
+        }
+        let u = Ui::new(&a, 1920, 1080, (0.0, 0.0));
+        assert_eq!((u.s, u.w, u.h), (3.0, 640.0, 360.0));
+        let u = Ui::new(&a, 1440, 900, (0.0, 0.0));
+        assert_eq!((u.s, u.w, u.h), (2.0, 720.0, 450.0));
     }
 }

@@ -108,21 +108,143 @@ pub fn ecrire_atomique(chemin: &Path, contenu: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Charge `profils.json`. Un fichier absent donne une liste vide ; un fichier abîmé est signalé.
+/// Identifiant de profil sûr : minuscules, chiffres et tirets, sans chemin ni doublon de tiret.
+fn id_valide(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 32
+        && !id.starts_with('-')
+        && !id.ends_with('-')
+        && !id.contains("--")
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+fn nom_valide(nom: &str) -> bool {
+    let n = nom.chars().count();
+    (1..=20).contains(&n) && nom.trim() == nom && !nom.chars().any(|c| c.is_control())
+}
+fn hex_valide(s: &str, longueurs: std::ops::RangeInclusive<usize>) -> bool {
+    longueurs.contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+fn date_valide(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+}
+fn version_profil_valide(v: &str) -> bool {
+    let p: Vec<&str> = v.split('.').collect();
+    p.len() == 3
+        && p.iter()
+            .all(|x| !x.is_empty() && x.len() <= 9 && x.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// Contrôle un contenu de `profils.json` : identifiants sûrs et uniques, noms valides,
+/// teintes dans la palette, code PIN cohérent, version connue, douze profils au plus.
+/// Renvoie les profils retenus, le nombre d'entrées ignorées et si une valeur a été corrigée.
+fn assainir(mut p: Profils) -> (Profils, usize, bool) {
+    p.schema = 1;
+    let mut out: Vec<Profil> = Vec::with_capacity(p.liste.len().min(12));
+    let (mut ignores, mut modifie) = (0usize, false);
+    for mut pr in p.liste.into_iter() {
+        if !id_valide(&pr.id) || !nom_valide(&pr.nom) {
+            ignores += 1;
+            continue;
+        }
+        if out
+            .iter()
+            .any(|x| x.id == pr.id || x.nom.eq_ignore_ascii_case(&pr.nom))
+        {
+            ignores += 1;
+            continue;
+        }
+        if out.len() >= 12 {
+            ignores += 1;
+            continue;
+        }
+        let t = pr.teinte % TEINTES.len() as u8;
+        if t != pr.teinte {
+            pr.teinte = t;
+            modifie = true;
+        }
+        if pr.pin_hash.is_empty() {
+            if !pr.pin_sel.is_empty() {
+                pr.pin_sel.clear();
+                modifie = true;
+            }
+        } else if !(hex_valide(&pr.pin_sel, 16..=64) && hex_valide(&pr.pin_hash, 64..=64)) {
+            pr.pin_sel.clear();
+            pr.pin_hash.clear();
+            modifie = true;
+        }
+        if !pr.cree.is_empty() && !date_valide(&pr.cree) {
+            pr.cree.clear();
+            modifie = true;
+        }
+        if pr
+            .derniere_version
+            .as_deref()
+            .is_some_and(|v| !version_profil_valide(v))
+        {
+            pr.derniere_version = None;
+            modifie = true;
+        }
+        out.push(pr);
+    }
+    p.liste = out;
+    if let Some(id) = &p.actif {
+        if !p.liste.iter().any(|x| &x.id == id) {
+            p.actif = None;
+            modifie = true;
+        }
+    }
+    (p, ignores, modifie)
+}
+
+/// Charge `profils.json`. Un fichier absent donne une liste vide ; un fichier abîmé
+/// ou un contenu invalide est signalé et les entrées fautives sont écartées.
 pub fn charger() -> (Profils, Option<String>) {
     let chemin = fichier_profils();
+    let meta = match std::fs::metadata(&chemin) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return (Profils::default(), None);
+        }
+        Err(_) => {
+            return (
+                Profils::default(),
+                Some("profils.json illisible ; un nouveau fichier sera créé.".into()),
+            );
+        }
+    };
+    if meta.len() > 1024 * 1024 {
+        return (
+            Profils::default(),
+            Some("profils.json trop volumineux ; un nouveau fichier sera créé.".into()),
+        );
+    }
     let Ok(txt) = std::fs::read_to_string(&chemin) else {
-        return (Profils::default(), None);
+        return (
+            Profils::default(),
+            Some("profils.json illisible ; un nouveau fichier sera créé.".into()),
+        );
     };
     match serde_json::from_str::<Profils>(&txt) {
-        Ok(mut p) => {
-            p.schema = 1;
-            if let Some(id) = &p.actif {
-                if !p.liste.iter().any(|x| &x.id == id) {
-                    p.actif = None;
-                }
-            }
-            (p, None)
+        Ok(p) => {
+            let (p, ignores, modifie) = assainir(p);
+            let message = if ignores > 0 {
+                Some(format!(
+                    "profils.json : {ignores} profil(s) invalide(s) ignoré(s)."
+                ))
+            } else if modifie {
+                Some("profils.json : valeurs invalides corrigées.".into())
+            } else {
+                None
+            };
+            (p, message)
         }
         Err(e) => (
             Profils::default(),
@@ -350,6 +472,61 @@ mod tests {
         assert_eq!(relu.actif.as_deref(), Some(c.id.as_str()));
         assert!(relu.selectionner(&c.id, "0000").is_err());
         assert!(relu.selectionner(&a.id, "").is_ok());
+        let _ = std::fs::remove_dir_all(&d);
+        std::env::remove_var("FANAL_LAUNCHER_DOSSIER");
+    }
+
+    #[test]
+    fn profils_json_invalide_est_nettoye() {
+        let _g = VERROU.lock().unwrap();
+        let d = dossier_essai("validation");
+        std::env::set_var("FANAL_LAUNCHER_DOSSIER", &d);
+        let mut liste = vec![
+            serde_json::json!({"id":"bon","nom":"Bon","teinte":5,"pin_sel":"","pin_hash":"","cree":"2026-12-27"}),
+            serde_json::json!({"id":"../evade","nom":"Evade","teinte":0}),
+            serde_json::json!({"id":"bon","nom":"Doublon"}),
+            serde_json::json!({"id":"double-nom","nom":"bon"}),
+            serde_json::json!({"id":"mauvais nom","nom":"Mauvais identifiant"}),
+            serde_json::json!({"id":"controle","nom":"a\u{0007}b"}),
+            serde_json::json!({"id":"teinte","nom":"Teinte","teinte":200,"cree":"pas une date","derniere_version":"../../x"}),
+            serde_json::json!({"id":"pin","nom":"Pin","pin_sel":"zz","pin_hash":"1234"}),
+            serde_json::json!({"id":"pin-ok","nom":"Pin ok","pin_sel":"0123456789abcdef","pin_hash":"a".repeat(64)}),
+        ];
+        for i in 0..10 {
+            liste
+                .push(serde_json::json!({"id": format!("extra-{i}"), "nom": format!("Extra {i}")}));
+        }
+        let json = serde_json::json!({"schema": 99, "actif": "absent", "liste": liste});
+        std::fs::write(d.join("profils.json"), serde_json::to_vec(&json).unwrap()).unwrap();
+        let (p, msg) = charger();
+        assert!(msg.is_some(), "un avertissement est donné");
+        assert_eq!(p.schema, 1);
+        assert_eq!(p.liste.len(), 12, "douze profils au plus");
+        let ids: Vec<&str> = p.liste.iter().map(|x| x.id.as_str()).collect();
+        assert!(ids.contains(&"bon"));
+        assert!(ids.contains(&"pin-ok"));
+        assert!(!ids.contains(&"../evade"), "chemin refusé");
+        assert!(!ids.contains(&"double-nom"), "nom en double refusé");
+        assert!(!ids.contains(&"mauvais nom"), "identifiant invalide refusé");
+        assert!(
+            !ids.contains(&"controle"),
+            "nom avec caractère de contrôle refusé"
+        );
+        assert!(p.actif.is_none(), "profil actif inconnu effacé");
+        let teinte = p.par_id("teinte").unwrap();
+        assert_eq!(teinte.teinte, 200 % 6);
+        assert_eq!(teinte.cree, "");
+        assert_eq!(teinte.derniere_version, None);
+        let pin = p.par_id("pin").unwrap();
+        assert!(pin.pin_hash.is_empty() && pin.pin_sel.is_empty());
+        assert!(p.par_id("pin-ok").is_some_and(|x| !x.pin_hash.is_empty()));
+        for pr in &p.liste {
+            assert!(dossier_mondes(pr).starts_with(d.join("profils")));
+        }
+        // fichier trop gros : refusé
+        std::fs::write(d.join("profils.json"), vec![b' '; 1024 * 1024 + 10]).unwrap();
+        let (vide, msg) = charger();
+        assert!(vide.liste.is_empty() && msg.is_some());
         let _ = std::fs::remove_dir_all(&d);
         std::env::remove_var("FANAL_LAUNCHER_DOSSIER");
     }

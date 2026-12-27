@@ -107,7 +107,7 @@ Deux modes existent :
 
 Le choix du mode ne change pas le monde : seul le comportement du joueur diffère. Un monde créé en Survie n'est pas « bloqué » par cette étiquette, mais son équilibre est pensé pour la Survie.
 
-L'écran propose aussi des **options de monde** (cases à bascule sur deux colonnes), fixées à la création et enregistrées dans le monde : **Paisible** (aucune bête hostile), **Difficile** (faim plus rapide, encre plus haute, davantage de bêtes), **Marée d'encre douce** ou **Sans marée d'encre**, **Journées plus courtes** (le temps avance 0,72 fois plus vite), **Mort définitive** (le bouton de la mort rend au menu au lieu de ranimer) et **Sans ruines ni phares** (monde vierge, sans vestiges, hameaux ni phares générés). Paisible et Difficile s'excluent ; tout est désactivé par défaut.
+L'écran propose aussi des **options de monde** (cases à bascule sur deux colonnes), fixées à la création et enregistrées dans le monde : **Paisible** (aucune bête hostile), **Difficile** (faim plus rapide, encre plus haute, davantage de bêtes), **Marée d'encre douce** ou **Sans marée d'encre**, **Journées plus courtes** (le temps avance 1,4 fois plus vite), **Mort définitive** (le bouton de la mort rend au menu au lieu de ranimer) et **Sans ruines ni phares** (monde vierge, sans vestiges, hameaux ni phares générés). Paisible et Difficile s'excluent ; tout est désactivé par défaut.
 
 ### L'écran de chargement
 

@@ -5296,7 +5296,7 @@ fn contenu(b: &mut Bot) {
         gp.mobs.is_empty(),
     );
     drop(gp);
-    // journées plus courtes : le temps avance 0,72 fois plus vite
+    // journées plus courtes : le temps avance 1,4 fois plus vite
     {
         let g = b.g();
         g.freeze_time = false;
@@ -5307,7 +5307,7 @@ fn contenu(b: &mut Bot) {
     let t_court = b.g().time;
     b.check(
         &format!("journées plus courtes : 0,5 s réelle donne {t_court:.3} s de jeu"),
-        (t_court - 0.36).abs() < 0.02,
+        (t_court - 0.7).abs() < 0.02,
     );
     // encre douce et difficile : comparaison à la même heure de nuit
     let mut g0 = Game::create_opts("Essai normal", "fanal", false, 2, OptionsMonde::default());

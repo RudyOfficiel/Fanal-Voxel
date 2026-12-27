@@ -1348,7 +1348,8 @@ impl Game {
         let here = self.pl.pos;
         let first = !self.seeded;
         self.seeded = true;
-        let night = self.ink().1;
+        // la nuit se lit sur l'heure du monde, pas sur la densité de la marée d'encre
+        let night = nuit_du_monde(self.time);
         for _ in 0..if first { 60 } else { 4 } {
             let a = self.rng.f() * TAU;
             let r = if first {
@@ -1527,8 +1528,7 @@ impl Game {
         }
         // sous terre
         if here.y < self.world.gen.surf(here.x as i32, here.z as i32).h as f64 - 9.0
-            && !self.meta.creative
-            && self.count(|k| k == CARAPIER) < 3
+            && self.carapier_possible()
         {
             for _ in 0..12 {
                 let a = self.rng.f() * TAU;
@@ -1560,6 +1560,11 @@ impl Game {
                 break;
             }
         }
+    }
+
+    /// Un carapier peut-il encore apparaître ? Jamais en mode paisible ni créatif.
+    fn carapier_possible(&self) -> bool {
+        !self.meta.creative && !self.meta.paisible && self.count(|k| k == CARAPIER) < 3
     }
 
     // --- animation
@@ -2156,27 +2161,147 @@ impl Mob {
         }
     }
     /// Reconstitue une créature pour l'affichage chez l'invité (aucune simulation locale).
-    pub fn depuis_reseau(r: &MobReseau, prev: DVec3) -> Mob {
-        let mut m = Mob::new(r.k, DVec3::from(r.p), r.seed);
-        m.var = r.var;
-        m.prev = prev;
-        m.yaw = r.yaw;
-        m.hp = r.hp;
+    /// Une espèce inconnue ou une position non finie est refusée ; les autres valeurs sont bornées.
+    pub fn depuis_reseau(r: &MobReseau, prev: DVec3) -> Option<Mob> {
+        if r.k > GOBE {
+            return None;
+        }
+        if r.p.iter().any(|v| !v.is_finite() || v.abs() > 3.0e7) {
+            return None;
+        }
+        let borne = |x: f32, lo: f32, hi: f32, defaut: f32| {
+            if x.is_finite() {
+                x.clamp(lo, hi)
+            } else {
+                defaut
+            }
+        };
+        let seed = borne(r.seed, 0.0, 1.0, 0.0);
+        let p = DVec3::from(r.p);
+        let mut m = Mob::new(r.k, p, seed);
+        m.var = match r.k {
+            VEILLEUR => r.var.min(3),
+            MOUTELLE => r.var.min(2),
+            _ => 0,
+        };
+        m.prev = if prev.is_finite() { prev } else { p };
+        m.yaw = borne(r.yaw, -1.0e6, 1.0e6, 0.0);
+        m.hp = borne(r.hp, 0.0, 1000.0, body(r.k).2);
         m.tame = r.tame;
         m.st = st_depuis_u8(r.st);
-        m.st_t = r.st_t;
-        m.age = r.age;
-        m.walk = r.walk;
-        m.amp = r.amp;
+        m.st_t = borne(r.st_t, 0.0, 100.0, 0.0);
+        m.age = borne(r.age, 0.0, 1.0e6, 0.0);
+        m.walk = borne(r.walk, -1.0e5, 1.0e5, 0.0);
+        m.amp = borne(r.amp, 0.0, 1.0, 0.0);
         m.ground = r.ground;
-        m.hurt = r.hurt;
-        m.dead = r.dead;
-        m.size = r.size;
+        m.hurt = borne(r.hurt, 0.0, 1.0, 0.0);
+        m.dead = borne(r.dead, 0.0, 10.0, 0.0);
+        m.size = borne(r.size, 0.5, 1.5, 1.0);
         m.wet = r.wet;
-        m.home = r.home;
+        m.home = r.home.map(|v| v.clamp(-30_000_000, 30_000_000));
         m.cool = 0.5;
-        m
+        Some(m)
     }
 }
 #[allow(dead_code)]
 const _: u32 = models::LUM;
+
+/// Part de la nuit (0..1) lue sur l'heure du monde, indépendante de la marée d'encre
+/// et de ses options (encre douce ou absente).
+pub fn nuit_du_monde(time: f64) -> f32 {
+    env::ink(time).1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{Game, Meta};
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static COMPTEUR: AtomicU32 = AtomicU32::new(0);
+    struct Dossier(PathBuf);
+    impl Dossier {
+        fn neuf(nom: &str) -> Dossier {
+            let n = COMPTEUR.fetch_add(1, Ordering::Relaxed);
+            let p = std::env::temp_dir().join(format!(
+                "fanal-mobs-essai-{}-{}-{nom}",
+                std::process::id(),
+                n
+            ));
+            let _ = std::fs::remove_dir_all(&p);
+            std::fs::create_dir_all(&p).unwrap();
+            Dossier(p)
+        }
+    }
+    impl Drop for Dossier {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn creature_reseau_invalide_refusee_et_valeurs_bornees() {
+        let r = Mob::new(MOUTELLE, DVec3::new(1.0, 2.0, 3.0), 0.3).vers_reseau();
+        assert!(Mob::depuis_reseau(&r, DVec3::from(r.p)).is_some());
+        let mut bad = r.clone();
+        bad.k = 250;
+        assert!(
+            Mob::depuis_reseau(&bad, DVec3::ZERO).is_none(),
+            "espèce inconnue"
+        );
+        let mut bad = r.clone();
+        bad.p[1] = f64::INFINITY;
+        assert!(
+            Mob::depuis_reseau(&bad, DVec3::ZERO).is_none(),
+            "position non finie"
+        );
+        let mut m = r.clone();
+        m.var = 99;
+        m.size = 1.0e30;
+        m.hp = -5.0;
+        m.hurt = 99.0;
+        m.dead = f32::NAN;
+        m.st_t = f32::INFINITY;
+        m.yaw = f32::NAN;
+        let mob = Mob::depuis_reseau(&m, DVec3::from(m.p)).unwrap();
+        assert!(mob.var <= 2, "variante bornée");
+        assert!(mob.size >= 0.5 && mob.size <= 1.5);
+        assert!(mob.hp >= 0.0 && mob.hp.is_finite());
+        assert!(mob.hurt <= 1.0);
+        assert_eq!(mob.dead, 0.0);
+        assert_eq!(mob.st_t, 0.0);
+        assert_eq!(mob.yaw, 0.0);
+        let mut veilleur = r.clone();
+        veilleur.k = VEILLEUR;
+        veilleur.var = 200;
+        assert!(Mob::depuis_reseau(&veilleur, DVec3::ZERO).unwrap().var <= 3);
+    }
+
+    #[test]
+    fn paisible_et_nuit_independants_de_la_maree() {
+        let d = Dossier::neuf("paisible");
+        let base = Meta {
+            seed: 5,
+            fresh: false,
+            pos: [8.0, 100.0, 8.0],
+            ..Default::default()
+        };
+        let g = Game::open(
+            Some(d.0.join("a")),
+            Meta {
+                paisible: true,
+                ..base.clone()
+            },
+            1,
+        );
+        assert!(!g.carapier_possible(), "paisible : aucun carapier");
+        let g2 = Game::open(Some(d.0.join("b")), Meta { encre: 2, ..base }, 1);
+        assert!(g2.carapier_possible(), "monde normal : carapier possible");
+        assert_eq!(g2.ink().1, 0.0, "sans encre, la marée est nulle");
+        assert!(
+            nuit_du_monde(0.0) > 0.5,
+            "la nuit du monde reste la nuit sans marée d'encre"
+        );
+    }
+}

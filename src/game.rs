@@ -114,6 +114,16 @@ pub struct OptionsMonde {
     pub mort_definitive: bool,
     pub sans_ruines: bool,
 }
+/// Vitesse du temps quand l'option « Journées plus courtes » est active : × 1,4.
+pub const JOUR_COURT: f64 = 1.4;
+/// Multiplicateur de l'avance du temps : des journées plus courtes avancent plus vite.
+pub fn avance_temps(jour_court: bool) -> f64 {
+    if jour_court {
+        JOUR_COURT
+    } else {
+        1.0
+    }
+}
 /// Bête paisible conservée avec le monde.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Beast {
@@ -422,6 +432,7 @@ impl Game {
     pub fn open(dir: Option<PathBuf>, mut meta: Meta, radius: i32) -> Game {
         if meta.paisible {
             meta.mobs.retain(|s| !crate::mobs::hostile(s.k));
+            meta.levi = [0.0; 5];
         }
         let world = World::new_mode(meta.seed, Store::new(dir.clone()), radius, meta.sans_ruines);
         if meta.fresh {
@@ -673,8 +684,7 @@ impl Game {
             }
         }
         if !self.freeze_time {
-            let duree = if self.meta.jour_court { 0.72 } else { 1.0 };
-            self.time += dt as f64 * duree;
+            self.time += dt as f64 * avance_temps(self.meta.jour_court);
         }
         self.meta.played += dt as f64;
         self.autosave += dt;
@@ -2088,7 +2098,9 @@ impl Game {
     }
 
     /// Applique l'état local envoyé par un invité : sac, équipement, panneau ouvert et
-    /// contenu du conteneur qu'il manipule. L'hôte garde l'autorité du monde.
+    /// contenu du conteneur qu'il manipule. L'hôte garde l'autorité du monde : toute
+    /// donnée invalide (objet inconnu, pile trop grande, conteneur hors de portée, bloc
+    /// absent ou conteneur que l'hôte n'a pas ouvert pour ce joueur) fait ignorer le message.
     pub fn appliquer_etat_local(&mut self, id: usize, etat: &EtatLocalInvite) {
         if id == 0 || id >= self.joueurs.len() || !self.actif(id) {
             return;
@@ -2097,32 +2109,89 @@ impl Game {
         if etat.seq < self.seqs_invites[id] {
             return;
         }
-        self.seqs_invites[id] = etat.seq;
+        // 1) sac et équipement : piles connues et bornées, accessoires conformes à l'interface
+        let Some(inv) = etat
+            .inv
+            .iter()
+            .take(36)
+            .map(items::assainir_pile)
+            .collect::<Option<Vec<_>>>()
+        else {
+            return;
+        };
+        let mut inv = inv;
+        inv.resize(36, Stack::default());
+        let mut equipped = [Stack::default(); 2];
+        for (i, s) in etat.equipped.iter().enumerate() {
+            let Some(s) = items::assainir_pile(s) else {
+                return;
+            };
+            equipped[i] = s;
+        }
+        if !equipped[0].empty() && !(items::MANTEAU_F..=items::MANTEAU_R).contains(&equipped[0].id)
+        {
+            return;
+        }
+        if !equipped[1].empty() && !matches!(equipped[1].id, items::FANAL | items::GRAND_FANAL) {
+            return;
+        }
         let open = etat.open.vers();
+        // 2) conteneur : seulement celui que l'hôte a ouvert pour ce joueur, proche et réel
+        let conteneur = if let Some(c) = &etat.conteneur {
+            let Some(c) = c.assainir() else {
+                return;
+            };
+            let p = IVec3::from(c.pos);
+            let attendu = match open {
+                Some(Open::Chest(q)) if q == p && c.coffre.is_some() => COFFRE,
+                Some(Open::Furnace(q)) if q == p && c.fourneau.is_some() => FOURNEAU,
+                _ => return,
+            };
+            if self.joueurs[id].open != open {
+                return;
+            }
+            if crate::blocks::id(self.world.get(p.x, p.y, p.z)) != attendu {
+                return;
+            }
+            let existe = if c.coffre.is_some() {
+                self.chests.contains_key(&key(p))
+            } else {
+                self.furnaces.contains_key(&key(p))
+            };
+            if !existe {
+                return;
+            }
+            let centre = p.as_dvec3() + DVec3::splat(0.5);
+            if (self.joueurs[id].pl.pos + DVec3::Y * 0.9 - centre).length() > 8.0 {
+                return;
+            }
+            Some(c)
+        } else {
+            None
+        };
+        // 3) tout est valide : on applique
+        self.seqs_invites[id] = etat.seq;
         {
             let j = &mut self.joueurs[id];
-            let mut inv = etat.inv.clone();
-            inv.resize(36, Stack::default());
             j.inv = inv;
-            j.equipped = etat.equipped;
+            j.equipped = equipped;
             j.open = open;
         }
-        let Some(c) = &etat.conteneur else {
+        let Some(c) = conteneur else {
             return;
         };
         let p = IVec3::from(c.pos);
-        match open {
-            Some(Open::Chest(q)) if q == p => {
-                if let Some(ch) = &c.coffre {
-                    self.chests.insert(key(p), ch.clone());
-                }
+        if let Some(ch) = &c.coffre {
+            self.chests.insert(key(p), ch.clone());
+        } else if let Some(f) = &c.fourneau {
+            // les minuteries de combustion et de cuisson restent celles de l'hôte
+            if let Some(actuel) = self.furnaces.get(&key(p)) {
+                let mut neuf = f.clone();
+                neuf.burn = actuel.burn;
+                neuf.burn_max = actuel.burn_max;
+                neuf.cook = actuel.cook;
+                self.furnaces.insert(key(p), neuf);
             }
-            Some(Open::Furnace(q)) if q == p => {
-                if let Some(f) = &c.fourneau {
-                    self.furnaces.insert(key(p), f.clone());
-                }
-            }
-            _ => {}
         }
     }
 
@@ -2335,13 +2404,15 @@ impl Game {
             }
         }
         let anciens = std::mem::take(&mut self.mobs);
-        let mut nouveaux = Vec::with_capacity(e.mobs.len());
-        for (i, mr) in e.mobs.iter().enumerate() {
+        let mut nouveaux = Vec::with_capacity(e.mobs.len().min(64));
+        for (i, mr) in e.mobs.iter().take(64).enumerate() {
             let prev = anciens
                 .get(i)
                 .filter(|o| o.k == mr.k)
                 .map_or_else(|| DVec3::from(mr.p), |o| o.p);
-            nouveaux.push(crate::mobs::Mob::depuis_reseau(mr, prev));
+            if let Some(m) = crate::mobs::Mob::depuis_reseau(mr, prev) {
+                nouveaux.push(m);
+            }
         }
         self.mobs = nouveaux;
         for (i, nr) in e.nefs.iter().enumerate() {
@@ -2490,5 +2561,206 @@ mod tests {
         assert_eq!(list_worlds_dans(&d.0).len(), 2);
         let apres = std::fs::read_to_string(d.0.join("plantage.log")).unwrap_or_default();
         assert_eq!(apres.matches("récupéré depuis").count(), 1);
+    }
+
+    #[test]
+    fn journees_plus_courtes_accelerent_le_temps() {
+        assert_eq!(avance_temps(false), 1.0);
+        assert!((0.5 * avance_temps(true) - 0.7).abs() < 1e-9);
+    }
+
+    fn partie_essai(d: &Dossier, nom: &str) -> Game {
+        let meta = Meta {
+            seed: 7,
+            fresh: false,
+            pos: [8.0, 100.0, 8.0],
+            ..Default::default()
+        };
+        Game::open(Some(d.0.join(nom)), meta, 1)
+    }
+
+    fn attendre_colonne(g: &mut Game, x: i32, z: i32) {
+        let fin = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !g.world.loaded(x, z) && std::time::Instant::now() < fin {
+            g.world.stream(x as f32 + 0.5, z as f32 + 0.5);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(g.world.loaded(x, z), "colonne ({x}, {z}) non chargée");
+    }
+
+    fn etat_avec_coffre(seq: u32, pc: IVec3, coffre: Vec<Stack>) -> EtatLocalInvite {
+        EtatLocalInvite {
+            seq,
+            inv: vec![Stack::new(items::BAIES, 5)],
+            equipped: Default::default(),
+            open: PanneauReseau::Coffre(pc.into()),
+            conteneur: Some(ConteneurReseau {
+                pos: pc.into(),
+                coffre: Some(coffre),
+                fourneau: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn etat_local_invite_est_valide_par_l_hote() {
+        let d = Dossier::neuf("reseau");
+        let mut g = partie_essai(&d, "monde");
+        attendre_colonne(&mut g, 8, 8);
+        g.assurer_joueur(1);
+        g.joueurs[1].pl.pos = DVec3::new(8.5, 100.0, 10.5);
+        // --- coffre
+        let pc = IVec3::new(8, 100, 8);
+        g.world.set(pc.x, pc.y, pc.z, COFFRE as u16);
+        g.chests.insert(key(pc), vec![Stack::default(); 27]);
+        g.joueurs[1].open = Some(Open::Chest(pc));
+        let etat = etat_avec_coffre(1, pc, vec![Stack::new(PL_AUBIER as u16, 7)]);
+        g.appliquer_etat_local(1, &etat);
+        assert_eq!(g.seqs_invites[1], 1);
+        assert_eq!(g.joueurs[1].inv[0], Stack::new(items::BAIES, 5));
+        let ch = g.chests.get(&key(pc)).unwrap();
+        assert_eq!((ch.len(), ch[0]), (27, Stack::new(PL_AUBIER as u16, 7)));
+        // objet inconnu dans le coffre : message ignoré
+        let bad = etat_avec_coffre(2, pc, vec![Stack::new(999, 1)]);
+        g.appliquer_etat_local(1, &bad);
+        assert_eq!(g.seqs_invites[1], 1, "objet inconnu refusé");
+        assert_eq!(g.chests.get(&key(pc)).unwrap()[0].n, 7);
+        // pile trop grande : refusée
+        let bad = etat_avec_coffre(2, pc, vec![Stack::new(PL_AUBIER as u16, 99)]);
+        g.appliquer_etat_local(1, &bad);
+        assert_eq!(g.seqs_invites[1], 1, "pile trop grande refusée");
+        // coffre que l'hôte n'a pas ouvert pour ce joueur : refusé
+        let pc2 = IVec3::new(6, 100, 8);
+        g.world.set(pc2.x, pc2.y, pc2.z, COFFRE as u16);
+        g.chests.insert(key(pc2), vec![Stack::default(); 27]);
+        let bad = etat_avec_coffre(2, pc2, vec![Stack::new(PL_AUBIER as u16, 1)]);
+        g.appliquer_etat_local(1, &bad);
+        assert_eq!(g.seqs_invites[1], 1, "coffre non ouvert par l'hôte refusé");
+        assert!(g.chests.get(&key(pc2)).unwrap().iter().all(|s| s.empty()));
+        // coffre sur un bloc qui n'en est pas un : refusé
+        let pc3 = IVec3::new(7, 100, 7);
+        g.chests.insert(key(pc3), vec![Stack::default(); 27]);
+        g.joueurs[1].open = Some(Open::Chest(pc3));
+        let bad = etat_avec_coffre(2, pc3, vec![Stack::new(PL_AUBIER as u16, 1)]);
+        g.appliquer_etat_local(1, &bad);
+        assert_eq!(g.seqs_invites[1], 1, "bloc absent refusé");
+        // coffre trop loin : refusé
+        g.joueurs[1].open = Some(Open::Chest(pc));
+        let pcloin = IVec3::new(8, 100, 24);
+        g.world.set(pcloin.x, pcloin.y, pcloin.z, COFFRE as u16);
+        g.chests.insert(key(pcloin), vec![Stack::default(); 27]);
+        g.joueurs[1].open = Some(Open::Chest(pcloin));
+        let bad = etat_avec_coffre(2, pcloin, vec![Stack::new(PL_AUBIER as u16, 1)]);
+        g.appliquer_etat_local(1, &bad);
+        assert_eq!(g.seqs_invites[1], 1, "coffre hors de portée refusé");
+        // sac avec un objet inconnu : refusé
+        g.joueurs[1].open = Some(Open::Chest(pc));
+        let mut bad = etat_avec_coffre(2, pc, vec![Stack::new(PL_AUBIER as u16, 1)]);
+        bad.inv = vec![Stack::new(5000, 1)];
+        g.appliquer_etat_local(1, &bad);
+        assert_eq!(g.seqs_invites[1], 1, "sac invalide refusé");
+        // équipement incohérent : refusé
+        let mut bad = etat_avec_coffre(2, pc, vec![Stack::new(PL_AUBIER as u16, 1)]);
+        bad.equipped[0] = Stack::new(items::BAIES, 1);
+        g.appliquer_etat_local(1, &bad);
+        assert_eq!(g.seqs_invites[1], 1, "manteau invalide refusé");
+        // fermeture propre
+        let ferme = EtatLocalInvite {
+            seq: 2,
+            inv: vec![
+                Stack::new(items::BAIES, 5),
+                Stack::new(PL_AUBIER as u16, 12),
+            ],
+            equipped: Default::default(),
+            open: PanneauReseau::Aucun,
+            conteneur: None,
+        };
+        g.appliquer_etat_local(1, &ferme);
+        assert_eq!(g.seqs_invites[1], 2);
+        assert!(g.joueurs[1].open.is_none());
+        // --- fourneau : piles acceptées, minuteries de l'hôte conservées
+        let pf = IVec3::new(8, 100, 10);
+        g.world.set(pf.x, pf.y, pf.z, FOURNEAU as u16);
+        g.furnaces.insert(
+            key(pf),
+            Furnace {
+                s: [
+                    Stack::new(items::CUIVRE_BRUT, 2),
+                    Stack::new(items::HOUILLE, 1),
+                    Stack::default(),
+                ],
+                burn: 12.0,
+                burn_max: 40.0,
+                cook: 2.0,
+            },
+        );
+        g.joueurs[1].open = Some(Open::Furnace(pf));
+        let etat = EtatLocalInvite {
+            seq: 3,
+            inv: vec![],
+            equipped: Default::default(),
+            open: PanneauReseau::Fourneau(pf.into()),
+            conteneur: Some(ConteneurReseau {
+                pos: pf.into(),
+                coffre: None,
+                fourneau: Some(Furnace {
+                    s: [
+                        Stack::new(items::CUIVRE_BRUT, 1),
+                        Stack::new(items::HOUILLE, 3),
+                        Stack::new(items::L_CUIVRE, 2),
+                    ],
+                    burn: 99999.0,
+                    burn_max: 99999.0,
+                    cook: COOK,
+                }),
+            }),
+        };
+        g.appliquer_etat_local(1, &etat);
+        let f = g.furnaces.get(&key(pf)).unwrap();
+        assert_eq!((f.s[0].n, f.s[1].n, f.s[2].id), (1, 3, items::L_CUIVRE));
+        assert_eq!((f.burn, f.burn_max, f.cook), (12.0, 40.0, 2.0));
+        let mut bad = etat.clone();
+        bad.seq = 4;
+        bad.conteneur.as_mut().unwrap().fourneau.as_mut().unwrap().s[2] =
+            Stack::new(items::L_CUIVRE, 65);
+        g.appliquer_etat_local(1, &bad);
+        assert_eq!(g.seqs_invites[1], 3, "pile de sortie invalide refusée");
+    }
+
+    #[test]
+    fn instantane_filtre_les_creatures_invalides() {
+        let d = Dossier::neuf("mobs");
+        let mut g = partie_essai(&d, "monde");
+        let bon = crate::mobs::Mob::new(crate::mobs::MOUTELLE, DVec3::new(8.0, 100.0, 8.0), 0.4)
+            .vers_reseau();
+        let mut mauvais = bon.clone();
+        mauvais.k = 250;
+        let mut mauvais_pos = bon.clone();
+        mauvais_pos.p[0] = f64::NAN;
+        let mut variable = bon.clone();
+        variable.var = 99;
+        let etat = EtatReseau {
+            mobs: vec![mauvais, mauvais_pos, variable],
+            ..Default::default()
+        };
+        g.appliquer_etat(&etat);
+        assert_eq!(g.mobs.len(), 1);
+        assert_eq!(g.mobs[0].k, crate::mobs::MOUTELLE);
+        assert!(g.mobs[0].var <= 2);
+    }
+
+    #[test]
+    fn paisible_oublie_le_leviathan_enregistre() {
+        let d = Dossier::neuf("levi");
+        let meta = Meta {
+            seed: 7,
+            fresh: false,
+            pos: [8.0, 100.0, 8.0],
+            paisible: true,
+            levi: [10.0; 5],
+            ..Default::default()
+        };
+        let g = Game::open(Some(d.0.join("monde")), meta, 1);
+        assert_eq!(g.meta.levi, [0.0; 5]);
     }
 }
