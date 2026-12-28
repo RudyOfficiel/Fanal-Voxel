@@ -2,6 +2,13 @@
   "schema": 1,
   "entrees": [
     {
+      "id": "v1.6.0-boussole-carte",
+      "date": "2026-12-28",
+      "titre": "FANAL v1.6.0 : boussole redessinée et grande carte",
+      "version": "1.6.0",
+      "texte": "Une mise à jour d'interface.\n\nLa boussole est redessinée et rétrécie : 124 pixels de large au lieu de 176. Son ruban devient une bande de verre fumé à pointes effacées, avec reflet, ombre et liserés de laiton ; l'aiguille centrale est plus fine, avec une pointe de laiton, un reflet clair et un fil de visée discret. Les graduations se lisent mieux : trait fin tous les 5°, trait crème tous les 15°, losange de laiton aux points intercardinaux, et les lettres N, O, S, E restent au-dessus, le N doré.\n\nLes icônes sont refaites en pixel art : la tour de phare montre une lanterne, une galerie, des bandes crème et un corps bleu pâle, doré avec halo et étincelles quand le phare est allumé ; la maison du point de départ a un toit turquoise, une fenêtre dorée et une porte. L'étiquette sous le ruban reprend la petite tour, le nom du phare et la distance.\n\nQuand le panneau F3 est ouvert, la boussole descend dessous au lieu de passer derrière, et le compteur affiche « < 1 FPS » sous une image par seconde. Les éclaboussures de la pluie et les étincelles des éclairs suivent le réglage des particules (Minimal, Réduits, Toutes) avec un plafond global.\n\nLa 1.5.0 reste incluse : minimap en haut à droite, grande carte avec M, heure sous la carte, page Graphismes façon Sodium, F3 avec FPS et compteurs, streaming optimisé et astuces sur les écrans de chargement. Le launcher reste en 0.3.1."
+    },
+    {
       "id": "v1.5.0-carte-graphismes",
       "date": "2026-12-27",
       "titre": "FANAL v1.5.0 : carte, réglages graphiques et FPS maîtrisés",

@@ -2,9 +2,9 @@
 
 Les mots du jeu et ceux du code se ressemblent souvent, mais pas toujours. Ce glossaire donne une définition courte, et surtout **ce que le terme implique en jeu ou dans le dépôt**. Il est rangé en quatre parties : le jeu, la lumière et la construction, l'exploration, l'interface et le code.
 
-![Boussole et HUD](../captures/v1.0.7-boussole.png)
+![Boussole et HUD](../captures/v1.6.0-boussole.png)
 
-*Le HUD en jeu : ruban de boussole en haut, barre d'objets en bas. Les termes de ce glossaire renvoient à ce que le joueur voit et à ce que le code manipule.*
+*Le HUD en jeu : ruban de boussole (verre fumé et laiton) en haut, minimap en haut à droite, barre d'objets en bas. Les termes de ce glossaire renvoient à ce que le joueur voit et à ce que le code manipule.*
 
 ## Le jeu
 

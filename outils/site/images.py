@@ -35,7 +35,8 @@ IMAGES = [
     # Galerie (aussi utilisée en grand dans la visionneuse).
     ("v1.0.7-menu.png", "menu.webp", 960, 90),
     ("v1.0.7-creation.png", "creation.webp", 960, 90),
-    ("v1.0.7-boussole.png", "boussole.webp", 960, 90),
+    ("v1.6.0-boussole.png", "boussole.webp", 960, 90),
+    ("v1.6.0-carte.png", "carte.webp", 960, 90),
     ("v1.0.7-chargement.png", "chargement.webp", 960, 90),
     ("v1.0.7-reglages.png", "reglages.webp", 960, 90),
     ("v0.12.0-hameau-nuit.png", "hameau-nuit-1280.webp", 1280, 82),

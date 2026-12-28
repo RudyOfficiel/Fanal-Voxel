@@ -1344,6 +1344,30 @@ impl Game {
     }
 
     // --- particules
+    /// Facteur de quantité des particules selon la qualité : 0 minimale, 1 réduite, 2 toutes.
+    pub fn part_facteur(&self) -> f32 {
+        match self.particules {
+            0 => 0.2,
+            1 => 0.55,
+            _ => 1.0,
+        }
+    }
+    /// Plafond global de particules selon la qualité choisie.
+    pub fn cap_particules(&self) -> usize {
+        match self.particules {
+            0 => 300,
+            1 => 1200,
+            _ => 3000,
+        }
+    }
+    /// Retire les plus anciennes particules au-delà du plafond.
+    fn plafonner_particules(&mut self) {
+        let cap = self.cap_particules();
+        if self.parts.len() > cap {
+            let k = self.parts.len() - cap;
+            self.parts.drain(..k);
+        }
+    }
     pub fn chips(&mut self, p: IVec3, s: State, n: usize, face: Option<(Vec3, IVec3)>) {
         let d = blocks::def(s);
         let n = if n == 0 {
@@ -1388,15 +1412,7 @@ impl Game {
                 grav: 13.0,
             });
         }
-        let cap = match self.particules {
-            0 => 300,
-            1 => 1200,
-            _ => 3000,
-        };
-        if self.parts.len() > cap {
-            let k = self.parts.len() - cap;
-            self.parts.drain(..k);
-        }
+        self.plafonner_particules();
     }
     /// Éclairement approché d'un point (particules, icônes en main).
     pub fn shade_at(&self, p: DVec3) -> Vec3 {
@@ -1410,11 +1426,7 @@ impl Game {
     }
     /// Quelques feuilles se détachent des houppiers voisins.
     fn feuilles(&mut self, dt: f32) {
-        let part = match self.particules {
-            0 => 0.2,
-            1 => 0.55,
-            _ => 1.0,
-        };
+        let part = self.part_facteur();
         let cap = match self.particules {
             0 => 90,
             1 => 400,
@@ -1842,7 +1854,7 @@ impl Game {
             }
         }
     }
-    /// Étincelle ou goutte de couleur unie.
+    /// Étincelle ou goutte de couleur unie ; respecte le plafond de particules.
     #[allow(clippy::too_many_arguments)]
     pub fn spark(
         &mut self,
@@ -1865,6 +1877,7 @@ impl Game {
             col,
             grav,
         });
+        self.plafonner_particules();
     }
     /// Objet tenu, avec balancement, coup et changement d'arme.
     fn hand(&self, r: &Renderer, cam: &Camera, out: &mut Vec<(usize, EInst)>) {
@@ -3152,6 +3165,62 @@ mod tests {
         assert!(
             g.mobs.is_empty(),
             "créature au-delà de la simulation retirée"
+        );
+    }
+
+    #[test]
+    fn particules_pluie_eclairs_respectent_qualite_et_plafond() {
+        let d = Dossier::neuf("particules");
+        let mut g = partie_essai(&d, "monde");
+        // étincelles libres : plafonnées selon la qualité
+        for (q, cap) in [(0u8, 300usize), (1, 1200), (2, 3000)] {
+            g.particules = q;
+            g.parts.clear();
+            for _ in 0..3500 {
+                g.spark(DVec3::ZERO, Vec3::ZERO, [1.0; 3], 0.1, 1.0, 0.0, false);
+            }
+            assert_eq!(g.parts.len(), cap, "plafond en qualité {q}");
+        }
+        // éclair : 30 étincelles en Toutes, 6 en Minimal
+        g.particules = 2;
+        g.parts.clear();
+        g.strike_bolt();
+        assert_eq!(g.parts.len(), 30);
+        g.particules = 0;
+        g.parts.clear();
+        g.strike_bolt();
+        assert_eq!(g.parts.len(), 6);
+        // pluie : les éclaboussures suivent la qualité
+        g.sky.force = Some(1.0);
+        g.time = crate::env::DAY * 0.5;
+        let mut b = (8, 8);
+        for x in 2..14 {
+            for z in 2..14 {
+                let s = g.world.gen.surf(x, z);
+                if !g.world.gen.snowy(&s, x, z)
+                    && s.t >= -0.40
+                    && s.biome != crate::gen::Biome::Dunes
+                {
+                    b = (x, z);
+                }
+            }
+        }
+        attendre_colonne(&mut g, b.0, b.1);
+        let h = g.world.gen.surf(b.0, b.1).h.max(crate::gen::SEA as f32) as f64 + 2.0;
+        g.pl.pos = DVec3::new(b.0 as f64 + 0.5, h, b.1 as f64 + 0.5);
+        g.pl.prev = g.pl.pos;
+        let mut averse = |q: u8| {
+            g.particules = q;
+            g.parts.clear();
+            for _ in 0..40 {
+                g.meteo_step(0.05);
+            }
+            g.parts.len()
+        };
+        let (toutes, minimal) = (averse(2), averse(0));
+        assert!(
+            toutes > 50 && minimal * 3 < toutes,
+            "pluie : {toutes} éclaboussures en Toutes contre {minimal} en Minimal"
         );
     }
 }
