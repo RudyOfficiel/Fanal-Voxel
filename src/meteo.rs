@@ -190,7 +190,8 @@ impl Game {
         {
             m.hp = 0.0;
         }
-        for _ in 0..30 {
+        let n = (30.0 * self.part_facteur()).round() as usize;
+        for _ in 0..n {
             let v = Vec3::new(self.rng.f() - 0.5, self.rng.f(), self.rng.f() - 0.5) * 9.0;
             self.spark(at + DVec3::Y, v, [0.8, 0.9, 1.0], 0.07, 0.8, 14.0, true);
         }
@@ -232,7 +233,8 @@ impl Game {
         (t.0 == x && t.1 == z).then_some(t.2)
     }
     fn drip(&mut self, dt: f32) {
-        let n = self.sky.rain * dt * 420.0;
+        // éclaboussures : même échelle de qualité que les autres particules
+        let n = self.sky.rain * dt * 420.0 * self.part_facteur();
         let k = n as i32 + (self.rng.f() < n.fract()) as i32;
         let sk = env::sky(self.time);
         let l = (sk.amb.y * 0.9 + 0.05).sqrt().min(0.9);

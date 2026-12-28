@@ -69,7 +69,7 @@ Limites actuelles : le launcher vise Windows 10/11 64 bits. La mise à jour auto
 Le site du jeu est publié à l'adresse <https://rudofficiel.github.io/Fanal-Voxel/> par GitHub Pages. Il vit dans `site/`, dans le même dépôt : un site statique (HTML, CSS, JavaScript) sans dépendance ni ressource externe, dans le thème du jeu (nuit d'encre, laiton, crème, police pixel, panneaux à coins dorés).
 
 - **Accueil animé** : la capture des lanternes célestes, une parallaxe, des lanternes qui montent (canvas) et la marée d'encre.
-- **Présentation** : le jeu et sa jauge d'encre, la lumière avec une scène que la lanterne du pointeur éclaire, le monde en cinq tableaux (dont le coopératif local illustré par une capture actuelle), une galerie de neuf captures du README avec visionneuse, le launcher et une **FAQ** de neuf questions dépliables (compte, configuration, SmartScreen, mise à jour du launcher, multijoueur local et en ligne, sauvegardes, désinstallation, jeu hors ligne, bugs).
+- **Présentation** : le jeu et sa jauge d'encre, la lumière avec une scène que la lanterne du pointeur éclaire, le monde en cinq tableaux (dont le coopératif local illustré par une capture actuelle), une galerie de dix captures du README avec visionneuse, le launcher et une **FAQ** de neuf questions dépliables (compte, configuration, SmartScreen, mise à jour du launcher, multijoueur local et en ligne, sauvegardes, désinstallation, jeu hors ligne, bugs).
 - **Bouton « Installer le launcher »** : il pointe sur `releases/latest/download/Fanal-Launcher-Windows.exe`, donc toujours sur la dernière version publiée. Quand l'API GitHub répond, la page affiche le numéro de version et la date de publication, et pointe directement sur les fichiers de cette release ; sinon, le lien `latest` reste valable.
 - **Police pixel** : `outils/site/police.py` fabrique `site/assets/fanal-pixel.ttf` depuis `src/font.rs` (mêmes glyphes et accents que le jeu, sans dépendance). `outils/site/images.py` prépare les WebP, l'image de partage et les icônes depuis `captures/`.
 - **Contrôles et publication** : `python3 outils/site/verifier.py` vérifie les ressources locales, les ancres, les liens du launcher, la présence de la FAQ (au moins six questions) et la fraîcheur de la police ; la CI le lance dans le job `qualite`. `.github/workflows/pages.yml` vérifie puis déploie `site/` sur GitHub Pages à chaque changement de `site/` sur `main`, ou à la main. Chaque release joint aussi une copie du site (`Fanal-site-<version>.zip`, fabriquée par `outils/paquets/site_zip.py`). Le mouvement réduit et l'absence de JavaScript sont pris en charge (contenu lisible, animations coupées).
@@ -163,13 +163,17 @@ Trois phares rallumés attirent quelque chose. Le jeu ne le dit pas dès le déb
 
 ### Lire le HUD et la boussole
 
-![Boussole et HUD en jeu](captures/v1.0.7-boussole.png)
+![Boussole et HUD en jeu](captures/v1.6.0-boussole.png)
 
-*Le ruban de boussole en haut : graduations, points cardinaux, icônes de phares et de point de retour, nom et distance du prochain phare éteint, flèche au bord quand il sort du ruban. En bas, la barre d'objets.*
+*Le ruban de boussole en haut : verre fumé à pointes effacées, liserés de laiton, graduations tous les 5°, 15° et 45°, points cardinaux, icônes de phares et de point de retour, étiquette avec le nom et la distance du prochain phare éteint, flèche au bord quand il sort du ruban. En bas, la barre d'objets ; en haut à droite, la minimap.*
 
 La boussole n'est pas un simple ornement : c'est l'outil de navigation principal. Elle indique **où est le nord** et, surtout, **où sont les phares**. Un phare éteint proche apparaît avec son icône et, sous le ruban, son nom et sa distance ; quand il approche du bord, une flèche indique le côté où tourner. Un phare allumé change d'icône et de couleur, le point de retour du joueur est marqué par une petite maison turquoise, et les graduations tous les 5° aident à se repérer même sans phare en vue.
 
-Le reste du HUD reste discret pour ne pas masquer le monde : barre d'objets en bas, santé, faim, souffle et jauge d'encre quand elles changent. Les informations de débogage s'affichent avec **F3**, et **F1** masque l'interface pour les captures.
+![Grande carte](captures/v1.6.0-carte.png)
+
+*La grande carte ouverte avec **M** : 512 blocs de côté autour du joueur, relief ombré, eau, phares, départ et flèche du joueur ; l'heure du monde s'affiche dessous.*
+
+Le reste du HUD reste discret pour ne pas masquer le monde : minimap en haut à droite (**M** ouvre la grande carte), barre d'objets en bas, santé, faim, souffle et jauge d'encre quand elles changent. Les informations de débogage s'affichent avec **F3**, et **F1** masque l'interface pour les captures.
 
 ### Composer avec la lumière
 

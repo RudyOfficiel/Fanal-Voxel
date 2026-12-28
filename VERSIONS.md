@@ -2,7 +2,7 @@
 
 Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance : 18:34:00.
 
-Cet historique garde les **41 versions** publiées (v0.1.0 → v1.5.0) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
+Cet historique garde les **42 versions** publiées (v0.1.0 → v1.6.0) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
 
 Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'architecture](docs/ARCHITECTURE.md), [les tests](docs/TESTS.md) et le [rapport d'analyse](RAPPORT-ANALYSE.md). Les images de référence sont dans [`captures/`](captures/).
 
@@ -332,3 +332,15 @@ Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'a
 - **Launcher** : inchangé (0.3.1).
 - **Limites connues** : mêmes limites multijoueur que la 1.4.5/1.4.6 ; la limite de FPS et la réduction au repos ne s'appliquent qu'à la fenêtre réelle, pas aux outils de capture. Les nouveaux réglages graphiques n'ont pas été essayés sur un vrai GPU Windows (captures et essais locaux sous Vulkan logiciel llvmpipe).
 - **Vérifications** : formatage, Clippy (jeu, robot, launcher), 42 tests du jeu et 23 tests du launcher, vérification du site, scénarios robot de fumée (base, contenu, coop, multi) ; captures hors écran des écrans Réglages, Graphismes et chargement (création avec astuce, démarrage sans astuce).
+
+## v1.6.0 — Boussole redessinée et carte en grand
+
+- **Date** : 28 décembre 2026 (hors défi)
+- **Jeu 1.6.0 — boussole redessinée** : le ruban passe de 176 à 124 pixels de large et change de style : bande de verre fumé à pointes effacées, reflet en haut et ombre en bas, liserés de laiton fondus vers les pointes, aiguille centrale de laiton avec pointe, reflet clair et fil de visée discret. Les graduations sont plus lisibles : trait fin tous les 5°, trait crème tous les 15°, trait de laiton et losange aux points intercardinaux (45°). Les lettres N, O, S, E restent au-dessus des graduations, le N doré. La flèche de bord et le bandeau du Léviathan sont conservés.
+- **Icônes redessinées** : la tour de phare (7 × 8 pixels) montre une lanterne, une galerie, des bandes crème et un corps bleu pâle, ou doré avec halo et étincelles une fois le phare allumé ; la maison du point de départ (9 × 9 pixels) a un toit turquoise, un mur crème, une fenêtre dorée et une porte. L'étiquette sous le ruban reprend la petite tour, le nom du phare et la distance en laiton.
+- **HUD et F3** : la boussole descend sous le panneau F3 quand il est ouvert (elle ne passe plus derrière) et le compteur affiche « < 1 FPS » entre 0,1 et 1 image par seconde.
+- **Particules** : les éclaboussures de la pluie et les étincelles des éclairs (6, 17 ou 30) suivent le réglage des particules (Minimal, Réduits, Toutes) ; un plafond global (300, 1200 ou 3000 particules) retire les plus anciennes.
+- **Captures** : `captures/v1.6.0-boussole.png` (le nouveau ruban en jeu) et `captures/v1.6.0-carte.png` (la grande carte ouverte avec M).
+- **Launcher** : inchangé (0.3.1) ; ses actualités annoncent la 1.6.0.
+- **Limites connues** : mêmes limites multijoueur que la 1.4.5/1.4.6 ; les essais de rendu restent sous Vulkan logiciel llvmpipe (pas de vrai GPU Windows).
+- **Vérifications** : formatage, Clippy (jeu, robot, launcher), 44 tests du jeu et 23 tests du launcher, vérification du site, compilations release (jeu, robot, launcher) et captures hors écran de la boussole (normale, flèche de bord, sous F3) et de la grande carte.
