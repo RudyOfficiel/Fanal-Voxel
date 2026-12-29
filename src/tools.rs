@@ -88,7 +88,8 @@ pub fn run(args: &[String]) -> i32 {
         return 0;
     }
     if let Some(p) = o.get("--sons") {
-        use crate::audio::*;
+        use crate::ambiance_simulation::Mood;
+        use crate::audio::render;
         use crate::survie::Sfx;
         let day = Mood {
             day: 1.0,

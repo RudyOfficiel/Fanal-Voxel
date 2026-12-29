@@ -1,9 +1,9 @@
 //! L'équerre : un bloc qui reflète ce qu'on bâtit autour de lui, d'un côté, de l'autre, ou en croix.
 use crate::blocks::{self, *};
 use crate::game::Game;
+use crate::geometrie_types::EV;
 use crate::items;
 use crate::models;
-use crate::render::EV;
 use glam::{DVec3, IVec3, Vec3};
 
 pub const PORTEE: i32 = 24;

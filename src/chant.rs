@@ -3,9 +3,9 @@
 //! et tous les rayons battent ensemble.
 use crate::blocks::*;
 use crate::game::Game;
+use crate::geometrie_types::EV;
 use crate::mobs::{ECHASSIER, MOUTELLE};
 use crate::models;
-use crate::render::EV;
 use crate::survie::Sfx;
 use glam::{DVec3, IVec3, Vec3};
 use rustc_hash::FxHashMap;

@@ -3,6 +3,7 @@ use crate::blocks::*;
 use crate::chargement::{But, Chargement, Phase};
 use crate::env;
 use crate::game::{list_worlds, Game, Meta};
+use crate::geometrie_types::EV;
 use crate::input::Input;
 use crate::items;
 use crate::models;
@@ -3164,7 +3165,7 @@ pub fn slot(ui: &mut Ui, s: &items::Stack, x: f32, y: f32) {
 fn build_items(r: &mut Renderer, a: &mut Atlas) {
     let list = items::all();
     // icônes tracées en parallèle
-    let jobs: Vec<(u16, Vec<crate::render::EV>, Mat3, f32, Vec3)> = list
+    let jobs: Vec<(u16, Vec<EV>, Mat3, f32, Vec3)> = list
         .iter()
         .map(|&i| {
             if let Some(px) = items::pixel(i) {

@@ -1,16 +1,14 @@
 //! Météo : averses, neige, orages, sols mouillés, arc-en-ciel. Déduite de la graine et de l'heure, donc jamais à sauvegarder.
 use crate::blocks::*;
-use crate::env::{self, DAY};
+use crate::env::{self, Sky, DAY};
 use crate::game::Game;
 use crate::gen::{Biome, H};
 use crate::mobs::hostile;
-use crate::models::{self, LUM};
 use crate::noise::{hash3, lerp, smooth, unit};
-use crate::render::{Sky, EV};
 use crate::survie::Sfx;
 use glam::{DVec3, IVec3, Vec3, Vec4};
 
-const N: i32 = 48;
+pub(crate) const N: i32 = 48;
 const LONG: f64 = 210.0;
 
 #[derive(Default)]
@@ -68,6 +66,10 @@ impl Meteo {
             s.hor += Vec3::new(0.55, 0.62, 0.95) * f;
             s.zen += Vec3::new(0.35, 0.40, 0.75) * f;
         }
+    }
+    /// Éclair en cours : position, graine et durée de vie restante.
+    pub(crate) fn bolt(&self) -> Option<(DVec3, u32, f32)> {
+        self.bolt
     }
 }
 
@@ -266,115 +268,176 @@ impl Game {
             );
         }
     }
-    /// Filets de pluie, flocons et éclairs.
-    pub fn meteo_geo(&self, cam: DVec3, out: &mut Vec<EV>) {
-        let y = &self.sky;
-        let sk = env::sky(self.time);
-        let l = ((sk.amb.y * 0.75 + 0.035) * (1.0 + 2.0 * y.flash))
-            .sqrt()
-            .min(1.0);
-        let t = self.clock as f64;
-        let wrap = |v: f64, c: f64, s: f64| c + (v - c + s * 0.5).rem_euclid(s) - s * 0.5;
-        let mut quad = |a: Vec3, b: Vec3, w: f32, c: [f32; 3]| {
-            let side = (b - a).cross(a + b).normalize_or(Vec3::X) * w;
-            let k = c.map(|v| (v.min(1.0) * 255.0) as u8);
-            let v = [a - side, a + side, b + side, b - side].map(|p| EV {
-                p: p.into(),
-                n: [0, 127, 0, 0],
-                uv: [0.0; 2],
-                col: [k[0], k[1], k[2], 0],
-                tex: LUM,
-            });
-            out.extend([v[0], v[1], v[2], v[0], v[2], v[3]]);
-        };
-        if y.rain > 0.02 && !self.pl.eye_water {
-            let slant = Vec3::new(0.10 + 0.12 * y.storm, -1.0, 0.05);
-            for i in 0..(2800.0 * y.rain) as i32 {
-                let h = |k: i32| unit(hash3(91, i, k, 3)) as f64;
-                let sp = 19.0 + 5.0 * h(3);
-                // deux couronnes : un rideau proche et dense, un autre jusqu'au loin
-                let e = if i % 5 < 2 { 15.0 } else { N as f64 - 4.0 };
-                let py = wrap(h(1) * 26.0 - t * sp, cam.y + 3.0, 26.0);
-                let px = wrap(h(0) * e, cam.x, e);
-                let pz = wrap(h(2) * e, cam.z, e);
-                let top = self
-                    .top_at(px.floor() as i32, pz.floor() as i32)
-                    .unwrap_or(H);
-                if py < top as f64 + 1.0 {
-                    continue;
-                }
-                let a = Vec3::new(
-                    (px - cam.x) as f32,
-                    (py - cam.y) as f32,
-                    (pz - cam.z) as f32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn proche(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-5
+    }
+
+    /// Fige `trouble` : première journée claire, valeurs bornées et points de
+    /// référence relevés avant le changement d'import de `Sky` (P3.1-E3-C3).
+    #[test]
+    fn trouble_caracterisation() {
+        for seed in [0u32, 1, 7, 42, 0x3E7E0, u32::MAX] {
+            for t in [0.0, 1.0, 100.0, 500.0, DAY * 0.5, DAY * 0.8] {
+                assert_eq!(
+                    trouble(seed, t),
+                    0.0,
+                    "première journée claire : graine {seed}, t {t}"
                 );
-                let d = a.length();
-                if d < 0.7 {
-                    continue;
-                }
-                let len = 0.55 + 0.35 * h(4) as f32;
-                quad(
-                    a,
-                    a - slant * len,
-                    (0.0055f32).max(d * 0.0007),
-                    [l * 0.72, l * 0.82, l * 0.94],
+            }
+            for i in 0..200 {
+                let t = DAY * (0.9 + i as f64 * 0.37);
+                let v = trouble(seed, t);
+                assert!(
+                    (0.0..=1.0).contains(&v),
+                    "bornes : graine {seed}, t {t}, v {v}"
                 );
             }
         }
-        if y.snow > 0.02 && !self.pl.eye_water {
-            for i in 0..(2200.0 * y.snow) as i32 {
-                let h = |k: i32| unit(hash3(92, i, k, 3)) as f64;
-                let sp = 1.5 + 1.1 * h(3);
-                let sw = (t * (0.7 + h(4)) + h(5) * std::f64::consts::TAU).sin() * 0.45;
-                let py = wrap(h(1) * 26.0 - t * sp, cam.y + 2.0, 26.0);
-                let px = wrap(h(0) * 40.0 + t * 0.7 + sw, cam.x, 40.0);
-                let pz = wrap(h(2) * 40.0 + t * 0.4, cam.z, 40.0);
-                let top = self
-                    .top_at(px.floor() as i32, pz.floor() as i32)
-                    .unwrap_or(H);
-                if py < top as f64 + 1.0 {
-                    continue;
-                }
-                let a = Vec3::new(
-                    (px - cam.x) as f32,
-                    (py - cam.y) as f32,
-                    (pz - cam.z) as f32,
-                );
-                let s = (0.018 + 0.016 * h(6) as f32).max(a.length() * 0.0011);
-                quad(a, a + Vec3::Y * s * 2.0, s, [l, l, l]);
+        // Point de référence relevé avant refactorisation : la perturbation dépend
+        // de la graine et du temps, elle n'est pas constante après la première journée.
+        assert!(
+            (trouble(42, DAY * 3.0) - 0.40371737).abs() < 1e-6,
+            "valeur de référence : {}",
+            trouble(42, DAY * 3.0)
+        );
+        let variations: Vec<f32> = (0..40)
+            .map(|i| trouble(42, DAY + i as f64 * 180.0))
+            .collect();
+        assert!(
+            variations.iter().any(|v| *v > 0.0),
+            "la météo doit varier après la première journée"
+        );
+        assert!(variations.iter().all(|v| (0.0..=1.0).contains(v)));
+    }
+
+    /// Fige `veil` et `apply` : no-op sous le seuil, voile de pluie/neige, orage
+    /// et éclair. Aucun rendu ni audio n'est initialisé.
+    #[test]
+    fn meteo_apply_caracterisation() {
+        let base = env::sky(DAY * 0.5);
+        assert_eq!(Meteo::default().veil(), 0.0);
+        assert!(proche(
+            Meteo {
+                rain: 0.2,
+                snow: 0.5,
+                ..Default::default()
             }
-        }
-        if let Some((p, seed, life)) = y.bolt {
-            // ligne brisée du nuage au sol, avec deux rameaux
-            let r = |i: i32, k: i32| unit(hash3(seed, i, k, 8)) - 0.5;
-            let base = (p - cam).as_vec3();
-            let n = 16;
-            let pt = |i: i32| {
-                base + Vec3::new(r(i, 0) * 9.0, 110.0 * i as f32 / n as f32, r(i, 1) * 9.0)
-                    * if i == 0 { 0.0 } else { 1.0 }
-            };
-            let on = if (life * 24.0) as i32 % 3 == 1 {
-                0.35
-            } else {
-                1.0
-            };
-            let w = (0.16f32).max(base.length() * 0.0016) * on;
-            for i in 0..n {
-                quad(pt(i), pt(i + 1), w, [1.0, 1.0, 1.0]);
-                if i % 5 == 3 {
-                    let mut a = pt(i);
-                    for k in 0..4 {
-                        let b = a + Vec3::new(
-                            r(i, 10 + k) * 14.0,
-                            -5.0 - 3.0 * k as f32,
-                            r(i, 20 + k) * 14.0,
-                        );
-                        quad(a, b, w * 0.5, [0.85, 0.9, 1.0]);
-                        a = b;
-                    }
-                }
+            .veil(),
+            0.4
+        ));
+        assert!(proche(
+            Meteo {
+                rain: 0.05,
+                snow: 0.1,
+                ..Default::default()
             }
+            .veil(),
+            0.08
+        ));
+
+        // Sous 0,001 sans éclair : le ciel n'est pas touché.
+        let mut s = base;
+        Meteo::default().apply(&mut s);
+        assert_eq!(
+            (s.zen, s.hor, s.glow, s.light_col, s.amb, s.fog, s.clouds),
+            (
+                base.zen,
+                base.hor,
+                base.glow,
+                base.light_col,
+                base.amb,
+                base.fog,
+                base.clouds
+            )
+        );
+
+        // Pluie pleine, ciel calme : k = 1, le voile gris assombrit le ciel.
+        let mut pluie = base;
+        Meteo {
+            rain: 1.0,
+            ..Default::default()
         }
-        let _ = models::FLAT;
+        .apply(&mut pluie);
+        assert!(proche(pluie.fog - base.fog, 0.0042));
+        assert!(proche(pluie.clouds - base.clouds, 0.42));
+        assert!(proche(pluie.glow.x, base.glow.x * 0.08));
+        assert!(proche(pluie.light_col.x, base.light_col.x * 0.12));
+        for (v, attendu) in [
+            (pluie.zen.x, 0.19543232),
+            (pluie.zen.y, 0.24311136),
+            (pluie.zen.z, 0.330262),
+            (pluie.hor.x, 0.365536),
+            (pluie.hor.y, 0.43252802),
+            (pluie.hor.z, 0.5051968),
+            (pluie.amb.x, 0.51772),
+            (pluie.amb.y, 0.5719),
+            (pluie.amb.z, 0.65016),
+        ] {
+            assert!(proche(v, attendu), "pluie : {v} au lieu de {attendu}");
+        }
+
+        // Neige : voile = 0,8, brouillard renforcé.
+        let mut neige = base;
+        Meteo {
+            snow: 1.0,
+            ..Default::default()
+        }
+        .apply(&mut neige);
+        assert!(proche(neige.fog - base.fog, 0.0042 * 0.8 + 0.004));
+        assert!(proche(neige.clouds - base.clouds, 0.42 * 0.8));
+
+        // Orage sans éclair : facteurs d'assombrissement supplémentaires, sans audio.
+        let mut orage_sans_eclair = base;
+        Meteo {
+            rain: 1.0,
+            storm: 1.0,
+            ..Default::default()
+        }
+        .apply(&mut orage_sans_eclair);
+        assert!(
+            orage_sans_eclair.amb.x < pluie.amb.x
+                && orage_sans_eclair.hor.x < pluie.hor.x
+                && orage_sans_eclair.zen.x < pluie.zen.x
+        );
+        // L'éclair ajoute sa contribution fixe au ciel, sans toucher brouillard ni nuages.
+        let mut orage = base;
+        Meteo {
+            rain: 1.0,
+            storm: 1.0,
+            flash: 1.0,
+            ..Default::default()
+        }
+        .apply(&mut orage);
+        assert!(proche(orage.fog, orage_sans_eclair.fog));
+        assert!(proche(orage.clouds, orage_sans_eclair.clouds));
+        assert!(proche(orage.amb.x - orage_sans_eclair.amb.x, 0.75 * 1.3));
+        assert!(proche(orage.amb.y - orage_sans_eclair.amb.y, 0.85 * 1.3));
+        assert!(proche(orage.amb.z - orage_sans_eclair.amb.z, 1.25 * 1.3));
+        assert!(proche(orage.hor.x - orage_sans_eclair.hor.x, 0.55));
+        assert!(proche(orage.hor.y - orage_sans_eclair.hor.y, 0.62));
+        assert!(proche(orage.hor.z - orage_sans_eclair.hor.z, 0.95));
+        assert!(proche(orage.zen.x - orage_sans_eclair.zen.x, 0.35));
+        assert!(proche(orage.zen.y - orage_sans_eclair.zen.y, 0.40));
+        assert!(proche(orage.zen.z - orage_sans_eclair.zen.z, 0.75));
+
+        // Éclair seul (sous le seuil de voile) : seuls amb, hor et zen sont touchés.
+        let mut eclair = base;
+        Meteo {
+            flash: 1.0,
+            ..Default::default()
+        }
+        .apply(&mut eclair);
+        assert_eq!((eclair.fog, eclair.clouds), (base.fog, base.clouds));
+        assert_eq!(eclair.glow, base.glow);
+        assert_eq!(eclair.light_col, base.light_col);
+        assert!(proche(eclair.amb.x - base.amb.x, 0.75 * 1.3));
+        assert!(proche(eclair.hor.x - base.hor.x, 0.55));
+        assert!(proche(eclair.zen.x - base.zen.x, 0.35));
     }
 }

@@ -1,10 +1,10 @@
 //! La truelle : prolonge d'un geste toute la face visée, avec le même bloc et la même forme.
 use crate::blocks::{self, *};
 use crate::game::Game;
+use crate::geometrie_types::EV;
 use crate::items;
 use crate::models;
 use crate::player::Aabb;
-use crate::render::EV;
 use crate::survie::Sfx;
 use glam::{DVec3, IVec3, Vec3};
 use std::collections::VecDeque;

@@ -2,9 +2,9 @@
 use crate::blocks::*;
 use crate::entree_simulation::EntreeSimulation;
 use crate::game::Game;
+use crate::geometrie_types::EInst;
 use crate::items::{self, Stack};
 use crate::player::{raycast, sweep, Aabb, Wish};
-use crate::render::EInst;
 use crate::survie::Sfx;
 use glam::{DVec3, IVec3, Mat4, Vec3, Vec4};
 use std::f32::consts::{PI, TAU};

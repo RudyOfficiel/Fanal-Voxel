@@ -1,6 +1,6 @@
 //! Son entièrement synthétisé : bruitages préparés au lancement, ambiances et musique composées en direct.
 use crate::blocks::Snd;
-use crate::mobs::*;
+use crate::mobs::{ARGENTINE, CARAPIER, ECHASSIER, LAMPYRE, MOUTELLE, RODEUR, SOUFFLEUR, VEILLEUR};
 use crate::noise::Rng;
 use crate::survie::Sfx;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -12,8 +12,9 @@ use std::sync::Arc;
 pub const SR: f32 = 44100.0;
 type Buf = Arc<Vec<f32>>;
 
-/// Réexport temporaire (P3.1-E3-C2) du type neutre pour les chemins historiques
-/// `crate::audio::Mood` (`tools.rs`) ; le type vit dans `ambiance_simulation`.
+/// Réexport de compatibilité publique (P3.1-E3-C2/C3) : le type neutre vit dans
+/// `ambiance_simulation` ; l'adaptateur audio et les chemins historiques
+/// `fanal::audio::Mood` restent valables ; `tools.rs` importe désormais le type neutre.
 pub use crate::ambiance_simulation::Mood;
 pub enum Cmd {
     Play {
@@ -1906,6 +1907,10 @@ pub fn render(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::gobe::GOBE;
+    use crate::mobs::{MEDUSE, RAIE};
+
     /// Le réexport historique et le type neutre sont le même type ; aucun périphérique
     /// audio n'est ouvert par ce test.
     #[test]
@@ -1918,5 +1923,137 @@ mod tests {
         let retour: crate::ambiance_simulation::Mood = historique;
         assert_eq!(retour.day, 0.5);
         assert_eq!(historique.cave, 0.0);
+    }
+
+    /// Fige les paramètres de synthèse des matières (Hz, q, déclin, ton, Hz du
+    /// ton, grain) relevés avant le nettoyage des dépendances de P3.1-E3-C3.
+    #[test]
+    fn matieres_audio_caracterisation() {
+        let attendu = [
+            (Snd::Stone, (1500.0, 0.9, 34.0, 0.35, 190.0, 0.0)),
+            (Snd::Dirt, (520.0, 0.7, 26.0, 0.45, 95.0, 1.2)),
+            (Snd::Grass, (2300.0, 0.6, 22.0, 0.16, 110.0, 2.6)),
+            (Snd::Sand, (3000.0, 0.5, 20.0, 0.0, 90.0, 4.0)),
+            (Snd::Wood, (760.0, 2.2, 30.0, 0.9, 235.0, 0.0)),
+            (Snd::Leaf, (4200.0, 0.6, 18.0, 0.0, 120.0, 3.4)),
+            (Snd::Glass, (5200.0, 3.0, 20.0, 0.25, 2100.0, 0.0)),
+            (Snd::Snow, (1500.0, 0.5, 18.0, 0.10, 80.0, 6.0)),
+            (Snd::Wool, (420.0, 0.6, 30.0, 0.2, 75.0, 0.0)),
+            (Snd::Water, (900.0, 1.4, 14.0, 0.2, 260.0, 3.0)),
+            (Snd::Magic, (2600.0, 2.0, 16.0, 0.5, 880.0, 0.6)),
+        ];
+        for (s, v) in attendu {
+            assert_eq!(mat(s), v, "paramètres de {s:?}");
+        }
+    }
+
+    /// Fige la clé de banque de chaque bruitage : c'est elle qui choisit le buffer
+    /// joué. Aucun périphérique audio n'est ouvert.
+    #[test]
+    fn code_sfx_et_cles_banque_caracterisation() {
+        assert_eq!(code(Sfx::Step(Snd::Stone)), 100);
+        assert_eq!(code(Sfx::Step(Snd::Magic)), 110);
+        assert_eq!(code(Sfx::Land(Snd::Stone)), 100);
+        assert_eq!(code(Sfx::Land(Snd::Water)), 109);
+        assert_eq!(code(Sfx::Dig(Snd::Stone)), 120);
+        assert_eq!(code(Sfx::Dig(Snd::Magic)), 130);
+        assert_eq!(code(Sfx::Break(Snd::Wood)), 144);
+        assert_eq!(code(Sfx::Place(Snd::Glass)), 166);
+        assert_eq!(code(Sfx::Place(Snd::Magic)), 170);
+        for (s, attendu) in [
+            (Sfx::Hurt, 1),
+            (Sfx::Eat, 2),
+            (Sfx::Pop, 3),
+            (Sfx::Splash, 4),
+            (Sfx::Door, 5),
+            (Sfx::Lamp, 6),
+            (Sfx::Craft, 7),
+            (Sfx::Swing, 8),
+            (Sfx::Hit, 9),
+            (Sfx::Tide, 10),
+            (Sfx::Sleep, 11),
+            (Sfx::Phase, 12),
+            (Sfx::Engine, 13),
+            (Sfx::Thunder, 14),
+            (Sfx::Roar, 15),
+            (Sfx::Tir, 16),
+        ] {
+            assert_eq!(code(s), attendu, "clé de {s:?}");
+        }
+        assert_eq!(code(Sfx::Note(0, 0)), 400);
+        assert_eq!(code(Sfx::Note(14, 0)), 402);
+        assert_eq!(code(Sfx::Note(60, 2)), 408);
+        assert_eq!(code(Sfx::Note(255, 2)), 408);
+        assert_eq!(code(Sfx::Mob(0, 0)), 200);
+        assert_eq!(code(Sfx::Mob(0, 2)), 202);
+        assert_eq!(code(Sfx::Mob(1, 3)), 213);
+        assert_eq!(code(Sfx::Mob(5, 4)), 254);
+        assert_eq!(code(Sfx::Mob(7, 5)), 275);
+        assert_eq!(code(Sfx::Mob(8, 0)), 280);
+        assert_eq!(code(Sfx::Mob(9, 0)), 290);
+        assert_eq!(code(Sfx::Mob(10, 0)), 320);
+        assert_eq!(code(Sfx::Mob(10, 3)), 323);
+        assert_eq!(code(Sfx::Mob(11, 0)), 330);
+    }
+
+    /// Fige les tables de sons des créatures et du gobe-lueur : clés, nombre de
+    /// variantes (ordre des sons) et buffers non silencieux. Sans périphérique audio.
+    #[test]
+    fn banque_betes_et_gobe_caracterisation() {
+        let b = bank();
+        // 11 matières × 4 + 13 fixes + 3 grands + 4 gobe-lueur + 12 carillons
+        // + 2 ambiances (oiseaux, gouttes) + 28 entrées de créatures.
+        assert_eq!(b.len(), 11 * 4 + 13 + 3 + 4 + 12 + 2 + 28);
+        let creatures: &[(u8, &[(u8, usize)])] = &[
+            (MOUTELLE, &[(0, 3), (1, 2), (2, 1)]),
+            (ECHASSIER, &[(0, 3), (1, 1), (2, 1), (3, 1)]),
+            (LAMPYRE, &[(1, 1), (2, 1)]),
+            (ARGENTINE, &[(1, 1), (2, 1)]),
+            (RODEUR, &[(0, 3), (1, 2), (2, 1), (3, 1), (4, 1)]),
+            (SOUFFLEUR, &[(0, 2), (1, 1), (2, 1), (3, 1), (4, 1)]),
+            (CARAPIER, &[(0, 2), (1, 1), (2, 1), (3, 1), (4, 1), (5, 3)]),
+            (VEILLEUR, &[(0, 4)]),
+        ];
+        let mut cles = 0;
+        for &(k, variantes) in creatures {
+            for &(w, n) in variantes {
+                let cle = code(Sfx::Mob(k, w));
+                let v = b
+                    .get(&cle)
+                    .unwrap_or_else(|| panic!("son absent : espèce {k}, variante {w}, clé {cle}"));
+                assert_eq!(v.len(), n, "variantes de l'espèce {k}, son {w}");
+                for (i, buf) in v.iter().enumerate() {
+                    assert!(
+                        !buf.is_empty(),
+                        "buffer vide : espèce {k}, son {w}, prise {i}"
+                    );
+                    assert!(
+                        buf.iter().all(|x| x.is_finite()),
+                        "échantillon non fini : espèce {k}, son {w}, prise {i}"
+                    );
+                    let crete = buf.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+                    assert!(
+                        crete > 0.05,
+                        "son silencieux : espèce {k}, son {w}, prise {i}"
+                    );
+                }
+                cles += 1;
+            }
+        }
+        assert_eq!(cles, 28);
+        // Espèces sans table dédiée : aucune entrée, la lecture est ignorée.
+        for (k, w) in [(RAIE, 0), (MEDUSE, 0), (LAMPYRE, 0)] {
+            assert!(
+                !b.contains_key(&code(Sfx::Mob(k, w))),
+                "entrée inattendue : espèce {k}, son {w}"
+            );
+        }
+        // Gobe-lueur : identifiant 10, clés 320..=323 (offset +20 de `code`).
+        assert_eq!(GOBE, 10);
+        for &(w, n) in &[(0u8, 3usize), (1, 1), (2, 1), (3, 2)] {
+            let cle = code(Sfx::Mob(GOBE, w));
+            assert_eq!(cle, 320 + w as u32);
+            assert_eq!(b.get(&cle).map(|v| v.len()), Some(n), "gobe-lueur, son {w}");
+        }
     }
 }

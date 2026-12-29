@@ -1,7 +1,7 @@
 //! Géométrie d'objets : cubes texturés, conversion des maillages, icônes tracées en logiciel.
 use crate::blocks::*;
+use crate::geometrie_types::EV;
 use crate::mesh::{self, face_corners, MeshOut, DV};
-use crate::render::EV;
 use crate::textures;
 use glam::{Mat3, Vec3};
 

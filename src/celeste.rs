@@ -3,9 +3,9 @@
 use crate::blocks;
 use crate::env;
 use crate::game::Game;
+use crate::geometrie_types::EV;
 use crate::mobs::VEILLEUR;
 use crate::models::{self, FLAT, LUM};
-use crate::render::EV;
 use crate::ruins;
 use crate::survie::Sfx;
 use glam::{DVec3, Vec3, Vec4};

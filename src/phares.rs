@@ -1,8 +1,8 @@
 //! Phares des Veilleurs : allumage, protection, voyage, boussole.
 use crate::blocks::*;
 use crate::game::{Game, Meta};
+use crate::geometrie_types::EInst;
 use crate::items;
-use crate::render::EInst;
 use crate::ruins::{self, foyer};
 use crate::survie::{key, Open, Sfx};
 use glam::{DVec3, IVec3, Mat4, Vec3, Vec4};

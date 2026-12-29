@@ -45,29 +45,8 @@ pub struct Globals {
     pub wx: Vec4,
     pub betes: [Vec4; 2],
 }
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable, Default, Debug)]
-pub struct EV {
-    pub p: [f32; 3],
-    pub n: [i8; 4],
-    pub uv: [f32; 2],
-    pub col: [u8; 4],
-    pub tex: u32,
-}
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-pub struct EInst {
-    pub m: [[f32; 4]; 3],
-    pub light: [f32; 4],
-    pub tint: [f32; 4],
-}
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-pub struct UV {
-    pub p: [f32; 2],
-    pub uv: [f32; 2],
-    pub c: [f32; 4],
-}
+// Types de données géométriques neutres (lot P3.1-E4-C) ; réexports des anciens chemins.
+pub use crate::geometrie_types::{EInst, EV, UV};
 
 pub struct Camera {
     pub pos: DVec3,

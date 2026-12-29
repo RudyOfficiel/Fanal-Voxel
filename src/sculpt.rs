@@ -1,8 +1,8 @@
 //! Créatures sculptées au démarrage : chaque membre est une forme mathématique échantillonnée en voxels de 1/16 de bloc.
+use crate::geometrie_types::EV;
 use crate::mesh::face_corners;
 use crate::models::{n8, FLAT, LUM};
 use crate::noise::{hash3, n3, unit};
-use crate::render::EV;
 use glam::{vec3, IVec3, Vec3};
 
 /// Teinte d'un voxel : couleur, émission, lumineux pur.

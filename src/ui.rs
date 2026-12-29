@@ -1,6 +1,6 @@
 //! Interface : atlas (police + icônes), primitives de dessin, thème.
 use crate::font;
-use crate::render::UV;
+use crate::geometrie_types::UV;
 use std::collections::HashMap;
 
 pub const ATLAS: u32 = 1024;

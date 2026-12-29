@@ -4,12 +4,13 @@ use crate::entree_simulation::{CommandeJeu, EntreeSimulation, LibellesCommandes}
 use crate::env;
 use crate::evenements_simulation::EvenementSimulation;
 use crate::gen::{seed_from, CS, H};
+use crate::geometrie_types::{EInst, EV};
 use crate::items::{self, Stack};
 use crate::joueur::Joueur;
 use crate::models;
 use crate::noise::Rng;
 use crate::player::*;
-use crate::render::{Camera, EInst, Frame, Renderer, EV};
+use crate::render::{Camera, Frame, Renderer};
 use crate::reseau::{
     BlocReseau, ConteneurReseau, DardReseau, DropReseau, EntreeJoueur, EtatJoueur, EtatLocalInvite,
     EtatReseau, NefReseau, RoleJeu,
