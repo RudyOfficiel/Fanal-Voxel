@@ -4,7 +4,7 @@ Date : 29 décembre 2026. Dépôt `RudyOfficiel/Fanal-Voxel`, branche
 `freebuff/0ceeca78f8d957b64a5c1200`.
 
 - **SHA ancien (HEAD initial)** : `182aa75a50d8586e134281c6ac0a4fe0cb3e1ea5`.
-- **SHA du checkpoint** : `{{SHA_CHECKPOINT}}` (renseigné en tête et au §2 par le
+- **SHA du checkpoint** : `bd61aa4e6153a5c5185cd04b275554a7591c0254` (renseigné en tête et au §2 par le
   commit documentaire qui suit le checkpoint).
 - **Périmètre** : P3.1-C1 à P3.1-C4/D, P3.1-E2, P3.1-E3-A/B/C1/C2 et serveur dédié.
   **P3.1-E3-C3 n'est pas exécuté.** Aucun push.
@@ -50,7 +50,22 @@ suppressions>`) ; aucun `git add .` ni `git add -A`, aucun `git reset --hard`, a
 
 ### Après
 
-{{APRES_GIT}}
+- Commit 1 (checkpoint) : `bd61aa4e6153a5c5185cd04b275554a7591c0254` —
+  `refactor: isolate protocol and world crates, prepare headless server`.
+  `git show --stat --summary` : 88 fichiers changés, 22 258 insertions(+),
+  2 094 suppressions(-), 7 renommages détectés ; `--no-renames` : 7 `D`, 26 `M`,
+  62 `A` = **95 chemins**.
+- Commit 2 (documentation seule) : HEAD final de ce document (hash complet dans le
+  rapport de mission) — mise à jour de `docs/P31-CHECKPOINT-ARCHITECTURE.md` avec le
+  SHA du checkpoint et les résultats de validation post-commit. Aucun code modifié.
+- Branche inchangée : `freebuff/0ceeca78f8d957b64a5c1200` ; `git status --short
+  --branch` : `## freebuff/0ceeca78f8d957b64a5c1200` seul, index vide, répertoire de
+  travail propre ; `git diff --cached --stat` vide.
+- `git diff --check` : code 0 ; `git diff HEAD^ HEAD --check` : code 0.
+- Fichiers ignorés restants : `.apercus/`, `target/`,
+  `outils/site/__pycache__/` (généré par la vérification locale du site, non
+  versionné).
+- Aucun fichier non suivi volontaire ; aucun push.
 
 ## 3. Inventaire exhaustif des modifications
 
@@ -405,7 +420,35 @@ exécutées localement à l'identique.
 
 ### 8.2 Validation indépendante depuis le commit
 
-{{VALIDATION_POST}}
+- Archive Git du commit `bd61aa4e6153a5c5185cd04b275554a7591c0254` extraite par
+  `git archive bd61aa4e6153a5c5185cd04b275554a7591c0254 | tar -x -C /tmp/p31cp-post` :
+  `git ls-tree -r --name-only` = **254 fichiers**, extraits = **254**, ni `.git` ni
+  `target/` (`/tmp/p31cp-post-archive.txt`). Le SHA archivé est vérifié.
+- Manifests, crates `fanal-protocol`/`fanal-world`, `src/bin/fanal_server.rs` et
+  modules neutres présents dans l'archive. `cargo metadata` liste les 4 membres sous
+  `/tmp/p31cp-post` et `target_directory=/tmp/p31cp-post-target` (répertoire de
+  compilation neuf, aucun binaire ni artefact réutilisé).
+
+| Commande (dans `/tmp/p31cp-post`) | Code | Durée (s) | Tests passés | Échecs | Ignorés | Log |
+|---|---:|---:|---:|---:|---:|---|
+| `cargo metadata --locked --format-version 1` | 0 | 0.205 | — | — | — | `/tmp/p31cp-post-metadata.log` |
+| `cargo check --workspace --locked --all-targets` | 0 | 30.586 | — | — | — | `/tmp/p31cp-post-check.log` |
+| `cargo test --workspace --locked` | 0 | 93.080 | **209** | **0** | **5** | `/tmp/p31cp-post-test.log` |
+| `cargo build --workspace --release --locked` | 0 | 71.282 | — | — | — | `/tmp/p31cp-post-release.log` |
+
+- Binaires produits dans `/tmp/p31cp-post-target/release/` : `fanal`
+  (14 399 760 octets) et `fanal-server` (3 271 664 octets),
+  `/tmp/p31cp-post-binaires.log`.
+- Serveur headless depuis les binaires du commit (`FANAL_MONDES=/tmp/p31cp-post-mondes`,
+  ports 44821/44822, 2 s, `--sans-upnp`) : création code 0
+  (`/tmp/p31cp-post-serveur-creation.log`), rechargement code 0
+  (`/tmp/p31cp-post-serveur-rechargement.log`) ; les deux affichent
+  `Rendu : désactivé …` et `Dépendances graphiques initialisées : Renderer 0
+  instance(s), 0 moteur(s) · audio 0 sortie(s) · fenêtre 0 boucle(s)`, avec
+  `Monde sauvegardé : /tmp/p31cp-post-mondes/post`.
+- Le commit 2 est **documentaire seul** : `git diff --stat <sha-checkpoint> HEAD`
+  ne montre que `docs/P31-CHECKPOINT-ARCHITECTURE.md`. L'arbre de code validé
+  reste exactement celui du commit 1.
 
 ## 9. Compatibilité des sauvegardes (références historiques C3/C4)
 
