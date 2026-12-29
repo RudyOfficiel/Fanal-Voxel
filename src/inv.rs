@@ -212,7 +212,7 @@ impl BagUi {
             };
             if hand.empty() {
                 self.hand = std::mem::take(q);
-            } else if !q.empty() && q.fits(&hand) {
+            } else if !q.empty() && items::fits(q, &hand) {
                 if ok {
                     let k = (items::max_stack(q.id) - q.n.min(items::max_stack(q.id))).min(hand.n);
                     q.n += k;
@@ -236,7 +236,7 @@ impl BagUi {
                 self.hand = q.take(q.n.div_ceil(2));
             } else if ok && q.empty() {
                 *q = self.hand.take(1);
-            } else if ok && q.fits(&hand) && q.n < items::max_stack(q.id) {
+            } else if ok && items::fits(q, &hand) && q.n < items::max_stack(q.id) {
                 q.n += self.hand.take(1).n;
             }
         }

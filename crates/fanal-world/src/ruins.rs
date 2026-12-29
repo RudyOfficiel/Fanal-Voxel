@@ -1,8 +1,7 @@
 //! Vestiges des Veilleurs : phares éteints, caveaux scellés d'ombre, autels des îles.
 use crate::blocks::*;
 use crate::gen::{Gen, Painter, CS, SEA};
-use crate::items::{self as it, Stack};
-use crate::noise::{hash3, n3, Rng};
+use crate::noise::{hash3, n3};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -287,11 +286,11 @@ fn epave(g: &Gen, p: &mut Painter, c: [i32; 3]) {
     let [x0, y0, z0] = c;
     let salt = hash3(g.seed ^ 0xE9C, x0, y0, z0);
     let hy = y0 + 3;
-    let mut l = crate::nef::esquisse();
+    let mut l = crate::coque::esquisse();
     for _ in 0..salt & 3 {
         l = l
             .into_iter()
-            .map(|(c, s)| (crate::nef::spin(c), crate::nef::turn_state(s)))
+            .map(|(c, s)| (crate::coque::spin(c), crate::coque::turn_state(s)))
             .collect();
     }
     // dégage la végétation autour de la coque
@@ -338,7 +337,7 @@ fn epave(g: &Gen, p: &mut Painter, c: [i32; 3]) {
     while let Some(q) = st.pop() {
         if let Some(s) = keep.remove(&q) {
             p.set_state(x0 + q.x, hy + q.y, z0 + q.z, s);
-            st.extend(crate::game::DIRS.iter().map(|d| q + *d));
+            st.extend(crate::geometrie::DIRECTIONS.iter().map(|d| q + *d));
         }
     }
 }
@@ -1235,124 +1234,6 @@ fn recif(g: &Gen, p: &mut Painter, cx: i32, cz: i32) {
     }
 }
 
-/// Contenu d'un coffre ancien ; `kind` vient des bits bas de son état.
-pub fn loot(seed: u32, p: [i32; 3], kind: u8) -> Vec<Stack> {
-    let mut r = Rng::new(hash3(seed ^ 0x100F, p[0], p[1], p[2]) as u64 + 1);
-    let mut l: Vec<Stack> = vec![];
-    let mut add = |i: u16, n: i32| {
-        if n > 0 {
-            l.push(Stack::new(i, n as u16));
-        }
-    };
-    match kind {
-        1 => {
-            add(it::FANAL, 1);
-            add(TORCHE as u16, 6);
-            add(it::PAIN, 3);
-            add(it::tool_id(1, 3), 1);
-        }
-        2 => {
-            add(TORCHE as u16, r.int(4, 10));
-            add(it::PAIN, r.int(1, 4));
-            add(it::L_CUIVRE, r.int(2, 6));
-            add(
-                [
-                    it::MANTEAU_F,
-                    it::MANTEAU_C,
-                    it::tool_id(2, 3),
-                    it::tool_id(2, 0),
-                    it::SOUPE,
-                ][r.int(0, 4) as usize],
-                1,
-            );
-            add(VOILE as u16, r.int(4, 12));
-        }
-        3 => {
-            add(it::ECLAT, 5 + r.int(0, 3));
-            add(it::ENCRE, r.int(0, 3));
-            add(LANTERNE as u16, r.int(1, 3));
-        }
-        4 => {
-            add(it::ECLAT, r.int(2, 5));
-            add(it::L_FER, r.int(1, 5));
-            add(it::L_CUIVRE, r.int(2, 7));
-            add(VOILE as u16, r.int(0, 12));
-            add(OMBRE as u16, r.int(0, 8));
-            add(it::GRAINES, r.int(0, 5));
-            if r.f() < 0.35 {
-                add(COEUR as u16, 1);
-            }
-        }
-        5 => {
-            add(COEUR as u16, 1);
-            add(it::ECLAT, r.int(3, 7));
-            add(
-                [
-                    it::MANTEAU_R,
-                    it::tool_id(3, 3),
-                    it::tool_id(3, 0),
-                    it::GRAND_FANAL,
-                ][r.int(0, 3) as usize],
-                1,
-            );
-        }
-        8 => {
-            add(it::ECLAT, r.int(4, 9));
-            add(LENTILLE as u16, r.int(1, 4));
-            add(EVENT as u16, r.int(1, 3));
-            add(
-                [
-                    it::tool_id(4, 2),
-                    it::tool_id(3, 1),
-                    it::MANTEAU_R,
-                    it::GRAND_FANAL,
-                    COEUR as u16,
-                ][r.int(0, 4) as usize],
-                1,
-            );
-            add(it::LUEUR, r.int(1, 5));
-        }
-        7 => {
-            add(it::PAIN, r.int(0, 3));
-            add(it::GRAINES, r.int(2, 6));
-            add(it::HOUILLE, r.int(0, 6));
-            add(
-                [TORCHE as u16, it::FIBRE, it::BATON][r.int(0, 2) as usize],
-                r.int(2, 8),
-            );
-            add(
-                [it::L_CUIVRE, it::BAIES, POUSSE_CUIVRE as u16, LAINE as u16][r.int(0, 3) as usize],
-                r.int(1, 4),
-            );
-            if r.f() < 0.25 {
-                add(
-                    [it::ECLAT, it::tool_id(3, 0), it::MANTEAU_F, it::SOUPE][r.int(0, 3) as usize],
-                    1,
-                );
-            }
-        }
-        _ => {
-            add(COEUR as u16, 1);
-            add(it::ECLAT, r.int(6, 12));
-            add(
-                [it::GRAND_FANAL, it::tool_id(4, 0), it::tool_id(4, 3)][r.int(0, 2) as usize],
-                1,
-            );
-            add(it::LUEUR, r.int(1, 4));
-        }
-    }
-    let mut out = vec![Stack::default(); 27];
-    for s in l {
-        for _ in 0..30 {
-            let i = r.int(0, 26) as usize;
-            if out[i].empty() {
-                out[i] = s;
-                break;
-            }
-        }
-    }
-    out
-}
 /// Caveaux et autels autour d'un point (outil de vérification).
 pub fn liste(g: &Gen, x: i32, z: i32) -> Vec<String> {
     let mut v = vec![];

@@ -1,5 +1,6 @@
 //! Créatures : comportements, combat, apparition et animation.
 use crate::blocks::*;
+use crate::entree_simulation::CommandeJeu;
 use crate::env;
 use crate::game::Game;
 use crate::gen::{Biome, SEA};
@@ -838,10 +839,7 @@ impl Game {
                         self.lit = false;
                         self.pl.vel += dv * 7.0 + Vec3::Y * 2.0;
                         self.sound(Sfx::Lamp, None, 1.0);
-                        self.say(format!(
-                            "Fanal soufflé ! {} pour le rallumer.",
-                            crate::touches::nom(winit::keyboard::KeyCode::KeyL)
-                        ));
+                        self.say(self.libelles.indication(CommandeJeu::Allumer));
                     } else if hunt {
                         let v = dv * 15.0 + Vec3::Y * d * 0.42;
                         self.shots.push(Shot {
@@ -1253,7 +1251,7 @@ impl Game {
         true
     }
     /// Décor sonore autour du joueur.
-    pub fn mood(&self) -> crate::audio::Mood {
+    pub fn mood(&self) -> crate::ambiance_simulation::Mood {
         let e = self.pl.eye(1.0);
         let q = e.floor().as_ivec3();
         let sky = self.world.sky_light(q.x, q.y, q.z) as f32 / 15.0;
@@ -1281,7 +1279,7 @@ impl Game {
             .filter(|m| hostile(m.k) && m.dead == 0.0)
             .map(|m| (m.p - self.pl.pos).length())
             .fold(99.0, f64::min) as f32;
-        crate::audio::Mood {
+        crate::ambiance_simulation::Mood {
             day,
             wind: (0.14
                 + ((e.y as f32 - 90.0) / 90.0).clamp(0.0, 0.75)
@@ -2285,6 +2283,23 @@ mod tests {
         veilleur.k = VEILLEUR;
         veilleur.var = 200;
         assert!(Mob::depuis_reseau(&veilleur, DVec3::ZERO).unwrap().var <= 3);
+    }
+
+    #[test]
+    fn creation_determinee_avec_graine_fixe() {
+        let a = Mob::new(MOUTELLE, DVec3::new(2.0, 3.0, 4.0), 0.25);
+        let b = Mob::new(MOUTELLE, DVec3::new(2.0, 3.0, 4.0), 0.25);
+        assert_eq!(a.k, MOUTELLE);
+        assert_eq!(a.p, b.p);
+        assert_eq!(a.goal, a.p);
+        assert_eq!(a.yaw, b.yaw);
+        assert!((a.yaw - 0.25 * TAU).abs() < 1e-6, "cap initial : {}", a.yaw);
+        assert!((a.walk - 0.25 * 9.0).abs() < 1e-6);
+        assert_eq!(a.hp, body(MOUTELLE).2);
+        assert_eq!(a.hp, 8.0);
+        assert!(!a.ground && !a.tame && a.dead == 0.0 && a.age == 0.0);
+        let c = Mob::new(MOUTELLE, DVec3::new(2.0, 3.0, 4.0), 0.5);
+        assert_ne!(a.yaw, c.yaw, "la graine fixe le cap");
     }
 
     #[test]

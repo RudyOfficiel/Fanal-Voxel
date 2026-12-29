@@ -3241,10 +3241,11 @@ fn chant(b: &mut Bot) {
         let mut v: Vec<(f32, u8, u8)> = vec![];
         let mut t = 0.0;
         while t < sec {
-            b.g().sfx.clear();
+            b.g().evenements.clear();
             b.g().chant_step(1.0 / 60.0);
-            v.extend(b.g().sfx.iter().filter_map(|s| {
-                if let crate::survie::Sfx::Note(n, c) = s.0 {
+            v.extend(b.g().evenements.iter().filter_map(|e| {
+                let s = e.comme_son()?;
+                if let crate::survie::Sfx::Note(n, c) = s.son {
                     Some((t, n, c))
                 } else {
                     None
@@ -3252,7 +3253,7 @@ fn chant(b: &mut Bot) {
             }));
             t += 1.0 / 60.0;
         }
-        b.g().sfx.clear();
+        b.g().evenements.clear();
         v
     };
     b.g().chant.temps = -0.01;
@@ -5657,7 +5658,7 @@ fn contenu(b: &mut Bot) {
             && mel_ok[2] == 9
             && timbre_ok == 2,
     );
-    b.g().sfx.clear();
+    b.g().evenements.clear();
     b.g().melodie_jouer();
     let first = b.g().melodie_jouant;
     for _ in 0..20 {
@@ -5666,9 +5667,12 @@ fn contenu(b: &mut Bot) {
     let (notes, fini) = {
         let g = b.g();
         (
-            g.sfx
+            g.evenements
                 .iter()
-                .filter(|s| matches!(s.0, crate::survie::Sfx::Note(..)))
+                .filter(|e| {
+                    e.comme_son()
+                        .is_some_and(|s| matches!(s.son, crate::survie::Sfx::Note(..)))
+                })
                 .count(),
             !g.melodie_jouant,
         )

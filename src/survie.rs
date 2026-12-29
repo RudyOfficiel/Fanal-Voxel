@@ -1,74 +1,22 @@
 //! Règles de survie : santé, faim, encre, objets au sol, artisanat des blocs actifs, eau, végétation.
 use crate::blocks::{self, *};
 use crate::env;
+use crate::evenements_simulation::EvenementSimulation;
 use crate::game::*;
 use crate::items::{self, Stack};
 use crate::player::{sweep, Aabb, Ev};
 use glam::{DVec3, IVec3, Vec3};
-use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Sfx {
-    Step(Snd),
-    Dig(Snd),
-    Break(Snd),
-    Place(Snd),
-    Hurt,
-    Eat,
-    Pop,
-    Splash,
-    Door,
-    Lamp,
-    Craft,
-    Swing,
-    Hit,
-    Tide,
-    Sleep,
-    Phase,
-    Land(Snd),
-    Mob(u8, u8),
-    Engine,
-    Thunder,
-    Roar,
-    Tir,
-    /// carillon : note, timbre
-    Note(u8, u8),
-}
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Drop {
-    pub p: [f64; 3],
-    #[serde(skip)]
-    pub v: Vec3,
-    pub s: Stack,
-    pub age: f32,
-}
-#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Furnace {
-    /// matière, combustible, résultat
-    pub s: [Stack; 3],
-    pub burn: f32,
-    pub burn_max: f32,
-    pub cook: f32,
-}
-pub const COOK: f32 = 6.0;
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Open {
-    Bag,
-    Bench,
-    Chest(IVec3),
-    Furnace(IVec3),
-    Phare(IVec3),
-    Book,
-    /// hameau, métier
-    Troc([i32; 3], u8),
-}
+// Identifiants sonores extraits dans `fanal-protocol` (P3.1-C3).
+pub use fanal_protocol::{Furnace, Sfx};
+// Types et borne neutres extraits dans `etat_partie` (lot P3.1-E2) ;
+// les chemins `survie::Drop`, `survie::Open` et `survie::COOK` restent valables.
+pub use crate::etat_partie::{Drop, Open, COOK};
 
 impl Game {
     pub fn sound(&mut self, s: Sfx, at: Option<DVec3>, vol: f32) {
-        if self.sfx.len() < 64 {
-            self.sfx.push((s, at, vol));
+        if self.evenements.len() < 64 {
+            self.evenements.push(EvenementSimulation::son(s, at, vol));
         }
     }
     /// Modifie un bloc et réveille l'eau voisine.
@@ -261,7 +209,8 @@ impl Game {
                 if dist < 0.75 {
                     let left = items::give(&mut self.inv, d.s);
                     if left.n < d.s.n && moi {
-                        self.sfx.push((Sfx::Pop, None, 0.5));
+                        self.evenements
+                            .push(EvenementSimulation::son(Sfx::Pop, None, 0.5));
                         self.picked.push((
                             Stack {
                                 n: d.s.n - left.n,

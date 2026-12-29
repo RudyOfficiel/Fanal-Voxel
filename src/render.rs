@@ -114,21 +114,8 @@ pub struct Frame {
     pub parts: Vec<EV>,
     pub ui: Vec<UV>,
 }
-#[derive(Clone, Copy)]
-pub struct Sky {
-    pub sun: Vec3,
-    pub light: Vec3,
-    pub light_col: Vec3,
-    pub zen: Vec3,
-    pub hor: Vec3,
-    pub glow: Vec3,
-    pub amb: Vec3,
-    pub night: f32,
-    pub fog: f32,
-    pub clouds: f32,
-    pub moon_phase: f32,
-    pub spin: f32,
-}
+// Le type `Sky` vit dans `env` (simulation du cycle jour/nuit) ; réexport pour `render::Sky`.
+pub use crate::env::Sky;
 
 /// Taille initiale d'une arène (entrées). `FANAL_ARENE_ESSAI` force une réserve minuscule
 /// pour éprouver l'agrandissement sur un petit banc d'essai.
@@ -428,8 +415,23 @@ fn buf_entry(b: u32, ty: wgpu::BufferBindingType, dynamic: bool) -> wgpu::BindGr
     }
 }
 
+/// Nombre d'instances wgpu créées dans ce processus (lot P3) : 0 pour un serveur headless.
+static INSTANCES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Nombre de moteurs de rendu complets (`Renderer::new`) créés dans ce processus.
+static MOTEURS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Nombre d'instances wgpu créées dans ce processus (0 si aucun rendu n'a été initialisé).
+pub fn instances_creees() -> u32 {
+    INSTANCES.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// Nombre de `Renderer::new` réussis dans ce processus (0 si aucun rendu n'a été initialisé).
+pub fn moteurs_crees() -> u32 {
+    MOTEURS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 impl Renderer {
     pub fn instance() -> wgpu::Instance {
+        INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let b = match std::env::var("FANAL_API").as_deref() {
             // « logiciel » : DirectX 12 sans carte graphique, comme sur les machines de GitHub
             Ok("dx12" | "logiciel") => wgpu::Backends::DX12,
@@ -442,6 +444,14 @@ impl Renderer {
         })
     }
     pub fn new(inst: &wgpu::Instance, surface: Option<&wgpu::Surface>) -> Result<Renderer, String> {
+        let r = Renderer::new_interne(inst, surface)?;
+        MOTEURS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(r)
+    }
+    fn new_interne(
+        inst: &wgpu::Instance,
+        surface: Option<&wgpu::Surface>,
+    ) -> Result<Renderer, String> {
         let adapter = pollster::block_on(inst.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: surface,

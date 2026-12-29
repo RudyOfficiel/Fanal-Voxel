@@ -1,5 +1,6 @@
 //! Touches réassignables. Le jeu ne connaît que les touches d'origine ; la fenêtre traduit
 //! ce que la main presse avant de le lui donner.
+use crate::entree_simulation::LibellesCommandes;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use winit::keyboard::{Key, KeyCode as K, NamedKey};
@@ -31,12 +32,15 @@ pub struct Lien(pub K, pub K, pub String);
 
 static NOMS: Mutex<Vec<Lien>> = Mutex::new(vec![]);
 /// Publie les réglages pour que les aides affichent les bonnes touches.
-pub fn publier(l: &[Lien]) {
+/// Renvoie vrai quand la table publiée change (pour rafraîchir les libellés de jeu).
+pub fn publier(l: &[Lien]) -> bool {
     if let Ok(mut n) = NOMS.lock() {
         if *n != l {
             *n = l.to_vec();
+            return true;
         }
     }
+    false
 }
 /// Nom à l'écran d'une touche d'origine.
 pub fn nom(k: K) -> String {
@@ -51,6 +55,11 @@ pub fn nom(k: K) -> String {
             .map_or("?", |a| a.1)
             .to_string()
     })
+}
+/// Libellés courants des commandes de gameplay, d'après les touches publiées :
+/// C, V et L par défaut, ou les touches réassignées par le joueur.
+pub fn libelles_commandes() -> LibellesCommandes {
+    LibellesCommandes::new(nom(K::KeyC), nom(K::KeyV), nom(K::KeyL))
 }
 /// Touche pressée -> touche d'origine ; rien si elle a été libérée.
 pub fn traduire(l: &[Lien], k: K) -> Option<K> {
@@ -130,5 +139,46 @@ pub fn libelle(logique: &Key, code: K) -> String {
             .chars()
             .take(7)
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entree_simulation::CommandeJeu;
+
+    #[test]
+    fn libelles_des_commandes_suivent_les_touches_publiees() {
+        publier(&[]);
+        let defaut = libelles_commandes();
+        assert_eq!(defaut, LibellesCommandes::default());
+        assert_eq!(defaut.libelle(CommandeJeu::Amarrer), "C");
+        assert_eq!(defaut.libelle(CommandeJeu::Barre), "V");
+        assert_eq!(defaut.libelle(CommandeJeu::Allumer), "L");
+        let liees = vec![
+            Lien(K::KeyC, K::KeyI, "I".into()),
+            Lien(K::KeyV, K::KeyO, "O".into()),
+            Lien(K::KeyL, K::KeyK, "K".into()),
+        ];
+        assert!(publier(&liees), "première publication : changement");
+        assert!(!publier(&liees), "même table publiée : aucun changement");
+        let perso = libelles_commandes();
+        assert_eq!(perso.libelle(CommandeJeu::Amarrer), "I");
+        assert_eq!(perso.libelle(CommandeJeu::Barre), "O");
+        assert_eq!(perso.libelle(CommandeJeu::Allumer), "K");
+        assert_eq!(
+            perso.indication(CommandeJeu::Amarrer),
+            "Amarrez la nef (I) pour la modifier ou ouvrir ses coffres."
+        );
+        assert_eq!(
+            perso.indication(CommandeJeu::Barre),
+            "Barre lâchée : la nef reste en l'air. O pour la reprendre."
+        );
+        assert_eq!(
+            perso.indication(CommandeJeu::Allumer),
+            "Fanal soufflé ! K pour le rallumer."
+        );
+        publier(&[]);
+        assert_eq!(libelles_commandes(), LibellesCommandes::default());
     }
 }

@@ -6,15 +6,27 @@ description = "FANAL - survie et construction en voxels ou la lumiere est une ma
 license = "MIT"
 authors = ["Rudy Gimenez <rudy.gimenez.perso@gmail.com>"]
 repository = "https://github.com/RudyOfficiel/Fanal-Voxel"
+# cibles déclarées explicitement : client graphique `fanal` et serveur dédié `fanal-server`
+autobins = false
 
 [workspace]
-members = ["launcher"]
+members = ["launcher", "crates/fanal-protocol", "crates/fanal-world"]
+
+[[bin]]
+name = "fanal"
+path = "src/main.rs"
+
+[[bin]]
+name = "fanal-server"
+path = "src/bin/fanal_server.rs"
 
 [features]
 # essais automatiques : jamais dans le jeu distribué
 robot = []
 
 [dependencies]
+fanal-protocol = { path = "crates/fanal-protocol" }
+fanal-world = { path = "crates/fanal-world" }
 wgpu = "24"
 winit = { version = "0.30", features = ["serde"] }
 glam = { version = "0.29", features = ["bytemuck"] }

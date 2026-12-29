@@ -2,7 +2,7 @@
 use crate::blocks::*;
 use crate::gen::{Gen, SEA};
 use crate::noise::{hash3, unit};
-use crate::world::{li, Sec};
+use crate::section::{li, Sec};
 
 pub struct Input {
     pub secs: [(Sec, Sec); 27],
@@ -675,7 +675,7 @@ impl Emit<'_> {
     }
     /// Plaque polie : deux faces argentées, une tranche de laiton.
     fn mirror(&mut self, out: &mut Vec<DV>, o: u8) {
-        let n = crate::optique::normale(o).as_vec3() * std::f32::consts::FRAC_1_SQRT_2;
+        let n = crate::geometrie::normale(o).as_vec3() * std::f32::consts::FRAC_1_SQRT_2;
         let axe = [glam::Vec3::Y, glam::Vec3::X, glam::Vec3::Z][(o as usize / 2).min(2)];
         let u = axe.cross(n);
         let code = [6u16, 7, 8, 10, 11, 9][(o as usize).min(5)];
@@ -1042,4 +1042,60 @@ pub fn far_tile(g: &Gen, tx: i32, tz: i32) -> Vec<[f32; 4]> {
         }
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dv_disposition_memoire() {
+        assert_eq!(std::mem::size_of::<DV>(), 16);
+        assert_eq!(std::mem::align_of::<DV>(), 2);
+        assert_eq!(std::mem::offset_of!(DV, p), 0);
+        assert_eq!(std::mem::offset_of!(DV, n), 6);
+        assert_eq!(std::mem::offset_of!(DV, tex), 8);
+        assert_eq!(std::mem::offset_of!(DV, light), 10);
+        assert_eq!(std::mem::offset_of!(DV, uv), 12);
+        assert_eq!(std::mem::offset_of!(DV, ao), 14);
+        assert_eq!(std::mem::offset_of!(DV, x), 15);
+        let v = DV {
+            p: [1, 2, 3],
+            n: 4,
+            tex: 5,
+            light: 6,
+            uv: [7, 8],
+            ao: 9,
+            x: 10,
+        };
+        let bytes: &[u8] = bytemuck::bytes_of(&v);
+        assert_eq!(bytes.len(), 16);
+        let relu: DV = *bytemuck::from_bytes(bytes);
+        assert_eq!(relu.p, v.p);
+        assert_eq!((relu.n, relu.tex, relu.light), (v.n, v.tex, v.light));
+        assert_eq!((relu.uv, relu.ao, relu.x), (v.uv, v.ao, v.x));
+    }
+
+    #[test]
+    fn cube_sommets_et_indices() {
+        let m = build_small(&|x, y, z| {
+            (
+                if (x, y, z) == (1, 1, 1) {
+                    BRIQUE as u16
+                } else {
+                    0
+                },
+                0xFFFF,
+            )
+        });
+        assert_eq!(m.quads.len(), 6, "six quads visibles");
+        assert_eq!(
+            m.quads.iter().map(|q| q.len()).sum::<usize>(),
+            24,
+            "quatre sommets par quad"
+        );
+        assert_eq!(m.quads.len() * 6, 36, "deux triangles par quad");
+        assert_eq!(m.dirs, [0, 1, 2, 3, 4, 5, 6]);
+        assert!(m.detail.is_empty() && m.fluff.is_empty() && m.water.is_empty());
+    }
 }

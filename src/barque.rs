@@ -1,7 +1,7 @@
 //! Barque : coque posée sur l'eau, deux rames, une lampe à la proue.
 use crate::blocks::*;
+use crate::entree_simulation::EntreeSimulation;
 use crate::game::Game;
-use crate::input::Input;
 use crate::items::{self, Stack};
 use crate::player::{raycast, sweep, Aabb, Wish};
 use crate::render::EInst;
@@ -291,9 +291,9 @@ impl Game {
             .map(|a| a.0)
     }
     /// Clics sur l'eau ou la barque ; vrai si l'action est prise.
-    pub fn barque_act(&mut self, inp: &Input) -> bool {
+    pub fn barque_act(&mut self, inp: &EntreeSimulation) -> bool {
         if let Some(i) = self.barque_visee() {
-            if inp.lmb_p {
+            if inp.gauche_pressee {
                 self.swing = 1.0;
                 self.barques.remove(i);
                 self.bord = self.bord.map(|b| if b > i { b - 1 } else { b });
@@ -306,7 +306,7 @@ impl Game {
                 }
                 return true;
             }
-            if inp.rmb_p {
+            if inp.droite_pressee {
                 self.bord = Some(i);
                 self.helm = None;
                 self.flag(crate::carnet::MER);
@@ -315,7 +315,7 @@ impl Game {
                 return true;
             }
         }
-        if inp.rmb_p
+        if inp.droite_pressee
             && self.held().id == items::BARQUE
             && !self.held().empty()
             && self.bord.is_none()

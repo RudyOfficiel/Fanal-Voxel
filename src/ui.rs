@@ -87,6 +87,12 @@ impl Atlas {
     }
 }
 
+impl Default for Atlas {
+    fn default() -> Self {
+        Atlas::new()
+    }
+}
+
 pub struct Ui<'a> {
     pub a: &'a Atlas,
     pub v: Vec<UV>,

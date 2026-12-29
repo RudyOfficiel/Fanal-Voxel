@@ -7,11 +7,9 @@
 //!   du premier paquet reçu de l'adresse TCP de l'invité.
 //!
 //! Aucune dépendance réseau : `std::net` et `serde_json` suffisent.
-use crate::game::Meta;
-use crate::input::Input;
-use crate::items::Stack;
-use crate::nef::NefS;
-use crate::survie::{Furnace, Open, Sfx};
+use crate::entree_simulation::EntreeSimulation;
+use crate::etat_partie::{Meta, Open, COOK};
+use crate::stats::StatsReseau;
 use crate::upnp::ResultatOuvrir;
 use glam::IVec3;
 use serde::{Deserialize, Serialize};
@@ -21,284 +19,163 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use winit::keyboard::KeyCode as K;
 
-pub const PORT_DEFAUT: u16 = 7777;
-pub const MAX_JOUEURS: usize = 4;
-const TAILLE_MAX: usize = 16 * 1024 * 1024;
+// Noyau autonome extrait dans `fanal-protocol` (P3.1-C1) : les chemins
+// `crate::reseau::…` existants restent valables via ces réexports.
+pub use crate::etat_partie::RoleJeu;
+pub(crate) use fanal_protocol::classer_instantane;
+#[cfg(feature = "robot")]
+pub(crate) use fanal_protocol::instantane_plus_recent;
+use fanal_protocol::{extraire_trame, trame, Furnace, NefS, Stack};
+pub use fanal_protocol::{
+    BarqueReseau, BlocReseau, ConteneurReseau, DardReseau, DropReseau, EntreeJoueur, EntreeUdp,
+    EtatJoueur, EtatLocalInvite, EtatReseau, LeviReseau, MessageInvite, MobReseau, NefReseau,
+    PanneauReseau, MAX_JOUEURS, PORT_DEFAUT, VERSION_PROTOCOLE,
+};
+
 /// Message de recherche d'hôtes sur le réseau local (UDP, port de l'hôte).
 const MAGIE_DECOUVERTE: &[u8] = b"FANAL_DECOUVERTE_V1";
 
-/// Rôle de cette machine dans la partie en cours.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum RoleJeu {
-    #[default]
-    Solo,
-    Hote,
-    Invite,
+/// Construit l'entrée réseau depuis l'entrée neutre du client (sans winit).
+///
+/// Remplace l'ancienne méthode `EntreeJoueur::depuis_commandes` : la conversion
+/// dépend d'`EntreeSimulation` et reste donc dans `fanal`.
+pub fn entree_depuis_commandes(i: &EntreeSimulation) -> EntreeJoueur {
+    EntreeJoueur {
+        avant: i.avant,
+        cote: i.cote,
+        saut: i.saut,
+        saut_presse: i.saut_presse,
+        accroupi: i.accroupi,
+        courir: i.courir,
+        gauche: i.gauche,
+        droite: i.droite,
+        gauche_pressee: i.gauche_pressee,
+        droite_pressee: i.droite_pressee,
+        milieu_presse: i.milieu_presse,
+        molette: i.molette,
+        regard: i.regard,
+        case: i.case_valide().map_or(-1, |c| c as i8),
+        lacher: i.lacher,
+        allumer: i.allumer,
+        annuler: i.annuler,
+        forme: i.forme,
+        vol: i.vol,
+        renaitre: false,
+    }
 }
 
-/// Entrées d'un joueur, envoyées de l'invité à l'hôte.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct EntreeJoueur {
-    /// avant (+1) / arrière (−1)
-    pub avant: i8,
-    /// droite (+1) / gauche (−1)
-    pub cote: i8,
-    pub saut: bool,
-    pub saut_presse: bool,
-    pub accroupi: bool,
-    pub courir: bool,
-    pub gauche: bool,
-    pub droite: bool,
-    pub gauche_pressee: bool,
-    pub droite_pressee: bool,
-    pub milieu_presse: bool,
-    pub molette: f32,
-    /// mouvement brut de la souris
-    pub regard: [f32; 2],
-    /// case choisie (0 à 8), ou −1
-    pub case: i8,
-    pub lacher: bool,
-    pub allumer: bool,
-    pub annuler: bool,
-    pub forme: bool,
-    pub vol: bool,
-    /// le joueur demande à renaître après sa mort
-    #[serde(default)]
-    pub renaitre: bool,
+/// Reconstruit l'entrée neutre pour la simulation de l'hôte.
+///
+/// Remplace l'ancienne méthode `EntreeJoueur::vers_commandes` : la conversion
+/// dépend d'`EntreeSimulation` et reste donc dans `fanal`. Les actions absentes du
+/// protocole (barre, amarrer, sortir, accroupi pressé) restent fausses, comme avant ;
+/// `saut_presse` n'est gardé que si le saut est tenu (même règle que l'ancien
+/// `vers_input`).
+pub fn entree_vers_commandes(e: &EntreeJoueur) -> EntreeSimulation {
+    EntreeSimulation {
+        avant: e.avant,
+        cote: e.cote,
+        saut: e.saut,
+        saut_presse: e.saut && e.saut_presse,
+        accroupi: e.accroupi,
+        courir: e.courir,
+        gauche: e.gauche,
+        droite: e.droite,
+        gauche_pressee: e.gauche_pressee,
+        droite_pressee: e.droite_pressee,
+        milieu_presse: e.milieu_presse,
+        molette: e.molette,
+        regard: e.regard,
+        case: (0..9).contains(&e.case).then_some(e.case as u8),
+        lacher: e.lacher,
+        allumer: e.allumer,
+        annuler: e.annuler,
+        forme: e.forme,
+        vol: e.vol,
+        ..Default::default()
+    }
 }
 
-const CASES: [K; 9] = [
-    K::Digit1,
-    K::Digit2,
-    K::Digit3,
-    K::Digit4,
-    K::Digit5,
-    K::Digit6,
-    K::Digit7,
-    K::Digit8,
-    K::Digit9,
-];
+/// Convertit le panneau ouvert du jeu en panneau réseau.
+///
+/// Remplace l'ancienne méthode `PanneauReseau::depuis`, qui dépend d'`Open`
+/// (`crate::etat_partie`) et de `glam::IVec3` : la conversion reste donc dans `fanal`.
+pub fn panneau_depuis_open(o: Option<Open>) -> PanneauReseau {
+    match o {
+        None => PanneauReseau::Aucun,
+        Some(Open::Bag) => PanneauReseau::Sac,
+        Some(Open::Bench) => PanneauReseau::Etabli,
+        Some(Open::Chest(p)) => PanneauReseau::Coffre(p.into()),
+        Some(Open::Furnace(p)) => PanneauReseau::Fourneau(p.into()),
+        Some(Open::Phare(p)) => PanneauReseau::Phare(p.into()),
+        Some(Open::Book) => PanneauReseau::Carnet,
+        Some(Open::Troc(c, m)) => PanneauReseau::Troc(c, m),
+    }
+}
 
-impl EntreeJoueur {
-    pub fn depuis_input(i: &Input) -> EntreeJoueur {
-        let ax = |a: K, b: K| i.down(a) as i8 - i.down(b) as i8;
-        EntreeJoueur {
-            avant: ax(K::KeyW, K::KeyS),
-            cote: ax(K::KeyD, K::KeyA),
-            saut: i.down(K::Space),
-            saut_presse: i.hit(K::Space),
-            accroupi: i.down(K::ShiftLeft),
-            courir: i.down(K::ControlLeft),
-            gauche: i.lmb,
-            droite: i.rmb,
-            gauche_pressee: i.lmb_p,
-            droite_pressee: i.rmb_p,
-            milieu_presse: i.mmb_p,
-            molette: i.wheel,
-            regard: [i.look.0, i.look.1],
-            case: CASES.iter().position(|k| i.hit(*k)).map_or(-1, |k| k as i8),
-            lacher: i.hit(K::KeyG),
-            allumer: i.hit(K::KeyL),
-            annuler: i.hit(K::KeyU),
-            forme: i.hit(K::KeyR),
-            vol: i.hit(K::KeyF),
-            renaitre: false,
-        }
+/// Convertit un panneau réseau en panneau du jeu.
+///
+/// Remplace l'ancienne méthode `PanneauReseau::vers`, qui dépend d'`Open` et de
+/// `glam::IVec3` : la conversion reste donc dans `fanal`.
+pub fn panneau_vers_open(p: PanneauReseau) -> Option<Open> {
+    match p {
+        PanneauReseau::Aucun => None,
+        PanneauReseau::Sac => Some(Open::Bag),
+        PanneauReseau::Etabli => Some(Open::Bench),
+        PanneauReseau::Coffre(p) => Some(Open::Chest(IVec3::from(p))),
+        PanneauReseau::Fourneau(p) => Some(Open::Furnace(IVec3::from(p))),
+        PanneauReseau::Phare(p) => Some(Open::Phare(IVec3::from(p))),
+        PanneauReseau::Carnet => Some(Open::Book),
+        PanneauReseau::Troc(c, m) => Some(Open::Troc(c, m)),
     }
-    /// Efface les impulsions (une seule fois par paquet) et garde l'état tenu.
-    pub fn effacer_impulsions(&mut self) {
-        self.saut_presse = false;
-        self.gauche_pressee = false;
-        self.droite_pressee = false;
-        self.milieu_presse = false;
-        self.molette = 0.0;
-        self.regard = [0.0, 0.0];
-        self.case = -1;
-        self.lacher = false;
-        self.allumer = false;
-        self.annuler = false;
-        self.forme = false;
-        self.vol = false;
-        self.renaitre = false;
-    }
-    pub fn tenue(&self) -> EntreeJoueur {
-        let mut e = self.clone();
-        e.effacer_impulsions();
-        e
-    }
-    /// Fusionne une entrée plus récente reçue avant le même pas de l'hôte : l'état tenu,
-    /// les directions et la case viennent de la plus récente ; le regard, la molette et
-    /// les impulsions (clics, touches, renaissance) des deux sont conservés.
-    pub fn fusionner(&mut self, nouvelle: &EntreeJoueur) {
-        let ancienne = std::mem::replace(self, nouvelle.clone());
-        self.saut_presse |= ancienne.saut_presse;
-        self.gauche_pressee |= ancienne.gauche_pressee;
-        self.droite_pressee |= ancienne.droite_pressee;
-        self.milieu_presse |= ancienne.milieu_presse;
-        self.molette = (self.molette + ancienne.molette).clamp(-10.0, 10.0);
-        self.regard = [
-            (self.regard[0] + ancienne.regard[0]).clamp(-4000.0, 4000.0),
-            (self.regard[1] + ancienne.regard[1]).clamp(-4000.0, 4000.0),
-        ];
-        if self.case < 0 {
-            self.case = ancienne.case;
-        }
-        self.lacher |= ancienne.lacher;
-        self.allumer |= ancienne.allumer;
-        self.annuler |= ancienne.annuler;
-        self.forme |= ancienne.forme;
-        self.vol |= ancienne.vol;
-        self.renaitre |= ancienne.renaitre;
-    }
-    /// Reconstruit une `Input` pour la simulation de l'hôte.
-    pub fn vers_input(&self) -> Input {
-        let mut i = Input::default();
-        let mut tenir = |k: K, v: bool, presse: bool| {
-            if v {
-                i.held.insert(k);
-                if presse {
-                    i.pressed.push(k);
-                }
+}
+
+/// Vérifie et nettoie un conteneur venu d'un invité : un seul type, une taille
+/// raisonnable, des piles connues et des minuteries finies. `None` si invalide.
+///
+/// Remplace l'ancienne méthode `ConteneurReseau::assainir` : la validation dépend
+/// des règles du jeu (`assainir_pile`, `COOK`) et reste dans `fanal`.
+pub fn assainir_conteneur(c: &ConteneurReseau) -> Option<ConteneurReseau> {
+    match (&c.coffre, &c.fourneau) {
+        (Some(ch), None) => {
+            if ch.len() > 27 {
+                return None;
             }
-        };
-        tenir(K::KeyW, self.avant > 0, false);
-        tenir(K::KeyS, self.avant < 0, false);
-        tenir(K::KeyD, self.cote > 0, false);
-        tenir(K::KeyA, self.cote < 0, false);
-        tenir(K::Space, self.saut, self.saut_presse);
-        tenir(K::ShiftLeft, self.accroupi, false);
-        tenir(K::ControlLeft, self.courir, false);
-        if self.case >= 0 && (self.case as usize) < 9 {
-            i.pressed.push(CASES[self.case as usize]);
-        }
-        for (k, v) in [
-            (K::KeyG, self.lacher),
-            (K::KeyL, self.allumer),
-            (K::KeyU, self.annuler),
-            (K::KeyR, self.forme),
-            (K::KeyF, self.vol),
-        ] {
-            if v {
-                i.pressed.push(k);
+            let mut v = Vec::with_capacity(27);
+            for s in ch {
+                v.push(crate::items::assainir_pile(s)?);
             }
+            v.resize(27, Stack::default());
+            Some(ConteneurReseau {
+                pos: c.pos,
+                coffre: Some(v),
+                fourneau: None,
+            })
         }
-        i.look = (self.regard[0], self.regard[1]);
-        i.wheel = self.molette;
-        i.lmb = self.gauche;
-        i.lmb_p = self.gauche_pressee;
-        i.rmb = self.droite;
-        i.rmb_p = self.droite_pressee;
-        i.mmb_p = self.milieu_presse;
-        i
-    }
-}
-
-/// Un bloc modifié, tel qu'envoyé par l'hôte.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct BlocReseau {
-    pub x: i32,
-    pub y: i32,
-    pub z: i32,
-    pub s: u16,
-}
-
-/// Panneau d'interface ouvert par un joueur, transmissible par le réseau.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PanneauReseau {
-    #[default]
-    Aucun,
-    Sac,
-    Etabli,
-    Coffre([i32; 3]),
-    Fourneau([i32; 3]),
-    Phare([i32; 3]),
-    Carnet,
-    Troc([i32; 3], u8),
-}
-
-impl PanneauReseau {
-    pub fn depuis(o: Option<Open>) -> PanneauReseau {
-        match o {
-            None => PanneauReseau::Aucun,
-            Some(Open::Bag) => PanneauReseau::Sac,
-            Some(Open::Bench) => PanneauReseau::Etabli,
-            Some(Open::Chest(p)) => PanneauReseau::Coffre(p.into()),
-            Some(Open::Furnace(p)) => PanneauReseau::Fourneau(p.into()),
-            Some(Open::Phare(p)) => PanneauReseau::Phare(p.into()),
-            Some(Open::Book) => PanneauReseau::Carnet,
-            Some(Open::Troc(c, m)) => PanneauReseau::Troc(c, m),
-        }
-    }
-    pub fn vers(self) -> Option<Open> {
-        match self {
-            PanneauReseau::Aucun => None,
-            PanneauReseau::Sac => Some(Open::Bag),
-            PanneauReseau::Etabli => Some(Open::Bench),
-            PanneauReseau::Coffre(p) => Some(Open::Chest(IVec3::from(p))),
-            PanneauReseau::Fourneau(p) => Some(Open::Furnace(IVec3::from(p))),
-            PanneauReseau::Phare(p) => Some(Open::Phare(IVec3::from(p))),
-            PanneauReseau::Carnet => Some(Open::Book),
-            PanneauReseau::Troc(c, m) => Some(Open::Troc(c, m)),
-        }
-    }
-}
-
-/// Contenu d'un coffre ou d'un fourneau ouvert, envoyé dans les deux sens.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ConteneurReseau {
-    pub pos: [i32; 3],
-    #[serde(default)]
-    pub coffre: Option<Vec<Stack>>,
-    #[serde(default)]
-    pub fourneau: Option<Furnace>,
-}
-
-impl ConteneurReseau {
-    /// Vérifie et nettoie un conteneur venu d'un invité : un seul type, une taille
-    /// raisonnable, des piles connues et des minuteries finies. `None` si invalide.
-    pub fn assainir(&self) -> Option<ConteneurReseau> {
-        match (&self.coffre, &self.fourneau) {
-            (Some(ch), None) => {
-                if ch.len() > 27 {
-                    return None;
-                }
-                let mut v = Vec::with_capacity(27);
-                for s in ch {
-                    v.push(crate::items::assainir_pile(s)?);
-                }
-                v.resize(27, Stack::default());
-                Some(ConteneurReseau {
-                    pos: self.pos,
-                    coffre: Some(v),
-                    fourneau: None,
-                })
+        (None, Some(f)) => {
+            let mut s = [Stack::default(); 3];
+            for (i, st) in f.s.iter().enumerate().take(3) {
+                s[i] = crate::items::assainir_pile(st)?;
             }
-            (None, Some(f)) => {
-                let mut s = [Stack::default(); 3];
-                for (i, st) in f.s.iter().enumerate().take(3) {
-                    s[i] = crate::items::assainir_pile(st)?;
-                }
-                if !(f.burn.is_finite() && f.burn_max.is_finite() && f.cook.is_finite()) {
-                    return None;
-                }
-                let burn_max = f.burn_max.clamp(0.0, 1000.0);
-                let burn = f.burn.clamp(0.0, burn_max);
-                let cook = f.cook.clamp(0.0, crate::survie::COOK);
-                Some(ConteneurReseau {
-                    pos: self.pos,
-                    coffre: None,
-                    fourneau: Some(Furnace {
-                        s,
-                        burn,
-                        burn_max,
-                        cook,
-                    }),
-                })
+            if !(f.burn.is_finite() && f.burn_max.is_finite() && f.cook.is_finite()) {
+                return None;
             }
-            _ => None,
+            let burn_max = f.burn_max.clamp(0.0, 1000.0);
+            let burn = f.burn.clamp(0.0, burn_max);
+            let cook = f.cook.clamp(0.0, COOK);
+            Some(ConteneurReseau {
+                pos: c.pos,
+                coffre: None,
+                fourneau: Some(Furnace {
+                    s,
+                    burn,
+                    burn_max,
+                    cook,
+                }),
+            })
         }
+        _ => None,
     }
 }
 
@@ -321,177 +198,6 @@ fn assainir_entree(mut e: EntreeJoueur) -> EntreeJoueur {
     e
 }
 
-/// État local d'un invité (sac, panneau ouvert, conteneur en cours), envoyé en TCP.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct EtatLocalInvite {
-    #[serde(default)]
-    pub seq: u32,
-    #[serde(default)]
-    pub inv: Vec<Stack>,
-    #[serde(default)]
-    pub equipped: [Stack; 2],
-    #[serde(default)]
-    pub open: PanneauReseau,
-    #[serde(default)]
-    pub conteneur: Option<ConteneurReseau>,
-}
-
-/// Créature vue par les invités (l'hôte seul simule leur comportement).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct MobReseau {
-    pub k: u8,
-    pub var: u8,
-    pub p: [f64; 3],
-    pub yaw: f32,
-    pub hp: f32,
-    pub tame: bool,
-    pub seed: f32,
-    pub st: u8,
-    pub st_t: f32,
-    pub age: f32,
-    pub walk: f32,
-    pub amp: f32,
-    pub hurt: f32,
-    pub dead: f32,
-    pub size: f32,
-    pub wet: bool,
-    pub ground: bool,
-    pub home: [i32; 3],
-}
-
-/// Position d'une nef, envoyée dans les instantanés UDP.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct NefReseau {
-    pub pos: [f64; 3],
-    pub prev: [f64; 3],
-    pub turn: f32,
-}
-
-/// Objet au sol vu par les invités (l'hôte seul le simule et le ramasse).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DropReseau {
-    pub p: [f64; 3],
-    pub s: Stack,
-    #[serde(default)]
-    pub age: f32,
-}
-
-/// Barque vue par les invités.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct BarqueReseau {
-    pub p: [f64; 3],
-    pub yaw: f32,
-    #[serde(default)]
-    pub v: [f32; 3],
-    #[serde(default)]
-    pub ram: [f32; 2],
-    #[serde(default)]
-    pub amp: [f32; 2],
-    #[serde(default)]
-    pub flot: bool,
-    #[serde(default)]
-    pub houle: f32,
-}
-
-/// Léviathan vu par les invités : tête, corps (chemin) et état.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct LeviReseau {
-    pub p: [f64; 3],
-    pub vel: [f32; 3],
-    pub path: Vec<[f64; 3]>,
-    pub st: u8,
-    pub t: f32,
-    pub jaw: f32,
-    pub flash: [f32; 5],
-    pub gone: usize,
-    #[serde(default)]
-    pub turn: f32,
-    #[serde(default)]
-    pub age: f32,
-}
-
-/// Projectile visible (dard du lance-lueur).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DardReseau {
-    pub p: [f64; 3],
-    pub v: [f32; 3],
-}
-
-/// État complet d'un joueur dans un instantané de l'hôte.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct EtatJoueur {
-    #[serde(default)]
-    pub open: PanneauReseau,
-    #[serde(default)]
-    pub seq_invite: u32,
-    pub id: u8,
-    pub pos: [f64; 3],
-    pub prev: [f64; 3],
-    pub yaw: f32,
-    pub pitch: f32,
-    pub sel: u8,
-    pub hp: f32,
-    pub food: f32,
-    pub air: f32,
-    pub lit: bool,
-    pub inv: Vec<Stack>,
-    pub equipped: [Stack; 2],
-    pub swing: f32,
-    pub sneak: f32,
-    pub tenue: u16,
-    /// barque occupée par ce joueur
-    #[serde(default)]
-    pub bord: Option<u8>,
-    /// raison de la mort en cours (vide si vivant)
-    #[serde(default)]
-    pub mort: String,
-}
-
-/// Instantané autoritaire de la partie, envoyé en UDP par l'hôte.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct EtatReseau {
-    pub tick: u32,
-    pub temps: f64,
-    pub joueurs: Vec<EtatJoueur>,
-    pub phares: Vec<[i32; 3]>,
-    /// créatures proches des joueurs (64 au plus)
-    pub mobs: Vec<MobReseau>,
-    /// positions des néfs
-    pub nefs: Vec<NefReseau>,
-    /// conteneurs actuellement ouverts par un joueur
-    pub conteneurs: Vec<ConteneurReseau>,
-    /// progression des hameaux et chantiers
-    pub chantiers: Vec<([i32; 3], u32, f64)>,
-    pub habites: Vec<[i32; 3]>,
-    pub troc: Vec<([i32; 3], u8, u8, u32, u8)>,
-    pub goals: u32,
-    pub flags: u32,
-    /// appareils optiques (lentilles, veilleuses)
-    pub optiques: Vec<[i32; 3]>,
-    pub aubes: Vec<[i32; 3]>,
-    /// objets au sol (96 au plus, les plus proches des joueurs)
-    pub drops: Vec<DropReseau>,
-    /// barques à flot
-    pub barques: Vec<BarqueReseau>,
-    /// Léviathan en cours et lumières qu'il garde
-    pub levi: Option<LeviReseau>,
-    pub levi_vies: [f32; 5],
-    /// dards en vol
-    pub dards: Vec<DardReseau>,
-    /// lanternes célestes : départ, heure du lâcher, hauteur
-    pub celestes: Vec<([f64; 3], f64, f32)>,
-    /// cadres photo posés : position, fichier
-    pub cadres: Vec<([i32; 3], String)>,
-    /// équerres et braises
-    pub equerres: Vec<[i32; 3]>,
-    pub braises: Vec<([i32; 3], f32)>,
-    /// lieux découverts (carnet)
-    pub lieux: Vec<([i32; 3], u8)>,
-    /// bruitages de la dernière image de l'hôte
-    pub sons: Vec<(Sfx, Option<[f64; 3]>, f32)>,
-}
-
 /// Messages fiables de l'hôte vers un invité (TCP).
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "t")]
@@ -501,6 +207,9 @@ pub enum MessageHote {
         meta: Box<Meta>,
         modifs: Vec<BlocReseau>,
         temps: f64,
+        /// version du protocole de l'hôte ; absente (0) chez les hôtes antérieurs
+        #[serde(default)]
+        proto: u16,
     },
     Bloc(BlocReseau),
     Blocs {
@@ -517,54 +226,20 @@ pub enum MessageHote {
     Etat(Box<EtatReseau>),
 }
 
-/// Messages fiables de l'invité vers l'hôte (TCP).
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "t")]
-pub enum MessageInvite {
-    EtatLocal(EtatLocalInvite),
-    /// entrée de repli quand l'UDP de l'invité ne passe pas (réseau filtré)
-    Entree(EntreeUdp),
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Bonjour {
     nom: String,
     udp: u16,
+    /// version du protocole du client ; absente (0) chez les clients antérieurs
+    #[serde(default)]
+    proto: u16,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct EntreeUdp {
-    id: u8,
-    seq: u32,
-    entree: EntreeJoueur,
-}
-
-fn trame(v: &impl Serialize) -> Result<Vec<u8>, String> {
-    let j = serde_json::to_vec(v).map_err(|e| e.to_string())?;
-    if j.len() > TAILLE_MAX {
-        return Err("message trop long".into());
-    }
-    let mut t = Vec::with_capacity(4 + j.len());
-    t.extend_from_slice(&(j.len() as u32).to_le_bytes());
-    t.extend_from_slice(&j);
-    Ok(t)
-}
-
-/// Extrait une trame complète du tampon de lecture, après contrôle de sa taille.
-fn extraire_trame(buf: &mut Vec<u8>) -> Result<Option<Vec<u8>>, String> {
-    if buf.len() < 4 {
-        return Ok(None);
-    }
-    let n = u32::from_le_bytes(buf[..4].try_into().unwrap()) as usize;
-    if n > TAILLE_MAX {
-        return Err("trame trop grande".into());
-    }
-    if buf.len() < 4 + n {
-        return Ok(None);
-    }
-    let data = buf[4..4 + n].to_vec();
-    buf.drain(..4 + n);
-    Ok(Some(data))
+/// Raison envoyée à un client dont la version du protocole diffère de celle du serveur.
+fn refus_version(proto_serveur: u16, proto_client: u16) -> String {
+    format!(
+        "Version du protocole incompatible (serveur {proto_serveur}, client {proto_client}). Mettez FANAL à jour des deux côtés."
+    )
 }
 
 /// Adresse IP de cette machine sur le réseau local (127.0.0.1 si aucune route).
@@ -675,10 +350,17 @@ pub struct Hote {
     pub joueurs: Vec<(u8, String)>,
     /// résultat de l'ouverture automatique du port sur la box (thread de fond)
     pub upnp: Option<Receiver<ResultatOuvrir>>,
+    /// compteurs réseau de l'hôte (lot P2), partagés avec le fil `fanal-hote`
+    pub stats: Arc<StatsReseau>,
 }
 
 impl Hote {
     pub fn demarrer_nomme(port: u16, nom: &str) -> Result<Hote, String> {
+        Hote::demarrer_avec(port, nom, true)
+    }
+    /// Comme `demarrer_nomme` ; `avec_upnp` faux n'ouvre pas le port sur la box
+    /// (serveur dédié sans accès à la passerelle). Le protocole ne change pas.
+    pub fn demarrer_avec(port: u16, nom: &str, avec_upnp: bool) -> Result<Hote, String> {
         let (tcp, udp, port) = lier(port).map_err(|e| format!("Port {port} indisponible : {e}"))?;
         tcp.set_nonblocking(true).map_err(|e| e.to_string())?;
         udp.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -691,12 +373,14 @@ impl Hote {
             nom.trim().chars().take(32).collect()
         };
         let nom_serveur = nom.clone();
+        let stats = Arc::new(StatsReseau::new());
+        let stats_fil = stats.clone();
         std::thread::Builder::new()
             .name("fanal-hote".into())
-            .spawn(move || serveur(tcp, udp, rx, etx, nom_serveur, port))
+            .spawn(move || serveur(tcp, udp, rx, etx, nom_serveur, port, stats_fil))
             .map_err(|e| e.to_string())?;
         // port 0 : essai local, pas de box à configurer ; sinon UPnP en arrière-plan
-        let upnp = (port != 0).then(|| {
+        let upnp = (avec_upnp && port != 0).then(|| {
             let (utx, urx) = mpsc::channel::<ResultatOuvrir>();
             let _ = std::thread::Builder::new()
                 .name("fanal-upnp".into())
@@ -712,6 +396,7 @@ impl Hote {
             adresse,
             joueurs: vec![],
             upnp,
+            stats,
         })
     }
     pub fn envoyer(&self, cible: Option<u8>, msg: &MessageHote) {
@@ -789,6 +474,7 @@ fn serveur(
     evts: Sender<EvtHote>,
     nom: String,
     port: u16,
+    stats: Arc<StatsReseau>,
 ) {
     let mut clients: Vec<FluxClient> = vec![];
     let mut libre = [true; MAX_JOUEURS];
@@ -805,6 +491,7 @@ fn serveur(
                             raison: "L'hôte a fermé la partie.".into(),
                         }) {
                             f.buf_out.extend_from_slice(&t);
+                            stats.message_envoye();
                         }
                         let _ = f.tcp.flush();
                     }
@@ -815,11 +502,16 @@ fn serveur(
                     for f in &mut clients {
                         if f.id.is_some() && (cible.is_none() || f.id == cible) {
                             f.buf_out.extend_from_slice(&t);
+                            stats.message_envoye();
                         }
                     }
                 }
                 CmdHote::Etat(etat) => {
-                    let Ok(j) = serde_json::to_vec(etat.as_ref()) else {
+                    // durée de sérialisation de l'instantané complet (lot P2)
+                    let t0 = Instant::now();
+                    let serialise = serde_json::to_vec(etat.as_ref());
+                    stats.serie(t0.elapsed().as_nanos() as u64);
+                    let Ok(j) = serialise else {
                         continue;
                     };
                     let mut tcp: Option<Vec<u8>> = None;
@@ -831,15 +523,22 @@ fn serveur(
                         // de l'invité ne passe pas, l'instantané part par TCP
                         if !f.tcp_etat && j.len() <= 60_000 {
                             if let Some(a) = f.udp.filter(|a| a.port() != 0) {
-                                let _ = udp.send_to(&j, a);
+                                if let Ok(n) = udp.send_to(&j, a) {
+                                    stats.udp_envoye(n);
+                                    stats.message_envoye();
+                                }
                                 continue;
                             }
+                        }
+                        if j.len() > 60_000 {
+                            stats.etat_tcp_lourd();
                         }
                         if tcp.is_none() {
                             tcp = trame(&MessageHote::Etat(etat.clone())).ok();
                         }
                         if let Some(t) = &tcp {
                             f.buf_out.extend_from_slice(t);
+                            stats.message_envoye();
                         }
                     }
                 }
@@ -883,6 +582,7 @@ fn serveur(
                     }
                     Ok(n) => {
                         f.buf_in.extend_from_slice(&t[..n]);
+                        stats.tcp_recu(n);
                         occupe = true;
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
@@ -897,6 +597,7 @@ fn serveur(
                 match extraire_trame(&mut f.buf_in) {
                     Ok(Some(d)) => {
                         occupe = true;
+                        stats.message_recu();
                         if f.id.is_none() {
                             let Ok(b) = serde_json::from_slice::<Bonjour>(&d) else {
                                 erreur = true;
@@ -906,17 +607,30 @@ fn serveur(
                                 erreur = true;
                                 break;
                             }
+                            // version du protocole : refus clair avant toute attribution de place
+                            if b.proto != VERSION_PROTOCOLE {
+                                if let Ok(t) = trame(&MessageHote::Ferme {
+                                    raison: refus_version(VERSION_PROTOCOLE, b.proto),
+                                }) {
+                                    f.buf_out.extend_from_slice(&t);
+                                    stats.message_envoye();
+                                }
+                                erreur = true;
+                                break;
+                            }
                             let Some(id) = (1..MAX_JOUEURS).find(|i| libre[*i]) else {
                                 if let Ok(t) = trame(&MessageHote::Ferme {
                                     raison: "Partie complète (4 joueurs au maximum).".into(),
                                 }) {
                                     f.buf_out.extend_from_slice(&t);
+                                    stats.message_envoye();
                                 }
                                 erreur = true;
                                 break;
                             };
                             libre[id] = false;
                             f.id = Some(id as u8);
+                            stats.joueur_ajoute();
                             let propre: String =
                                 b.nom.chars().filter(|c| !c.is_control()).take(20).collect();
                             f.nom = if propre.trim().is_empty() {
@@ -932,11 +646,15 @@ fn serveur(
                             if let Some(id) = f.id {
                                 if let MessageInvite::Entree(e) = m {
                                     // repli TCP de l'entrée : l'UDP de cet invité ne passe pas
-                                    if e.id == id && entree_plus_recente(f, e.seq) {
+                                    let (eid, eseq) = (e.id(), e.seq());
+                                    if eid == id && entree_plus_recente(f, eseq) {
+                                        if !f.tcp_etat {
+                                            stats.repli_tcp();
+                                        }
                                         f.tcp_etat = true;
                                         let _ = evts.send(EvtHote::Entree {
                                             id,
-                                            entree: assainir_entree(e.entree),
+                                            entree: assainir_entree(e.into_entree()),
                                         });
                                     }
                                 } else {
@@ -961,6 +679,7 @@ fn serveur(
                     }
                     Ok(n) => {
                         f.buf_out.drain(..n);
+                        stats.tcp_envoye(n);
                         occupe = true;
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
@@ -980,6 +699,7 @@ fn serveur(
                 if (id as usize) < MAX_JOUEURS {
                     libre[id as usize] = true;
                 }
+                stats.joueur_retire();
                 let _ = evts.send(EvtHote::Deconnexion { id, nom: f.nom });
             }
             occupe = true;
@@ -989,23 +709,31 @@ fn serveur(
             match udp.recv_from(&mut tampon_udp) {
                 Ok((n, src)) => {
                     occupe = true;
+                    stats.udp_recu(n);
                     if &tampon_udp[..n] == MAGIE_DECOUVERTE {
+                        stats.message_recu();
                         if let Ok(j) = serde_json::to_vec(&AnnonceHote {
                             nom: nom.clone(),
                             port,
                         }) {
-                            let _ = udp.send_to(&j, src);
+                            if let Ok(m) = udp.send_to(&j, src) {
+                                stats.udp_envoye(m);
+                                stats.message_envoye();
+                            }
                         }
                     } else if let Ok(m) = serde_json::from_slice::<EntreeUdp>(&tampon_udp[..n]) {
+                        stats.message_recu();
                         // L'entrée doit venir de l'adresse IP TCP de l'invité. Son premier
                         // paquet UDP fixe son adresse réelle : derrière une box, le port
                         // annoncé n'est pas le port public, mais la boîte NAT accepte
                         // la réponse de l'hôte vers l'adresse d'où le paquet est parti.
                         let mut legitime = false;
                         let mut acceptee = false;
-                        if m.id != 0 {
+                        let mid = m.id();
+                        let mseq = m.seq();
+                        if mid != 0 {
                             if let Some(f) = clients.iter_mut().find(|f| {
-                                f.id == Some(m.id) && f.udp.is_some_and(|a| a.ip() == src.ip())
+                                f.id == Some(mid) && f.udp.is_some_and(|a| a.ip() == src.ip())
                             }) {
                                 if f.udp.is_some_and(|a| a.port() == 0) {
                                     f.udp = Some(src);
@@ -1014,14 +742,14 @@ fn serveur(
                                 if legitime {
                                     // l'UDP passe : on reprend les instantanés par UDP
                                     f.tcp_etat = false;
-                                    acceptee = entree_plus_recente(f, m.seq);
+                                    acceptee = entree_plus_recente(f, mseq);
                                 }
                             }
                         }
                         if legitime && acceptee {
                             let _ = evts.send(EvtHote::Entree {
-                                id: m.id,
-                                entree: assainir_entree(m.entree),
+                                id: mid,
+                                entree: assainir_entree(m.into_entree()),
                             });
                         }
                     }
@@ -1068,6 +796,8 @@ pub struct Invite {
     debut: Instant,
     /// instant (ms depuis `debut`) du dernier instantané reçu par UDP
     dernier_udp: Arc<AtomicU64>,
+    /// compteurs réseau de l'invité (lot P2), partagés avec le fil `fanal-invite`
+    pub stats: Arc<StatsReseau>,
 }
 
 impl Invite {
@@ -1085,6 +815,7 @@ impl Invite {
         let bonjour = Bonjour {
             nom: nom.trim().chars().take(20).collect(),
             udp: port_udp,
+            proto: VERSION_PROTOCOLE,
         };
         let t = trame(&bonjour)?;
         tcp.write_all(&t)
@@ -1096,9 +827,11 @@ impl Invite {
         let debut = Instant::now();
         let dernier_udp = Arc::new(AtomicU64::new(0));
         let suivi = dernier_udp.clone();
+        let stats = Arc::new(StatsReseau::new());
+        let stats_fil = stats.clone();
         std::thread::Builder::new()
             .name("fanal-invite".into())
-            .spawn(move || client(tcp, ecoute_udp, cible, rx, etx, debut, suivi))
+            .spawn(move || client(tcp, ecoute_udp, cible, rx, etx, debut, suivi, stats_fil))
             .map_err(|e| e.to_string())?;
         Ok(Invite {
             udp,
@@ -1109,14 +842,11 @@ impl Invite {
             seq: 0,
             debut,
             dernier_udp,
+            stats,
         })
     }
     fn entree(&mut self, id: u8, e: &EntreeJoueur) -> EntreeUdp {
-        let m = EntreeUdp {
-            id,
-            seq: self.seq,
-            entree: e.clone(),
-        };
+        let m = EntreeUdp::new(id, self.seq, e.clone());
         self.seq = self.seq.wrapping_add(1);
         m
     }
@@ -1131,7 +861,10 @@ impl Invite {
     pub fn envoyer_entree(&mut self, id: u8, e: &EntreeJoueur) {
         let m = self.entree(id, e);
         if let Ok(j) = serde_json::to_vec(&m) {
-            let _ = self.udp.send_to(&j, self.cible);
+            if let Ok(n) = self.udp.send_to(&j, self.cible) {
+                self.stats.udp_envoye(n);
+                self.stats.message_envoye();
+            }
         }
         if !self.udp_actif() {
             // repli TCP : les instantanés UDP de l'hôte n'arrivent pas (réseau filtré)
@@ -1157,6 +890,7 @@ fn client(
     evts: Sender<EvtInvite>,
     debut: Instant,
     dernier_udp: Arc<AtomicU64>,
+    stats: Arc<StatsReseau>,
 ) {
     let _ = udp.set_nonblocking(true);
     let mut buf = Vec::new();
@@ -1164,6 +898,8 @@ fn client(
     let mut tampon_tcp = [0u8; 8192];
     let mut tampon_udp = [0u8; 65536];
     let mut occupe = false;
+    // dernier tick d'instantané accepté, UDP et repli TCP confondus
+    let mut dernier_etat: Option<u32> = None;
     loop {
         // toutes les commandes en attente, sans bloquer : le repli TCP reste fluide
         loop {
@@ -1172,6 +908,7 @@ fn client(
                 Ok(CmdInvite::Envoyer(m)) => {
                     if let Ok(t) = trame(&m) {
                         buf_out.extend_from_slice(&t);
+                        stats.message_envoye();
                         occupe = true;
                     }
                 }
@@ -1187,6 +924,7 @@ fn client(
                 }
                 Ok(n) => {
                     buf_out.drain(..n);
+                    stats.tcp_envoye(n);
                     occupe = true;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
@@ -1206,6 +944,7 @@ fn client(
                 Ok(n) => {
                     occupe = true;
                     buf.extend_from_slice(&tampon_tcp[..n]);
+                    stats.tcp_recu(n);
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                 Err(e) => {
@@ -1218,13 +957,27 @@ fn client(
             match extraire_trame(&mut buf) {
                 Ok(Some(d)) => {
                     occupe = true;
-                    match serde_json::from_slice::<MessageHote>(&d) {
+                    stats.message_recu();
+                    // durée de désérialisation (lot P2) : seul `Etat` est compté
+                    let t_parse = Instant::now();
+                    let message = serde_json::from_slice::<MessageHote>(&d);
+                    let parse_ns = t_parse.elapsed().as_nanos() as u64;
+                    match message {
                         Ok(MessageHote::Bienvenue {
                             id,
                             meta,
                             modifs,
                             temps,
+                            proto,
                         }) => {
+                            // hôte d'une autre version (0 : hôte antérieur sans champ proto)
+                            if proto != VERSION_PROTOCOLE {
+                                let _ = evts.send(EvtInvite::Ferme(refus_version(
+                                    proto,
+                                    VERSION_PROTOCOLE,
+                                )));
+                                return;
+                            }
                             let _ = evts.send(EvtInvite::Bienvenue {
                                 id,
                                 meta,
@@ -1246,7 +999,14 @@ fn client(
                             return;
                         }
                         Ok(MessageHote::Etat(e)) => {
-                            let _ = evts.send(EvtInvite::Etat(e));
+                            match classer_instantane(dernier_etat, e.tick) {
+                                Some(genre) => stats.instantane_ignore(genre),
+                                None => {
+                                    dernier_etat = Some(e.tick);
+                                    stats.instantane_accepte(d.len(), parse_ns);
+                                    let _ = evts.send(EvtInvite::Etat(e));
+                                }
+                            }
                         }
                         Err(_) => {}
                     }
@@ -1263,13 +1023,26 @@ fn client(
             match udp.recv_from(&mut tampon_udp) {
                 Ok((n, src)) => {
                     occupe = true;
+                    stats.udp_recu(n);
                     // seuls les instantanés de l'hôte sont acceptés
                     if src != cible {
                         continue;
                     }
-                    if let Ok(e) = serde_json::from_slice::<EtatReseau>(&tampon_udp[..n]) {
+                    let t_deser = Instant::now();
+                    let etat = serde_json::from_slice::<EtatReseau>(&tampon_udp[..n]);
+                    let deser_ns = t_deser.elapsed().as_nanos() as u64;
+                    if let Ok(e) = etat {
+                        stats.message_recu();
                         dernier_udp.store(debut.elapsed().as_millis() as u64, Ordering::Relaxed);
-                        let _ = evts.send(EvtInvite::Etat(Box::new(e)));
+                        // un paquet UDP valide prouve que l'UDP passe, même s'il est obsolète
+                        match classer_instantane(dernier_etat, e.tick) {
+                            Some(genre) => stats.instantane_ignore(genre),
+                            None => {
+                                dernier_etat = Some(e.tick);
+                                stats.instantane_accepte(n, deser_ns);
+                                let _ = evts.send(EvtInvite::Etat(Box::new(e)));
+                            }
+                        }
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
@@ -1299,6 +1072,88 @@ mod tests {
         None
     }
 
+    /// Attend qu'une condition devienne vraie (compteurs mis à jour par un autre fil).
+    fn attendre_que(mut condition: impl FnMut() -> bool, delai: Duration) -> bool {
+        let fin = Instant::now() + delai;
+        while Instant::now() < fin {
+            if condition() {
+                return true;
+            }
+            sleep(Duration::from_millis(2));
+        }
+        condition()
+    }
+
+    #[test]
+    fn bienvenue_json_caracterise_sans_changer_le_format() {
+        let meta = Meta {
+            name: "Hote".into(),
+            seed: 9,
+            fresh: false,
+            ..Default::default()
+        };
+        let msg = MessageHote::Bienvenue {
+            id: 2,
+            meta: Box::new(meta),
+            modifs: vec![BlocReseau {
+                x: 1,
+                y: 2,
+                z: 3,
+                s: 4,
+            }],
+            temps: 12.5,
+            proto: VERSION_PROTOCOLE,
+        };
+        let json = serde_json::to_string(&msg).unwrap();
+        assert!(
+            json.starts_with(
+                r#"{"t":"Bienvenue","id":2,"meta":{"name":"Hote","seed":9,"creative":false,"#
+            ),
+            "début du message : {}",
+            &json[..json.len().min(120)]
+        );
+        assert!(
+            json.ends_with(r#","modifs":[{"x":1,"y":2,"z":3,"s":4}],"temps":12.5,"proto":2}"#),
+            "fin du message : {}",
+            &json[json.len().saturating_sub(120)..]
+        );
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v.as_object().unwrap().len(), 6, "six clés de variante");
+        let meta_v = v["meta"].as_object().unwrap();
+        assert_eq!(meta_v.len(), 52, "Meta complète dans Bienvenue");
+        assert_eq!(meta_v["name"], "Hote");
+        assert_eq!(meta_v["seed"], 9);
+        assert_eq!(meta_v["fresh"], false);
+        assert_eq!(meta_v["pvp"], true);
+        assert_eq!(v["modifs"], serde_json::json!([{"x":1,"y":2,"z":3,"s":4}]));
+        assert_eq!(v["temps"], 12.5);
+        assert_eq!(v["proto"], VERSION_PROTOCOLE);
+        assert_eq!(v["proto"], 2);
+        let relu: MessageHote = serde_json::from_str(&json).unwrap();
+        match &relu {
+            MessageHote::Bienvenue {
+                id,
+                meta,
+                modifs,
+                temps,
+                proto,
+            } => {
+                assert_eq!(*id, 2);
+                assert_eq!(*temps, 12.5);
+                assert_eq!(*proto, 2);
+                assert_eq!(meta.name, "Hote");
+                assert_eq!(meta.seed, 9);
+                assert_eq!(modifs.len(), 1);
+                assert_eq!(
+                    (modifs[0].x, modifs[0].y, modifs[0].z, modifs[0].s),
+                    (1, 2, 3, 4)
+                );
+            }
+            _ => panic!("Bienvenue attendu"),
+        }
+        assert_eq!(serde_json::to_string(&relu).unwrap(), json);
+    }
+
     #[test]
     fn conteneur_assaini_ou_refuse() {
         let mauvais = ConteneurReseau {
@@ -1306,7 +1161,10 @@ mod tests {
             coffre: Some(vec![Stack::new(crate::items::BAIES, 3), Stack::new(999, 1)]),
             fourneau: None,
         };
-        assert!(mauvais.assainir().is_none(), "objet inconnu refusé");
+        assert!(
+            assainir_conteneur(&mauvais).is_none(),
+            "objet inconnu refusé"
+        );
         let coffre = ConteneurReseau {
             pos: [1, 2, 3],
             coffre: Some(vec![
@@ -1315,7 +1173,7 @@ mod tests {
             ]),
             fourneau: None,
         };
-        let ch = coffre.assainir().unwrap().coffre.unwrap();
+        let ch = assainir_conteneur(&coffre).unwrap().coffre.unwrap();
         assert_eq!(ch.len(), 27, "coffre complété à 27 cases");
         assert_eq!(ch[0].n, 3);
         assert_eq!(ch[1].id, crate::blocks::PL_AUBIER as u16);
@@ -1324,19 +1182,25 @@ mod tests {
             coffre: Some(vec![Stack::default(); 28]),
             fourneau: None,
         };
-        assert!(trop.assainir().is_none());
+        assert!(assainir_conteneur(&trop).is_none());
         let deux = ConteneurReseau {
             pos: [0; 3],
             coffre: Some(vec![]),
             fourneau: Some(Furnace::default()),
         };
-        assert!(deux.assainir().is_none(), "un seul type de conteneur");
+        assert!(
+            assainir_conteneur(&deux).is_none(),
+            "un seul type de conteneur"
+        );
         let trop_pile = ConteneurReseau {
             pos: [0; 3],
             coffre: Some(vec![Stack::new(crate::items::BAIES, 65)]),
             fourneau: None,
         };
-        assert!(trop_pile.assainir().is_none(), "pile au-delà du maximum");
+        assert!(
+            assainir_conteneur(&trop_pile).is_none(),
+            "pile au-delà du maximum"
+        );
         let four = ConteneurReseau {
             pos: [4, 5, 6],
             coffre: None,
@@ -1351,7 +1215,7 @@ mod tests {
                 cook: 99.0,
             }),
         };
-        let f = four.assainir().unwrap().fourneau.unwrap();
+        let f = assainir_conteneur(&four).unwrap().fourneau.unwrap();
         assert!(f.burn <= f.burn_max && f.burn_max <= 1000.0 && f.cook <= crate::survie::COOK);
         assert_eq!(f.s[0].n, 7);
         let nan = ConteneurReseau {
@@ -1362,7 +1226,7 @@ mod tests {
                 ..Default::default()
             }),
         };
-        assert!(nan.assainir().is_none());
+        assert!(assainir_conteneur(&nan).is_none());
     }
 
     #[test]
@@ -1396,6 +1260,7 @@ mod tests {
         let t = trame(&Bonjour {
             nom: "Invite".into(),
             udp: port_inv,
+            proto: VERSION_PROTOCOLE,
         })
         .unwrap();
         tcp.write_all(&t).unwrap();
@@ -1407,7 +1272,7 @@ mod tests {
             }
         };
         let message = |seq: u32, entree: EntreeJoueur| {
-            serde_json::to_vec(&EntreeUdp { id, seq, entree }).unwrap()
+            serde_json::to_vec(&EntreeUdp::new(id, seq, entree)).unwrap()
         };
         let j = message(
             0,
@@ -1435,11 +1300,11 @@ mod tests {
             "une entrée d'une autre source doit être ignorée"
         );
         // bonne source, autre numéro : refusé
-        let autre = serde_json::to_vec(&EntreeUdp {
-            id: id.wrapping_add(1),
-            seq: 0,
-            entree: EntreeJoueur::default(),
-        })
+        let autre = serde_json::to_vec(&EntreeUdp::new(
+            id.wrapping_add(1),
+            0,
+            EntreeJoueur::default(),
+        ))
         .unwrap();
         inv.send_to(&autre, ("127.0.0.1", port)).unwrap();
         assert!(
@@ -1481,6 +1346,7 @@ mod tests {
             &trame(&Bonjour {
                 nom: "Box".into(),
                 udp: 1,
+                proto: VERSION_PROTOCOLE,
             })
             .unwrap(),
         )
@@ -1493,14 +1359,14 @@ mod tests {
             }
         };
         // le premier paquet UDP réel fixe l'adresse : l'entrée est acceptée
-        let j = serde_json::to_vec(&EntreeUdp {
+        let j = serde_json::to_vec(&EntreeUdp::new(
             id,
-            seq: 0,
-            entree: EntreeJoueur {
+            0,
+            EntreeJoueur {
                 avant: 1,
                 ..Default::default()
             },
-        })
+        ))
         .unwrap();
         inv.send_to(&j, ("127.0.0.1", port)).unwrap();
         let mut recu = false;
@@ -1547,6 +1413,7 @@ mod tests {
                 meta: Box::new(Meta::default()),
                 modifs: vec![],
                 temps: 0.0,
+                proto: VERSION_PROTOCOLE,
             },
         );
         let bienvenue = loop {
@@ -1571,12 +1438,7 @@ mod tests {
             "un instantané d'une autre source doit être ignoré"
         );
         // l'hôte ne connaît l'adresse UDP réelle de l'invité qu'après son premier paquet
-        let premier = serde_json::to_vec(&EntreeUdp {
-            id,
-            seq: 0,
-            entree: EntreeJoueur::default(),
-        })
-        .unwrap();
+        let premier = serde_json::to_vec(&EntreeUdp::new(id, 0, EntreeJoueur::default())).unwrap();
         inv.udp.send_to(&premier, ("127.0.0.1", port)).unwrap();
         sleep(Duration::from_millis(80));
         hote.envoyer_etat(&EtatReseau {
@@ -1610,6 +1472,7 @@ mod tests {
             &trame(&Bonjour {
                 nom: "Filtre".into(),
                 udp: 1,
+                proto: VERSION_PROTOCOLE,
             })
             .unwrap(),
         )
@@ -1623,14 +1486,14 @@ mod tests {
         };
         // l'invité envoie son entrée par TCP : elle est acceptée
         tcp.write_all(
-            &trame(&MessageInvite::Entree(EntreeUdp {
+            &trame(&MessageInvite::Entree(EntreeUdp::new(
                 id,
-                seq: 0,
-                entree: EntreeJoueur {
+                0,
+                EntreeJoueur {
                     avant: 1,
                     ..Default::default()
                 },
-            }))
+            )))
             .unwrap(),
         )
         .unwrap();
@@ -1673,14 +1536,14 @@ mod tests {
         let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
         udp.set_read_timeout(Some(Duration::from_millis(600)))
             .unwrap();
-        let j = serde_json::to_vec(&EntreeUdp {
+        let j = serde_json::to_vec(&EntreeUdp::new(
             id,
-            seq: 1,
-            entree: EntreeJoueur {
+            1,
+            EntreeJoueur {
                 avant: -1,
                 ..Default::default()
             },
-        })
+        ))
         .unwrap();
         udp.send_to(&j, ("127.0.0.1", port)).unwrap();
         let mut pin = false;
@@ -1715,6 +1578,7 @@ mod tests {
             &trame(&Bonjour {
                 nom: "Double".into(),
                 udp: 1,
+                proto: VERSION_PROTOCOLE,
             })
             .unwrap(),
         )
@@ -1728,28 +1592,28 @@ mod tests {
         };
         let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
         let envoi_udp = |seq: u32, regard: f32| {
-            let m = EntreeUdp {
+            let m = EntreeUdp::new(
                 id,
                 seq,
-                entree: EntreeJoueur {
+                EntreeJoueur {
                     regard: [regard, 0.0],
                     droite_pressee: true,
                     ..Default::default()
                 },
-            };
+            );
             udp.send_to(&serde_json::to_vec(&m).unwrap(), ("127.0.0.1", port))
                 .unwrap();
         };
         let mut envoi_tcp = |seq: u32, regard: f32| {
-            let m = MessageInvite::Entree(EntreeUdp {
+            let m = MessageInvite::Entree(EntreeUdp::new(
                 id,
                 seq,
-                entree: EntreeJoueur {
+                EntreeJoueur {
                     regard: [regard, 0.0],
                     droite_pressee: true,
                     ..Default::default()
                 },
-            });
+            ));
             tcp.write_all(&trame(&m).unwrap()).unwrap();
         };
         let compte = |attente: Duration| -> Vec<(f32, bool)> {
@@ -1789,33 +1653,571 @@ mod tests {
         drop(tcp);
     }
 
+    /// Lit la première trame TCP de l'hôte et la décode (délai maximal `delai`).
+    fn lire_message_hote(tcp: &mut TcpStream, delai: Duration) -> Option<MessageHote> {
+        let _ = tcp.set_read_timeout(Some(delai));
+        let mut buf = Vec::new();
+        let mut lu = [0u8; 4096];
+        let fin = Instant::now() + delai;
+        while Instant::now() < fin {
+            match tcp.read(&mut lu) {
+                Ok(0) => break,
+                Ok(n) => {
+                    buf.extend_from_slice(&lu[..n]);
+                    if let Ok(Some(d)) = extraire_trame(&mut buf) {
+                        return serde_json::from_slice::<MessageHote>(&d).ok();
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        None
+    }
+
     #[test]
-    fn fusion_des_entrees_garde_les_impulsions() {
-        let mut a = EntreeJoueur {
-            avant: 1,
-            saut_presse: true,
-            renaitre: true,
-            regard: [3.0, -1.0],
-            molette: 1.0,
-            case: 2,
-            ..Default::default()
-        };
-        let b = EntreeJoueur {
-            avant: 0,
-            gauche_pressee: true,
-            regard: [2.0, 4.0],
-            molette: 1.0,
-            case: -1,
-            ..Default::default()
-        };
-        a.fusionner(&b);
-        assert_eq!(a.avant, 0, "état tenu le plus récent");
+    fn version_protocole_incompatible_refusee() {
+        let hote = Hote::demarrer_nomme(0, "Essai").unwrap();
+        let port = hote.port;
+        // 1) client d'une version plus récente : refus clair, aucune place prise
+        let mut tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        tcp.write_all(
+            &trame(&Bonjour {
+                nom: "Futur".into(),
+                udp: 1,
+                proto: VERSION_PROTOCOLE + 1,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        match lire_message_hote(&mut tcp, Duration::from_secs(3)) {
+            Some(MessageHote::Ferme { raison }) => {
+                assert!(
+                    raison.contains("Version du protocole incompatible"),
+                    "raison claire attendue : {raison}"
+                );
+                assert!(
+                    raison.contains(&format!("serveur {VERSION_PROTOCOLE}")),
+                    "version du serveur dans la raison : {raison}"
+                );
+                assert!(
+                    raison.contains(&format!("client {}", VERSION_PROTOCOLE + 1)),
+                    "version du client dans la raison : {raison}"
+                );
+            }
+            Some(_) => panic!("un autre message que Ferme a été reçu"),
+            None => panic!("aucun refus reçu"),
+        }
         assert!(
-            a.saut_presse && a.gauche_pressee && a.renaitre,
-            "impulsions conservées"
+            attendre(&hote.evts, Duration::from_millis(250)).is_none(),
+            "un client d'une autre version n'est jamais annoncé à l'application"
         );
-        assert_eq!(a.regard, [5.0, 3.0], "regard cumulé");
-        assert_eq!(a.molette, 2.0);
-        assert_eq!(a.case, 2, "case conservée si la nouvelle n'en choisit pas");
+        // 2) client antérieur (v1.6) : Bonjour sans champ proto, comme sur le réseau
+        let mut ancien = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let j = br#"{"nom":"Ancien","udp":1}"#;
+        let mut t = (j.len() as u32).to_le_bytes().to_vec();
+        t.extend_from_slice(j);
+        ancien.write_all(&t).unwrap();
+        match lire_message_hote(&mut ancien, Duration::from_secs(3)) {
+            Some(MessageHote::Ferme { raison }) => {
+                assert!(
+                    raison.contains("Version du protocole incompatible"),
+                    "raison claire attendue pour un ancien client : {raison}"
+                );
+                assert!(
+                    raison.contains("client 0"),
+                    "version absente comptée comme 0 : {raison}"
+                );
+            }
+            Some(_) => panic!("un autre message que Ferme a été reçu"),
+            None => panic!("aucun refus reçu pour un client sans version"),
+        }
+        assert!(
+            attendre(&hote.evts, Duration::from_millis(250)).is_none(),
+            "un ancien client n'est jamais annoncé à l'application"
+        );
+        // 3) les refus n'ont pris aucune place : un client à la bonne version entre
+        let inv = Invite::connecter(&format!("127.0.0.1:{port}"), "Invite").unwrap();
+        let mut connecte = false;
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && !connecte {
+            if let Some(EvtHote::Connexion { .. }) =
+                attendre(&hote.evts, Duration::from_millis(100))
+            {
+                connecte = true;
+            }
+        }
+        assert!(
+            connecte,
+            "un client à la bonne version est accepté après les refus"
+        );
+        drop(inv);
+    }
+
+    #[test]
+    fn version_absente_comptee_comme_zero() {
+        // trames d'une version antérieure : les champs proto manquent
+        let b: Bonjour = serde_json::from_str(r#"{"nom":"Ancien","udp":7777}"#).unwrap();
+        assert_eq!(b.proto, 0, "Bonjour sans version = 0");
+        let meta = serde_json::to_value(Meta::default()).unwrap();
+        let j = serde_json::json!({
+            "t": "Bienvenue",
+            "id": 1,
+            "meta": meta,
+            "modifs": [],
+            "temps": 0.0,
+        });
+        match serde_json::from_value::<MessageHote>(j).unwrap() {
+            MessageHote::Bienvenue { proto, .. } => {
+                assert_eq!(proto, 0, "Bienvenue sans version = 0");
+            }
+            _ => panic!("Bienvenue attendu"),
+        }
+        // les trames émises par cette version portent toujours la version
+        let j = serde_json::to_value(Bonjour {
+            nom: "Nouveau".into(),
+            udp: 1,
+            proto: VERSION_PROTOCOLE,
+        })
+        .unwrap();
+        assert_eq!(
+            j["proto"], VERSION_PROTOCOLE,
+            "Bonjour émis avec sa version"
+        );
+    }
+
+    #[test]
+    fn bienvenue_sans_version_refusee() {
+        let hote = Hote::demarrer_nomme(0, "Essai").unwrap();
+        let port = hote.port;
+        let inv = Invite::connecter(&format!("127.0.0.1:{port}"), "Invite").unwrap();
+        let id = loop {
+            match attendre(&hote.evts, Duration::from_secs(3)) {
+                Some(EvtHote::Connexion { id, .. }) => break id,
+                Some(_) => continue,
+                None => panic!("connexion non reçue"),
+            }
+        };
+        // hôte antérieur : sa Bienvenue n'a pas de champ proto (version 0)
+        hote.envoyer(
+            Some(id),
+            &MessageHote::Bienvenue {
+                id,
+                meta: Box::new(Meta::default()),
+                modifs: vec![],
+                temps: 0.0,
+                proto: 0,
+            },
+        );
+        let mut ferme: Option<String> = None;
+        let mut bienvenue = false;
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && ferme.is_none() {
+            match inv.evts.try_recv() {
+                Ok(EvtInvite::Ferme(r)) => ferme = Some(r),
+                Ok(EvtInvite::Bienvenue { .. }) => bienvenue = true,
+                Ok(_) => {}
+                Err(_) => sleep(Duration::from_millis(2)),
+            }
+        }
+        assert!(
+            !bienvenue,
+            "aucune bienvenue n'est remontée pour un hôte d'une autre version"
+        );
+        let raison = ferme.expect("le client refuse un hôte d'une autre version");
+        assert!(
+            raison.contains("Version du protocole incompatible"),
+            "raison claire attendue : {raison}"
+        );
+        assert!(raison.contains("serveur 0"), "version de l'hôte : {raison}");
+        assert!(
+            raison.contains(&format!("client {VERSION_PROTOCOLE}")),
+            "version du client : {raison}"
+        );
+        drop(inv);
+    }
+
+    #[test]
+    fn instantane_obsolete_ou_en_double_ignore() {
+        let hote = Hote::demarrer_nomme(0, "Essai").unwrap();
+        let port = hote.port;
+        let inv = Invite::connecter(&format!("127.0.0.1:{port}"), "Invite").unwrap();
+        let id = loop {
+            match attendre(&hote.evts, Duration::from_secs(3)) {
+                Some(EvtHote::Connexion { id, .. }) => break id,
+                Some(_) => continue,
+                None => panic!("connexion non reçue"),
+            }
+        };
+        hote.envoyer(
+            Some(id),
+            &MessageHote::Bienvenue {
+                id,
+                meta: Box::new(Meta::default()),
+                modifs: vec![],
+                temps: 0.0,
+                proto: VERSION_PROTOCOLE,
+            },
+        );
+        let mut bienvenue = false;
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && !bienvenue {
+            if let Some(EvtInvite::Bienvenue { .. }) =
+                attendre(&inv.evts, Duration::from_millis(50))
+            {
+                bienvenue = true;
+            }
+        }
+        assert!(bienvenue, "accueil reçu");
+        // premier paquet UDP : l'hôte apprend l'adresse réelle de l'invité
+        let premier = serde_json::to_vec(&EntreeUdp::new(id, 0, EntreeJoueur::default())).unwrap();
+        inv.udp.send_to(&premier, ("127.0.0.1", port)).unwrap();
+        sleep(Duration::from_millis(80));
+        let etat = |tick: u32| EtatReseau {
+            tick,
+            ..Default::default()
+        };
+        let mut ticks: Vec<u32> = vec![];
+        let mut attendre_ticks = |n: usize, attente: Duration| {
+            let fin = Instant::now() + attente;
+            while Instant::now() < fin && ticks.len() < n {
+                match inv.evts.try_recv() {
+                    Ok(EvtInvite::Etat(e)) => ticks.push(e.tick),
+                    Ok(_) => {}
+                    Err(_) => sleep(Duration::from_millis(2)),
+                }
+            }
+        };
+        // UDP : tick 10 reçu, puis 9 en retard, 10 en double et 11
+        hote.envoyer_etat(&etat(10));
+        attendre_ticks(1, Duration::from_millis(400));
+        for t in [9, 10, 11] {
+            hote.envoyer_etat(&etat(t));
+        }
+        attendre_ticks(2, Duration::from_millis(400));
+        // TCP (repli ou envoi direct) : 10 et 11 obsolètes, 12 accepté
+        for t in [10, 11, 12] {
+            hote.envoyer(Some(id), &MessageHote::Etat(Box::new(etat(t))));
+        }
+        attendre_ticks(3, Duration::from_millis(400));
+        // doublon UDP du tick 12 déjà reçu par TCP, puis tick 13
+        hote.envoyer_etat(&etat(12));
+        hote.envoyer_etat(&etat(13));
+        attendre_ticks(4, Duration::from_millis(400));
+        assert_eq!(
+            ticks,
+            vec![10, 11, 12, 13],
+            "seuls les ticks strictement plus récents sont remontés"
+        );
+        drop(inv);
+    }
+
+    #[test]
+    fn statistiques_reseau_comptent_octets_instantanes_et_repli() {
+        let hote = Hote::demarrer_nomme(0, "Essai").unwrap();
+        let port = hote.port;
+        let inv = Invite::connecter(&format!("127.0.0.1:{port}"), "Invite").unwrap();
+        let id = loop {
+            match attendre(&hote.evts, Duration::from_secs(3)) {
+                Some(EvtHote::Connexion { id, .. }) => break id,
+                Some(_) => continue,
+                None => panic!("connexion non reçue"),
+            }
+        };
+        assert!(
+            attendre_que(
+                || hote.stats.resume().joueurs_connectes == 1,
+                Duration::from_secs(3)
+            ),
+            "un joueur connecté compté chez l'hôte"
+        );
+        hote.envoyer(
+            Some(id),
+            &MessageHote::Bienvenue {
+                id,
+                meta: Box::new(Meta::default()),
+                modifs: vec![],
+                temps: 0.0,
+                proto: VERSION_PROTOCOLE,
+            },
+        );
+        let mut bienvenue = false;
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && !bienvenue {
+            if let Some(EvtInvite::Bienvenue { .. }) =
+                attendre(&inv.evts, Duration::from_millis(50))
+            {
+                bienvenue = true;
+            }
+        }
+        assert!(bienvenue, "accueil reçu");
+        // premier paquet UDP : l'hôte apprend l'adresse réelle de l'invité
+        let premier = serde_json::to_vec(&EntreeUdp::new(id, 0, EntreeJoueur::default())).unwrap();
+        inv.udp.send_to(&premier, ("127.0.0.1", port)).unwrap();
+        sleep(Duration::from_millis(80));
+        // ticks 10 puis 11 (tailles différentes : 11 porte des phares)
+        let etat_11 = EtatReseau {
+            tick: 11,
+            phares: vec![[1, 2, 3]; 4],
+            ..Default::default()
+        };
+        hote.envoyer_etat(&EtatReseau {
+            tick: 10,
+            ..Default::default()
+        });
+        hote.envoyer_etat(&etat_11);
+        assert!(
+            attendre_que(
+                || inv.stats.resume().inst_acceptes == 2,
+                Duration::from_secs(3)
+            ),
+            "deux instantanés acceptés"
+        );
+        // doublon du tick 11 par UDP puis par TCP, tick 10 obsolète par TCP
+        hote.envoyer_etat(&EtatReseau {
+            tick: 11,
+            ..Default::default()
+        });
+        hote.envoyer(
+            Some(id),
+            &MessageHote::Etat(Box::new(EtatReseau {
+                tick: 11,
+                ..Default::default()
+            })),
+        );
+        hote.envoyer(
+            Some(id),
+            &MessageHote::Etat(Box::new(EtatReseau {
+                tick: 10,
+                ..Default::default()
+            })),
+        );
+        // tick 12 par TCP : accepté
+        hote.envoyer(
+            Some(id),
+            &MessageHote::Etat(Box::new(EtatReseau {
+                tick: 12,
+                ..Default::default()
+            })),
+        );
+        assert!(
+            attendre_que(
+                || inv.stats.resume().inst_acceptes == 3,
+                Duration::from_secs(3)
+            ),
+            "le tick 12 reçu par TCP est accepté"
+        );
+        // les trois messages rejetés (doublon UDP, doublon TCP, obsolète TCP) sont comptés ;
+        // l'ordre d'arrivée UDP/TCP décide lequel est un doublon ou un obsolète
+        let mut vu = (0u64, 0u64, 0u64);
+        let ok = attendre_que(
+            || {
+                let r = inv.stats.resume();
+                vu = (r.inst_doublons, r.inst_obsoletes, r.inst_acceptes);
+                r.inst_acceptes == 3 && r.inst_doublons + r.inst_obsoletes == 3
+            },
+            Duration::from_secs(3),
+        );
+        assert!(
+            ok,
+            "doublons et obsolète comptés : doublons={} obsoletes={} acceptes={}",
+            vu.0, vu.1, vu.2
+        );
+        let g = inv.stats.resume();
+        assert_eq!(g.inst_acceptes, 3);
+        assert!(
+            g.inst_doublons >= 1 && g.inst_obsoletes >= 1,
+            "doublons={} obsoletes={}",
+            g.inst_doublons,
+            g.inst_obsoletes
+        );
+        assert_eq!(g.deser_nb, 3, "désérialisation mesurée pour chaque accepté");
+        assert!(
+            g.udp_recus > 0 && g.tcp_recus > 0,
+            "octets UDP et TCP reçus"
+        );
+        assert_eq!(g.msg_recus, 7, "accueil, 3 instantanés UDP et 3 trames TCP");
+        assert!(g.inst_octets_min > 0 && g.inst_octets_max > g.inst_octets_min);
+        assert!(g.inst_octets_moyen >= g.inst_octets_min as f64);
+        assert!(g.inst_octets_moyen <= g.inst_octets_max as f64);
+        assert!(g.deser_ns_moyen > 0.0 && g.deser_ns_max > 0);
+        let h = hote.stats.resume();
+        assert!(h.tcp_recus > 0 && h.tcp_envoyes > 0, "octets TCP de l'hôte");
+        assert!(h.udp_envoyes > 0 && h.udp_recus > 0, "octets UDP de l'hôte");
+        assert!(h.udp_envoyes >= g.udp_envoyes, "instantanés UDP émis");
+        assert_eq!(h.serie_nb, 3, "trois instantanés sérialisés par l'hôte");
+        assert!(h.serie_ns_max > 0);
+        assert_eq!(h.msg_recus, 2, "Bonjour et première entrée UDP");
+        assert!(h.msg_envoyes >= 5, "messages émis : {}", h.msg_envoyes);
+        assert_eq!(h.joueurs_connectes, 1);
+        drop(inv);
+        assert!(
+            attendre_que(
+                || hote.stats.resume().joueurs_connectes == 0,
+                Duration::from_secs(3)
+            ),
+            "déconnexion comptée"
+        );
+        // repli UDP vers TCP : un client brut envoie ses entrées par TCP
+        let mut tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        tcp.write_all(
+            &trame(&Bonjour {
+                nom: "Repli".into(),
+                udp: 1,
+                proto: VERSION_PROTOCOLE,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let id2 = loop {
+            match attendre(&hote.evts, Duration::from_secs(3)) {
+                Some(EvtHote::Connexion { id, .. }) => break id,
+                Some(_) => continue,
+                None => panic!("connexion non reçue"),
+            }
+        };
+        for seq in 0..2u32 {
+            tcp.write_all(
+                &trame(&MessageInvite::Entree(EntreeUdp::new(
+                    id2,
+                    seq,
+                    EntreeJoueur {
+                        avant: 1,
+                        ..Default::default()
+                    },
+                )))
+                .unwrap(),
+            )
+            .unwrap();
+        }
+        assert!(
+            attendre_que(
+                || hote.stats.resume().replis_tcp == 1,
+                Duration::from_secs(3)
+            ),
+            "un repli UDP vers TCP compté"
+        );
+        sleep(Duration::from_millis(120));
+        assert_eq!(
+            hote.stats.resume().replis_tcp,
+            1,
+            "rester en repli ne recompte pas"
+        );
+        assert_eq!(hote.stats.resume().joueurs_connectes, 1);
+        drop(tcp);
+        assert!(
+            attendre_que(
+                || hote.stats.resume().joueurs_connectes == 0,
+                Duration::from_secs(3)
+            ),
+            "déconnexion du client en repli comptée"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests_entree_simulation {
+    use super::*;
+
+    #[test]
+    fn entree_joueur_depuis_commandes_et_retour() {
+        let c = EntreeSimulation {
+            avant: 1,
+            cote: -1,
+            saut: true,
+            saut_presse: true,
+            accroupi: true,
+            accroupi_presse: true,
+            courir: true,
+            gauche: true,
+            droite: false,
+            gauche_pressee: true,
+            droite_pressee: false,
+            milieu_presse: true,
+            molette: 1.0,
+            regard: [2.0, -3.0],
+            case: Some(4),
+            lacher: true,
+            allumer: true,
+            annuler: true,
+            forme: true,
+            vol: true,
+            barre: true,
+            amarrer: true,
+            sortir: true,
+        };
+        let e = entree_depuis_commandes(&c);
+        assert_eq!(e.avant, 1);
+        assert_eq!(e.cote, -1);
+        assert!(e.saut && e.saut_presse && e.accroupi && e.courir);
+        assert!(e.gauche && !e.droite && e.gauche_pressee && !e.droite_pressee);
+        assert!(e.milieu_presse);
+        assert_eq!(e.molette, 1.0);
+        assert_eq!(e.regard, [2.0, -3.0]);
+        assert_eq!(e.case, 4);
+        assert!(e.lacher && e.allumer && e.annuler && e.forme && e.vol);
+        assert!(!e.renaitre, "la renaissance reste gérée par l'appelant");
+        // retour : les actions absentes du protocole restent fausses
+        let r = entree_vers_commandes(&e);
+        assert_eq!(
+            r,
+            EntreeSimulation {
+                accroupi_presse: false,
+                barre: false,
+                amarrer: false,
+                sortir: false,
+                ..c
+            }
+        );
+    }
+
+    #[test]
+    fn entree_joueur_vers_commandes_borne_les_champs() {
+        // case par défaut 0 : même comportement que l'ancien vers_input (Digit1 pressé)
+        assert_eq!(EntreeJoueur::default().case, 0);
+        assert_eq!(
+            entree_vers_commandes(&EntreeJoueur::default()).case,
+            Some(0)
+        );
+        assert_eq!(
+            entree_vers_commandes(&EntreeJoueur {
+                case: -1,
+                ..Default::default()
+            })
+            .case,
+            None
+        );
+        let e = EntreeJoueur {
+            case: 9,
+            ..Default::default()
+        };
+        assert_eq!(
+            entree_vers_commandes(&e).case,
+            None,
+            "case hors bornes ignorée"
+        );
+        let e = EntreeJoueur {
+            case: 8,
+            ..Default::default()
+        };
+        assert_eq!(entree_vers_commandes(&e).case, Some(8));
+        // même règle que l'ancien vers_input : saut_presse n'agit que si le saut est tenu
+        let e = EntreeJoueur {
+            saut: false,
+            saut_presse: true,
+            ..Default::default()
+        };
+        assert!(!entree_vers_commandes(&e).saut_presse);
+        let e = EntreeJoueur {
+            saut: true,
+            saut_presse: true,
+            ..Default::default()
+        };
+        assert!(entree_vers_commandes(&e).saut_presse);
+        // depuis_commandes borne aussi la case
+        let c = EntreeSimulation {
+            case: Some(9),
+            ..Default::default()
+        };
+        assert_eq!(entree_depuis_commandes(&c).case, -1);
     }
 }

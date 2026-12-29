@@ -3,6 +3,7 @@
 //! et se coupe dès qu'un corps ou un bloc le traverse.
 use crate::blocks::{self, *};
 use crate::env;
+use crate::evenements_simulation::EvenementSimulation;
 use crate::game::Game;
 use crate::mobs::LAMPYRE;
 use crate::models;
@@ -15,15 +16,10 @@ use rustc_hash::FxHashMap;
 pub const PORTEE: i32 = 24;
 /// Lumière exigée dans le dos : une source voisine suffit, le reflet de son propre rayon non.
 pub const SEUIL: u8 = 11;
+/// Réexport temporaire : la fonction pure vit dans `geometrie` (lot P3.1-C4).
+pub use crate::geometrie::normale;
 /// Faces dans l'ordre des textures : +X -X +Y -Y +Z -Z.
-pub const SENS: [IVec3; 6] = [
-    IVec3::X,
-    IVec3::NEG_X,
-    IVec3::Y,
-    IVec3::NEG_Y,
-    IVec3::Z,
-    IVec3::NEG_Z,
-];
+pub use crate::geometrie::DIRECTIONS as SENS;
 
 /// Une case traversée par un rayon.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -56,17 +52,6 @@ pub fn vers(d: Vec3) -> u8 {
         (4, d.z)
     };
     i + (v < 0.0) as u8
-}
-/// Perpendiculaire à la plaque d'un miroir (non normée).
-pub fn normale(o: u8) -> IVec3 {
-    [
-        IVec3::new(1, 0, 1),
-        IVec3::new(1, 0, -1),
-        IVec3::new(0, 1, 1),
-        IVec3::new(0, 1, -1),
-        IVec3::new(1, 1, 0),
-        IVec3::new(-1, 1, 0),
-    ][(o as usize).min(5)]
 }
 /// Orientation d'un miroir posé en regardant vers `d` ; `haut` renvoie vers le ciel.
 pub fn pose(d: Vec3, haut: bool) -> u8 {
@@ -242,8 +227,11 @@ impl Game {
                     p.z,
                     state(LENTILLE, meta(s) & !8 | (on as u8) << 3),
                 );
-                self.sfx
-                    .push((Sfx::Phase, Some(p.as_dvec3() + DVec3::splat(0.5)), 0.5));
+                self.evenements.push(EvenementSimulation::son(
+                    Sfx::Phase,
+                    Some(p.as_dvec3() + DVec3::splat(0.5)),
+                    0.5,
+                ));
             }
             // cases que le rayon devrait tenir maintenant
             let want = if on { self.trace(p, d, true) } else { vec![] };

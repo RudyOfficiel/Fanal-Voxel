@@ -12,24 +12,9 @@ use std::sync::Arc;
 pub const SR: f32 = 44100.0;
 type Buf = Arc<Vec<f32>>;
 
-/// Décor sonore du moment, lissé par le mélangeur.
-#[derive(Clone, Copy, Default, Debug)]
-pub struct Mood {
-    pub day: f32,
-    pub wind: f32,
-    pub forest: f32,
-    pub water: f32,
-    pub cave: f32,
-    pub ink: f32,
-    pub under: f32,
-    pub volume: f32,
-    pub music: f32,
-    pub menu: f32,
-    pub danger: f32,
-    pub engine: f32,
-    pub bright: f32,
-    pub rain: f32,
-}
+/// Réexport temporaire (P3.1-E3-C2) du type neutre pour les chemins historiques
+/// `crate::audio::Mood` (`tools.rs`) ; le type vit dans `ambiance_simulation`.
+pub use crate::ambiance_simulation::Mood;
 pub enum Cmd {
     Play {
         buf: Buf,
@@ -1733,6 +1718,15 @@ impl Mixer {
     }
 }
 
+/// Nombre de sorties audio (flux cpal) ouvertes dans ce processus (lot P3).
+/// Vaut 0 pour un serveur headless.
+static SORTIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Nombre de sorties audio ouvertes dans ce processus (0 si aucun audio n'a été initialisé).
+pub fn sorties_ouvertes() -> u32 {
+    SORTIES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 impl Audio {
     /// Coquille silencieuse : la banque sera installée plus tard (écran de chargement).
     pub fn muet() -> Audio {
@@ -1795,6 +1789,7 @@ impl Audio {
             f => return Err(format!("format {f:?}").into()),
         };
         st.play()?;
+        SORTIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.tx = Some(tx);
         self._stream = Some(st);
         Ok(())
@@ -1907,4 +1902,21 @@ pub fn render(
     f.extend(data);
     std::fs::write(path, f)?;
     Ok((peak, rms))
+}
+
+#[cfg(test)]
+mod tests {
+    /// Le réexport historique et le type neutre sont le même type ; aucun périphérique
+    /// audio n'est ouvert par ce test.
+    #[test]
+    fn reexport_mood_est_le_type_neutre() {
+        let neutre = crate::ambiance_simulation::Mood {
+            day: 0.5,
+            ..Default::default()
+        };
+        let historique: crate::audio::Mood = neutre;
+        let retour: crate::ambiance_simulation::Mood = historique;
+        assert_eq!(retour.day, 0.5);
+        assert_eq!(historique.cave, 0.0);
+    }
 }

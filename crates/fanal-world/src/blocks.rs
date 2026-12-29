@@ -3,6 +3,9 @@
 //! Pour les blocs sculptables : forme (3 bits) | orientation (2 bits) | retourné (1 bit).
 use std::sync::OnceLock;
 
+// Identifiant sonore extrait dans `fanal-protocol` (P3.1-C3).
+pub use fanal_protocol::Snd;
+
 pub type State = u16;
 #[inline(always)]
 pub fn id(s: State) -> u8 {
@@ -72,21 +75,6 @@ pub enum Tool {
     Shovel,
     Sword,
 }
-#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
-pub enum Snd {
-    Stone,
-    Dirt,
-    Grass,
-    Sand,
-    Wood,
-    Leaf,
-    Glass,
-    Snow,
-    Wool,
-    Water,
-    Magic,
-}
-
 #[derive(Clone)]
 pub struct Block {
     pub name: &'static str,

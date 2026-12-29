@@ -1,9 +1,29 @@
 //! Cycle jour/nuit : astres, couleurs du ciel, marée d'encre.
+//!
+//! Module de simulation pur : il ne dépend ni du rendu ni du client. Le type `Sky`
+//! (couleurs et astres d'un instant) vit ici ; `render` le réexporte pour ses
+//! utilisateurs (`fanal::render::Sky` reste valable).
 use crate::noise::{lerp, smooth};
-use crate::render::Sky;
 use glam::Vec3;
 
 pub const DAY: f64 = 1200.0;
+
+/// Couleurs et astres du ciel à un instant donné (calculés par `sky`).
+#[derive(Clone, Copy)]
+pub struct Sky {
+    pub sun: Vec3,
+    pub light: Vec3,
+    pub light_col: Vec3,
+    pub zen: Vec3,
+    pub hor: Vec3,
+    pub glow: Vec3,
+    pub amb: Vec3,
+    pub night: f32,
+    pub fog: f32,
+    pub clouds: f32,
+    pub moon_phase: f32,
+    pub spin: f32,
+}
 
 /// Heure du jour 0..1 (0 = minuit, 0.25 = aube, 0.5 = midi).
 pub fn tod(time: f64) -> f32 {
@@ -118,4 +138,51 @@ pub fn ink(time: f64) -> (f32, f32) {
     // marées de vive-encre à la nouvelle lune
     let top = 79.0 + 9.0 * (1.0 - full);
     (lerp(64.0, top, up.min(1.0)), up.min(1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fige les valeurs du cycle jour/nuit relevées avant le déplacement de `Sky`
+    /// (lot P3.1-E1) : un changement de formule ou d'ordre de calcul les casse.
+    #[test]
+    fn ciel_et_maree_deterministes() {
+        let proche = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        let minuit = sky(0.0);
+        let midi = sky(DAY * 0.5);
+        assert!(proche(minuit.amb.x, 0.035543278) && proche(minuit.amb.y, 0.05331492));
+        assert!(proche(minuit.amb.z, 0.112553716));
+        assert_eq!(
+            (minuit.zen.x, minuit.zen.y, minuit.zen.z),
+            (0.006, 0.011, 0.034)
+        );
+        assert_eq!(
+            (minuit.hor.x, minuit.hor.y, minuit.hor.z),
+            (0.014, 0.027, 0.062)
+        );
+        assert!(proche(minuit.night, 1.0) && proche(minuit.fog, 0.0011));
+        assert!(proche(minuit.clouds, 0.04) && proche(minuit.moon_phase, 0.5625));
+        assert!(proche(minuit.spin, -std::f32::consts::FRAC_PI_2));
+        assert_eq!((midi.amb.x, midi.amb.y, midi.amb.z), (0.46, 0.6, 0.82));
+        assert_eq!((midi.zen.x, midi.zen.y, midi.zen.z), (0.05, 0.25, 0.7));
+        assert_eq!((midi.hor.x, midi.hor.y, midi.hor.z), (0.5, 0.74, 0.9));
+        assert_eq!(
+            (midi.light_col.x, midi.light_col.y, midi.light_col.z),
+            (2.72, 2.3, 1.74)
+        );
+        assert!(proche(midi.night, 0.0) && proche(midi.fog, 0.00078));
+        assert!(proche(midi.moon_phase, 0.625));
+        assert!(proche(midi.spin, std::f32::consts::FRAC_PI_2));
+        // mêmes valeurs huit jours plus tard : le cycle du ciel et de la lune est périodique
+        let lendemain = sky(DAY * 8.0);
+        assert!(proche(lendemain.amb.y, minuit.amb.y) && proche(lendemain.spin, minuit.spin));
+        let (n0, d0) = ink(0.0);
+        let (n1, d1) = ink(DAY * 0.85);
+        assert!(proche(n0, 79.342545) && proche(d0, 1.0));
+        assert!(proche(n1, 75.591896) && proche(d1, 0.67000514));
+        assert!(proche(tod(DAY * 0.25), 0.25));
+        assert_eq!(day(DAY * 2.5), 3);
+        assert!(proche(moon(DAY * 0.5), 0.625));
+    }
 }

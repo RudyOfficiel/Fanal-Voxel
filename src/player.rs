@@ -590,3 +590,75 @@ pub fn raycast(
         tm[i] += inv[i].abs();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raycast_touche_un_bloc_et_respecte_la_portee() {
+        let bloc = IVec3::new(0, 0, -2);
+        let get = |x: i32, y: i32, z: i32| {
+            if IVec3::new(x, y, z) == bloc {
+                ROCHE as u16
+            } else {
+                0
+            }
+        };
+        let solide = |s: State, _x: i32, _y: i32, _z: i32| s != 0;
+        let o = DVec3::new(0.5, 0.5, 0.5);
+        let dir = Vec3::new(0.0, 0.0, -1.0);
+        let h = raycast(o, dir, 5.0, false, &get, &solide).expect("bloc touché");
+        assert_eq!(h.pos, bloc);
+        assert_eq!(h.n, IVec3::new(0, 0, 1), "face d'entrée du rayon");
+        assert!((h.t - 1.5).abs() < 1e-5, "distance d'impact : {}", h.t);
+        assert!(
+            (h.at - Vec3::new(0.5, 0.5, 1.0)).length() < 1e-5,
+            "point d'impact local au bloc : {:?}",
+            h.at
+        );
+        assert_eq!(h.s, ROCHE as u16);
+        // Trop court : aucun impact.
+        assert!(raycast(o, dir, 1.0, false, &get, &solide).is_none());
+        // Vide : aucun impact.
+        let vide = |_x: i32, _y: i32, _z: i32| 0u16;
+        assert!(raycast(o, dir, 5.0, false, &vide, &solide).is_none());
+        // Bloc opposé au rayon : aucun impact.
+        assert!(raycast(o, Vec3::new(0.0, 0.0, 1.0), 5.0, false, &get, &solide).is_none());
+    }
+
+    #[test]
+    fn aabb_contact_decalage_et_elargissement() {
+        let base = Aabb::feet(DVec3::new(0.5, 0.0, 0.5), 0.3, 1.8);
+        assert_eq!(base.a, DVec3::new(0.2, 0.0, 0.2));
+        assert_eq!(base.b, DVec3::new(0.8, 1.8, 0.8));
+        let bloc = Aabb {
+            a: DVec3::new(1.0, 0.0, 0.0),
+            b: DVec3::new(2.0, 1.0, 1.0),
+        };
+        assert!(!base.hits(&bloc), "pas de contact à 0,2 bloc");
+        assert!(
+            base.grow(DVec3::splat(0.3)).hits(&bloc),
+            "la marge élargit la boîte jusqu'au bloc"
+        );
+        assert!(
+            !base.shift(DVec3::new(0.2, 0.0, 0.0)).hits(&bloc),
+            "contact exact sans chevauchement"
+        );
+        assert!(base.shift(DVec3::new(0.3, 0.0, 0.0)).hits(&bloc));
+        assert!(!base.shift(DVec3::new(1.8, 0.0, 0.0)).hits(&bloc));
+        let cube = Aabb {
+            a: DVec3::new(0.0, 0.0, 0.0),
+            b: DVec3::new(1.0, 1.0, 1.0),
+        };
+        assert!(base.hits(&cube), "pieds dans le bloc");
+        assert!(
+            !Aabb::feet(DVec3::new(0.5, 1.0, 0.5), 0.3, 1.8).hits(&cube),
+            "pieds posés sur le bloc : pas de chevauchement"
+        );
+        assert!(
+            !base.shift(DVec3::new(0.0, 1.0, 0.0)).hits(&cube),
+            "contact par le dessus sans chevauchement"
+        );
+    }
+}

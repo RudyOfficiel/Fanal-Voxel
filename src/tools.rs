@@ -60,6 +60,10 @@ pub fn settle(r: &mut Renderer, a: &mut App, w: u32, h: u32, max: f32) -> bool {
 
 pub fn run(args: &[String]) -> i32 {
     let o = Opt(args);
+    // bancs de performance P2 : aucun moteur de rendu, aucun GPU
+    if o.has("--bench") {
+        return crate::bench::run(args);
+    }
     let size = o.nums("--size").unwrap_or(vec![1920.0, 1080.0]);
     let (w, h) = (size[0] as u32, size[1] as u32);
     let inst = Renderer::instance();

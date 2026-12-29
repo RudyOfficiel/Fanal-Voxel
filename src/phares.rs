@@ -23,7 +23,7 @@ impl Game {
         let c = if k == 0 {
             vec![items::Stack::default(); 27]
         } else {
-            ruins::loot(self.meta.seed, [p.x, p.y, p.z], k)
+            crate::butin::loot(self.meta.seed, [p.x, p.y, p.z], k)
         };
         self.chests.insert(key(p), c);
     }

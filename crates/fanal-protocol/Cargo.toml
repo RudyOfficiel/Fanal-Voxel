@@ -1,0 +1,11 @@
+[package]
+name = "fanal-protocol"
+version = "0.1.0"
+edition = "2021"
+description = "Noyau réseau autonome de FANAL : constantes, blocs, entrées, entités, panneaux, instantanés et trames"
+license = "MIT"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

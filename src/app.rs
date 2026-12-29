@@ -184,8 +184,9 @@ pub enum Screen {
 }
 /// Mode photo : l'œil quitte le corps, le monde retient son souffle.
 /// Session réseau locale en cours : serveur (hôte) ou client (invité).
+/// L'hôte est une `SessionHote` (lot P3) : même orchestration que le serveur dédié.
 pub enum Session {
-    Hote(crate::reseau::Hote),
+    Hote(crate::session::SessionHote),
     Invite(crate::reseau::Invite),
 }
 
@@ -250,7 +251,7 @@ pub struct App {
     pub apply: bool,
     pub bag: crate::inv::BagUi,
     pub audio: crate::audio::Audio,
-    mood: crate::audio::Mood,
+    mood: crate::ambiance_simulation::Mood,
     mood_t: f32,
     /// écran de chargement en cours (lancement, création, ouverture)
     pub chargement: Option<Chargement>,
@@ -259,8 +260,6 @@ pub struct App {
     son: bool,
     /// session réseau locale en cours (hôte ou invité)
     pub reseau: Option<Session>,
-    /// entrées reçues des invités, à transmettre au tour suivant de l'hôte
-    entrees_reseau: Vec<(usize, crate::reseau::EntreeJoueur)>,
     /// choix du monde dans l'écran Héberger (0 = nouveau monde)
     choix_hote: usize,
     /// adresse saisie dans l'écran Rejoindre
@@ -273,14 +272,10 @@ pub struct App {
     id_invite: u8,
     /// port à écouter après l'écran de chargement (hébergement depuis l'interface)
     heberger_apres: Option<u16>,
-    /// temps écoulé depuis le dernier envoi d'un état de l'hôte
-    net_t: f32,
     /// dernière référence connue de l'état local de l'invité (reçue de l'hôte ou envoyée)
     reference_invite: Option<crate::reseau::EtatLocalInvite>,
     /// numéro croissant des états locaux de l'invité
     seq_envoi_invite: u32,
-    /// signature de la géométrie des néfs déjà envoyée par l'hôte
-    nefs_envoyees: Vec<u8>,
     /// option PVP cochée dans l'écran « Héberger » (activée par défaut)
     pub pvp_hote: bool,
     /// adresse publique du serveur (IP de la box et port), connue après UPnP
@@ -340,17 +335,14 @@ impl App {
             banque: None,
             son: false,
             reseau: None,
-            entrees_reseau: vec![],
             choix_hote: 0,
             adresse_invite: format!("127.0.0.1:{}", crate::reseau::PORT_DEFAUT),
             port_hote: crate::reseau::PORT_DEFAUT,
             multi_msg: None,
             id_invite: 0,
             heberger_apres: None,
-            net_t: 0.0,
             reference_invite: None,
             seq_envoi_invite: 0,
-            nefs_envoyees: vec![],
             pvp_hote: true,
             adresse_publique: None,
             renaissance_invite: 0.0,
@@ -398,6 +390,7 @@ impl App {
         g.pl.pos.y += 13.0;
         g.pl.pitch = -0.08;
         g.freeze_time = true;
+        g.libelles = crate::touches::libelles_commandes();
         self.game = Some(g);
         self.chargement = None;
         self.screen = Screen::Title;
@@ -458,7 +451,8 @@ impl App {
             self.vues[k] = Some(p.clone());
         }
     }
-    pub fn play(&mut self, g: Game) {
+    pub fn play(&mut self, mut g: Game) {
+        g.libelles = crate::touches::libelles_commandes();
         self.game = Some(g);
         self.chargement = None;
         self.screen = Screen::Play;
@@ -479,13 +473,10 @@ impl App {
     /// Ferme la session réseau locale (serveur ou client) sans toucher au monde.
     fn fermer_reseau(&mut self) {
         self.reseau = None;
-        self.entrees_reseau.clear();
         self.heberger_apres = None;
         self.id_invite = 0;
-        self.net_t = 0.0;
         self.reference_invite = None;
         self.seq_envoi_invite = 0;
-        self.nefs_envoyees.clear();
         self.adresse_publique = None;
         self.renaissance_invite = 0.0;
     }
@@ -517,7 +508,7 @@ impl App {
             seq: 0,
             inv: g.inv.clone(),
             equipped: g.equipped,
-            open: crate::reseau::PanneauReseau::depuis(g.open),
+            open: crate::reseau::panneau_depuis_open(g.open),
             conteneur,
         }
     }
@@ -577,15 +568,17 @@ impl App {
         if let Some(g) = &mut self.game {
             let (s, c) = g.pl.yaw.sin_cos();
             let e = g.pl.eye(1.0);
-            for (f, at, v) in std::mem::take(&mut g.sfx) {
+            for ev in std::mem::take(&mut g.evenements) {
+                let Some(son) = ev.comme_son() else { continue };
                 if menu {
                     continue;
                 }
-                let rel = at.map(|p| {
+                let rel = son.position.map(|p| {
                     let d = (p - e).as_vec3();
                     glam::Vec3::new(d.x * c - d.z * s, d.y, d.x * s + d.z * c)
                 });
-                self.audio.play(f, rel, v, 0.5 * self.mood.cave);
+                self.audio
+                    .play(son.son, rel, son.volume, 0.5 * self.mood.cave);
             }
         }
         self.mood_t -= dt;
@@ -593,7 +586,7 @@ impl App {
             self.mood_t = 0.1;
             let mut m = self.game.as_ref().map_or(Default::default(), |g| g.mood());
             if menu {
-                m = crate::audio::Mood {
+                m = crate::ambiance_simulation::Mood {
                     day: 0.7,
                     wind: 0.10,
                     menu: 1.0,
@@ -652,7 +645,11 @@ impl App {
             self.photo_fin();
         }
         let photo = self.photo_step(inp, dt);
-        crate::touches::publier(&self.set.touches);
+        if crate::touches::publier(&self.set.touches) {
+            if let Some(g) = &mut self.game {
+                g.libelles = crate::touches::libelles_commandes();
+            }
+        }
         // --- sac et panneaux
         let mut toggled = photo;
         if self.screen != Screen::Keys {
@@ -665,6 +662,9 @@ impl App {
             } else if !crate::touches::fixe(k) {
                 crate::touches::lier(&mut self.set.touches, crate::touches::ACTIONS[i].0, k, n);
                 self.set.store();
+                if let Some(g) = &mut self.game {
+                    g.libelles = crate::touches::libelles_commandes();
+                }
                 self.saisie = None;
             }
         }
@@ -796,48 +796,17 @@ impl App {
         let sens = 0.0021 * self.set.sens;
         let role = g.role;
         let mut sess = self.reseau.take();
-        let entrees = std::mem::take(&mut self.entrees_reseau);
+        // frontière client/simulation : les entrées winit sont traduites une fois par
+        // image en intentions neutres (aucune allocation, pas de type winit côté Game).
+        let cmd_jeu = inp_jeu.map(|i| i.commandes());
         match role {
             crate::reseau::RoleJeu::Hote => {
-                // l'hôte fait autorité : pas fixe, entrées des invités, puis envoi des changements
-                g.update_hote(inp_jeu, dt_jeu, sens, &entrees);
-                if let Some(Session::Hote(h)) = sess.as_ref() {
-                    let blocs: Vec<crate::reseau::BlocReseau> = g
-                        .world
-                        .journal
-                        .drain(..)
-                        .map(|(x, y, z, s)| crate::reseau::BlocReseau { x, y, z, s })
-                        .collect();
-                    if !blocs.is_empty() {
-                        if blocs.len() == 1 {
-                            h.envoyer(None, &crate::reseau::MessageHote::Bloc(blocs[0]));
-                        } else {
-                            h.envoyer(None, &crate::reseau::MessageHote::Blocs { blocs });
-                        }
-                    }
-                    // géométrie des néfs : renvoyée en TCP seulement quand elle change
-                    let nefs: Vec<crate::nef::NefS> = g.nefs.iter().map(|n| n.store()).collect();
-                    let signature = serde_json::to_vec(
-                        &nefs
-                            .iter()
-                            .map(|s| {
-                                let mut c = s.clone();
-                                c.pos = [0.0; 3];
-                                c
-                            })
-                            .collect::<Vec<_>>(),
-                    )
-                    .unwrap_or_default();
-                    if signature != self.nefs_envoyees {
-                        self.nefs_envoyees = signature;
-                        h.envoyer(None, &crate::reseau::MessageHote::Nefs { nefs });
-                    }
-                    self.net_t += dt;
-                    if self.net_t >= 0.033 {
-                        self.net_t = 0.0;
-                        h.envoyer_etat(&g.etat_reseau());
-                    }
+                // l'hôte fait autorité : pas fixe, entrées des invités, puis envoi des changements.
+                // La même orchestration sert au client (SessionHote) et au serveur dédié.
+                if let Some(Session::Hote(s)) = sess.as_mut() {
+                    s.tick(g, cmd_jeu.as_ref(), dt_jeu, dt, sens);
                 } else {
+                    g.update_hote(cmd_jeu.as_ref(), dt_jeu, sens, &[]);
                     g.world.journal.clear();
                 }
             }
@@ -845,10 +814,9 @@ impl App {
                 // l'invité n'a pas d'autorité : il lit l'hôte et envoie ses entrées
                 g.update_invite(dt_jeu);
                 if let Some(Session::Invite(inv)) = sess.as_mut() {
-                    let mut e = if inp_jeu.is_some() {
-                        crate::reseau::EntreeJoueur::depuis_input(inp)
-                    } else {
-                        crate::reseau::EntreeJoueur::default()
+                    let mut e = match &cmd_jeu {
+                        Some(c) => crate::reseau::entree_depuis_commandes(c),
+                        None => crate::reseau::EntreeJoueur::default(),
                     };
                     e.renaitre = self.renaissance_invite > 0.0 && g.hp <= 0.0;
                     self.renaissance_invite = (self.renaissance_invite - dt).max(0.0);
@@ -856,7 +824,7 @@ impl App {
                 }
             }
             crate::reseau::RoleJeu::Solo => {
-                g.update(inp_jeu, dt_jeu, sens);
+                g.update(cmd_jeu.as_ref(), dt_jeu, sens);
             }
         }
         self.reseau = sess;
@@ -1957,7 +1925,8 @@ impl App {
     ) {
         self.photo = None;
         self.vue = false;
-        let g = Game::create_opts(nom, graine, creatif, self.set.radius, o);
+        let mut g = Game::create_opts(nom, graine, creatif, self.set.radius, o);
+        g.libelles = crate::touches::libelles_commandes();
         self.game = Some(g);
         self.chargement = Some(Chargement::monde(But::Creation, nom));
         self.screen = Screen::Loading;
@@ -1969,7 +1938,8 @@ impl App {
         let nom = m.name.clone();
         self.photo = None;
         self.vue = false;
-        let g = Game::open(Some(p), m, self.set.radius);
+        let mut g = Game::open(Some(p), m, self.set.radius);
+        g.libelles = crate::touches::libelles_commandes();
         self.game = Some(g);
         self.chargement = Some(Chargement::monde(But::Ouverture, &nom));
         self.screen = Screen::Loading;
@@ -2124,36 +2094,21 @@ impl App {
     /// Le port 0 choisit un port libre (utile aux scénarios).
     pub fn heberger(&mut self, mut g: Game, port: u16) -> Result<u16, String> {
         let nom = g.meta.name.clone();
-        let h = crate::reseau::Hote::demarrer_nomme(port, &nom)?;
-        let p = h.port;
-        let adresse = h.adresse.clone();
-        g.role = crate::reseau::RoleJeu::Hote;
-        // l'option PVP cochée à la création du serveur s'applique au monde hébergé
-        g.meta.pvp = self.pvp_hote;
-        g.noms.resize(g.joueurs.len().max(1), String::new());
-        if g.noms[0].is_empty() {
-            g.noms[0] = "Joueur 1".into();
-        }
+        g.libelles = crate::touches::libelles_commandes();
+        // démarrage et configuration de l'hôte : logique partagée avec `fanal-server`
+        let s = crate::session::SessionHote::demarrer(&mut g, port, &nom, self.pvp_hote)?;
+        let p = s.hote.port;
         self.adresse_publique = None;
         self.renaissance_invite = 0.0;
-        g.world.journaliser = true;
-        g.world.journal.clear();
-        g.absents.resize(g.joueurs.len(), false);
-        g.entrees_distantes.clear();
-        g.entrees_distantes.resize(g.joueurs.len(), None);
-        g.say(format!("Serveur local : {adresse}"));
-        self.reseau = Some(Session::Hote(h));
-        self.entrees_reseau.clear();
+        self.reseau = Some(Session::Hote(s));
         self.game = Some(g);
         self.chargement = None;
         self.screen = Screen::Play;
         self.hud = true;
         self.want_grab = true;
         self.multi_msg = None;
-        self.net_t = 0.0;
         self.reference_invite = None;
         self.seq_envoi_invite = 0;
-        self.nefs_envoyees.clear();
         Ok(p)
     }
 
@@ -2161,7 +2116,7 @@ impl App {
     /// puis démarrera le serveur à la fin de l'écran de chargement.
     fn lancer_hebergement(&mut self) {
         let choix = self.choix_hote.min(self.worlds.len());
-        let (g, nom, but) = if choix == 0 {
+        let (mut g, nom, but) = if choix == 0 {
             (
                 Game::create("Monde hébergé", "", false, self.set.radius),
                 "Monde hébergé".to_string(),
@@ -2175,6 +2130,7 @@ impl App {
         self.photo = None;
         self.vue = false;
         self.heberger_apres = Some(self.port_hote);
+        g.libelles = crate::touches::libelles_commandes();
         self.game = Some(g);
         self.chargement = Some(Chargement::monde(but, &nom));
         self.screen = Screen::Loading;
@@ -2208,6 +2164,7 @@ impl App {
         self.vue = false;
         let nom = meta.name.clone();
         let mut g = Game::open(None, meta, self.set.radius);
+        g.libelles = crate::touches::libelles_commandes();
         g.role = crate::reseau::RoleJeu::Invite;
         g.local = id as usize;
         g.assurer_joueur(id as usize);
@@ -2238,98 +2195,12 @@ impl App {
         };
         let mut fermer = false;
         match &mut sess {
-            Session::Hote(h) => {
-                // résultat de l'ouverture automatique du port sur la box
-                let recu = h.upnp.as_ref().and_then(|rx| rx.try_recv().ok());
-                if recu.is_some() {
-                    h.upnp = None;
+            Session::Hote(s) => {
+                // accueil, entrées, états locaux, déconnexions et UPnP : logique partagée
+                if let Some(g) = self.game.as_mut() {
+                    s.evenements(g);
                 }
-                if let Some(r) = recu {
-                    let port = h.port;
-                    if let Some(ip) = &r.ip_publique {
-                        self.adresse_publique = Some(format!("{ip}:{port}"));
-                    }
-                    if let Some(g) = self.game.as_mut() {
-                        let msg = match (&r.ip_publique, r.port_ouvert) {
-                            (Some(ip), true) => format!(
-                                "Ouvert sur Internet : {ip}:{port} (UPnP)."
-                            ),
-                            (Some(ip), false) => format!(
-                                "IP publique : {ip}:{port} — ouvrez le port {port} TCP et UDP sur la box (UPnP indisponible)."
-                            ),
-                            (None, _) => format!(
-                                "Internet : ouvrez le port {port} TCP et UDP sur la box (UPnP indisponible)."
-                            ),
-                        };
-                        g.say_duree(msg, 12.0);
-                    }
-                }
-                while let Ok(evt) = h.evts.try_recv() {
-                    match evt {
-                        crate::reseau::EvtHote::Connexion { id, nom } => {
-                            if let Some(g) = self.game.as_mut() {
-                                if g.role != crate::reseau::RoleJeu::Hote {
-                                    continue;
-                                }
-                                g.assurer_joueur(id as usize);
-                                if g.noms.len() <= id as usize {
-                                    g.noms.resize(id as usize + 1, String::new());
-                                }
-                                g.noms[id as usize] = nom.clone();
-                                let mut meta = g.meta.clone();
-                                meta.fresh = false;
-                                let modifs = g.blocs_modifies();
-                                let msg = crate::reseau::MessageHote::Bienvenue {
-                                    id,
-                                    meta: Box::new(meta),
-                                    modifs,
-                                    temps: g.time,
-                                };
-                                h.envoyer(Some(id), &msg);
-                                let nefs: Vec<crate::nef::NefS> =
-                                    g.nefs.iter().map(|n| n.store()).collect();
-                                h.envoyer(Some(id), &crate::reseau::MessageHote::Nefs { nefs });
-                                if !h.joueurs.iter().any(|(j, _)| *j == id) {
-                                    h.joueurs.push((id, nom.clone()));
-                                }
-                                g.say(format!("{nom} rejoint la partie."));
-                            }
-                        }
-                        crate::reseau::EvtHote::Entree { id, entree } => {
-                            if let Some((_, last)) = self
-                                .entrees_reseau
-                                .iter_mut()
-                                .find(|(j, _)| *j == id as usize)
-                            {
-                                last.fusionner(&entree);
-                            } else {
-                                self.entrees_reseau.push((id as usize, entree));
-                            }
-                        }
-                        crate::reseau::EvtHote::Message { id, msg } => {
-                            if let Some(g) = self.game.as_mut() {
-                                if g.role == crate::reseau::RoleJeu::Hote {
-                                    match msg {
-                                        crate::reseau::MessageInvite::EtatLocal(etat) => {
-                                            g.appliquer_etat_local(id as usize, &etat);
-                                        }
-                                        // les entrées de repli TCP arrivent déjà par EvtHote::Entree
-                                        crate::reseau::MessageInvite::Entree(_) => {}
-                                    }
-                                }
-                            }
-                        }
-                        crate::reseau::EvtHote::Deconnexion { id, nom } => {
-                            h.joueurs.retain(|(j, _)| *j != id);
-                            if let Some(g) = self.game.as_mut() {
-                                g.retirer_joueur_reseau(id as usize);
-                                if g.role == crate::reseau::RoleJeu::Hote {
-                                    g.say(format!("{nom} a quitté la partie."));
-                                }
-                            }
-                        }
-                    }
-                }
+                self.adresse_publique = s.adresse_publique.clone();
             }
             Session::Invite(inv) => {
                 while let Ok(evt) = inv.evts.try_recv() {

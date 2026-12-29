@@ -1,0 +1,21 @@
+[package]
+name = "fanal-world"
+version = "0.1.0"
+edition = "2021"
+description = "Monde voxel autonome de FANAL : blocs, génération, maillage CPU, régions et colonnes"
+license = "MIT"
+authors = ["Rudy Gimenez <rudy.gimenez.perso@gmail.com>"]
+repository = "https://github.com/RudyOfficiel/Fanal-Voxel"
+publish = false
+
+[dependencies]
+fanal-protocol = { path = "../fanal-protocol" }
+bytemuck = { version = "1", features = ["derive"] }
+flate2 = "1"
+glam = { version = "0.29", features = ["bytemuck"] }
+rustc-hash = "2"
+
+[lints.clippy]
+# Même règle que le paquet racine : le maillage reçoit beaucoup de paramètres liés
+# (positions, tailles, drapeaux) ; un struct intermédiaire n'aide pas la lecture.
+too_many_arguments = "allow"

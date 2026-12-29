@@ -1,8 +1,9 @@
 //! Une partie en cours : règles, interactions, construction de l'image.
 use crate::blocks::{self, *};
+use crate::entree_simulation::{CommandeJeu, EntreeSimulation, LibellesCommandes};
 use crate::env;
+use crate::evenements_simulation::EvenementSimulation;
 use crate::gen::{seed_from, CS, H};
-use crate::input::Input;
 use crate::items::{self, Stack};
 use crate::joueur::Joueur;
 use crate::models;
@@ -11,112 +12,20 @@ use crate::player::*;
 use crate::render::{Camera, EInst, Frame, Renderer, EV};
 use crate::reseau::{
     BlocReseau, ConteneurReseau, DardReseau, DropReseau, EntreeJoueur, EtatJoueur, EtatLocalInvite,
-    EtatReseau, NefReseau, PanneauReseau, RoleJeu,
+    EtatReseau, NefReseau, RoleJeu,
 };
 use crate::save::{root, Store};
+use crate::stats::StatsSim;
 use crate::survie::*;
 use crate::world::{li, Stage, World};
 use glam::{DVec3, IVec3, Mat4, Vec3, Vec4};
 use rustc_hash::{FxHashMap, FxHashSet};
-use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use winit::keyboard::KeyCode as K;
+use std::time::Instant;
 
-#[derive(Serialize, Deserialize, Clone)]
-#[serde(default)]
-pub struct Meta {
-    pub name: String,
-    pub seed: u32,
-    pub creative: bool,
-    pub time: f64,
-    pub pos: [f64; 3],
-    pub yaw: f32,
-    pub pitch: f32,
-    pub inv: Vec<Stack>,
-    pub sel: usize,
-    pub spawn: [f64; 3],
-    pub fresh: bool,
-    pub version: String,
-    pub played: f64,
-    pub hp: f32,
-    pub food: f32,
-    pub equipped: [Stack; 2],
-    pub drops: Vec<Drop>,
-    pub chests: Vec<((i32, i32, i32), Vec<Stack>)>,
-    pub furnaces: Vec<((i32, i32, i32), Furnace)>,
-    pub dusk_day: u32,
-    pub deaths: u32,
-    pub lit: bool,
-    pub mobs: Vec<Beast>,
-    pub phares: Vec<[i32; 3]>,
-    pub seen: Vec<[i32; 3]>,
-    pub tips: u8,
-    pub nefs: Vec<crate::nef::NefS>,
-    pub goals: u32,
-    pub flags: u32,
-    pub lieux: Vec<([i32; 3], u8)>,
-    pub vu: rustc_hash::FxHashSet<(i16, i16)>,
-    /// lumières que le Léviathan garde encore
-    pub levi: [f32; 5],
-    pub aubes: Vec<[i32; 3]>,
-    /// hameaux rallumés, et échanges du jour (hameau, métier, offre, jour, nombre)
-    #[serde(default)]
-    pub habites: Vec<[i32; 3]>,
-    /// lanternes célestes en vol
-    #[serde(default)]
-    pub celestes: Vec<crate::celeste::Celeste>,
-    /// réparation des hameaux : lieu, pierres remises, heure de la dernière
-    #[serde(default)]
-    pub chantiers: Vec<([i32; 3], u32, f64)>,
-    #[serde(default)]
-    pub troc: Vec<([i32; 3], u8, u8, u32, u8)>,
-    /// barques à flot (position, cap)
-    #[serde(default)]
-    pub barques: Vec<([f64; 3], f32)>,
-    /// lentilles et veilleuses posées
-    #[serde(default)]
-    pub optiques: Vec<[i32; 3]>,
-    pub equerres: Vec<[i32; 3]>,
-    pub braises: Vec<([i32; 3], f32)>,
-    /// balises personnelles posées sur la carte (position, nom)
-    #[serde(default)]
-    pub balises: Vec<([i32; 3], String)>,
-    /// cadres photo placés dans le monde (position, fichier de la photo)
-    #[serde(default)]
-    pub cadres: Vec<([i32; 3], String)>,
-    /// mélodie du composeur de carillons (16 temps, 255 = silence)
-    #[serde(default)]
-    pub melodie: Vec<u8>,
-    #[serde(default)]
-    pub timbre_melodie: u8,
-    /// options de monde choisies à la création
-    #[serde(default)]
-    pub paisible: bool,
-    #[serde(default)]
-    pub difficile: bool,
-    /// 0 = marée normale, 1 = douce, 2 = absente
-    #[serde(default)]
-    pub encre: u8,
-    #[serde(default)]
-    pub jour_court: bool,
-    #[serde(default)]
-    pub mort_definitive: bool,
-    #[serde(default)]
-    pub sans_ruines: bool,
-    /// les joueurs peuvent se blesser entre eux (choisi à la création du serveur)
-    #[serde(default)]
-    pub pvp: bool,
-}
-/// Options choisies dans l'écran « Nouveau monde ».
-#[derive(Clone, Copy, Default, PartialEq, Debug)]
-pub struct OptionsMonde {
-    pub paisible: bool,
-    pub difficile: bool,
-    pub encre: u8,
-    pub jour_court: bool,
-    pub mort_definitive: bool,
-    pub sans_ruines: bool,
-}
+// État neutre partagé (lot P3.1-E2) ; les chemins `game::…` restent valables.
+pub use crate::etat_partie::{Beast, Meta, OptionsMonde};
+
 /// Vitesse du temps quand l'option « Journées plus courtes » est active : × 1,4.
 pub const JOUR_COURT: f64 = 1.4;
 /// Multiplicateur de l'avance du temps : des journées plus courtes avancent plus vite.
@@ -125,74 +34,6 @@ pub fn avance_temps(jour_court: bool) -> f64 {
         JOUR_COURT
     } else {
         1.0
-    }
-}
-/// Bête paisible conservée avec le monde.
-#[derive(Serialize, Deserialize, Clone)]
-pub struct Beast {
-    pub k: u8,
-    pub var: u8,
-    pub p: [f64; 3],
-    pub hp: f32,
-    pub tame: bool,
-    pub seed: f32,
-}
-impl Default for Meta {
-    fn default() -> Self {
-        Meta {
-            name: "Monde".into(),
-            seed: 1,
-            creative: false,
-            time: env::DAY * 0.285,
-            pos: [0.0, 120.0, 0.0],
-            yaw: 0.0,
-            pitch: 0.0,
-            inv: vec![],
-            sel: 0,
-            spawn: [0.0; 3],
-            fresh: true,
-            version: env!("CARGO_PKG_VERSION").into(),
-            played: 0.0,
-            hp: 20.0,
-            food: 20.0,
-            equipped: Default::default(),
-            drops: vec![],
-            chests: vec![],
-            furnaces: vec![],
-            dusk_day: 0,
-            deaths: 0,
-            lit: true,
-            mobs: vec![],
-            phares: vec![],
-            seen: vec![],
-            tips: 0,
-            nefs: vec![],
-            goals: 0,
-            flags: 0,
-            lieux: vec![],
-            vu: Default::default(),
-            levi: [0.0; 5],
-            aubes: vec![],
-            optiques: vec![],
-            equerres: vec![],
-            barques: vec![],
-            habites: vec![],
-            chantiers: vec![],
-            celestes: vec![],
-            troc: vec![],
-            braises: vec![],
-            balises: vec![],
-            cadres: vec![],
-            melodie: vec![],
-            timbre_melodie: 0,
-            paisible: false,
-            difficile: false,
-            encre: 0,
-            jour_court: false,
-            mort_definitive: false,
-            sans_ruines: false,
-            pvp: true,
-        }
     }
 }
 pub struct Particle {
@@ -253,6 +94,8 @@ pub struct Game {
     pub open_s: f32,
     pub autosave: f32,
     pub toast: Vec<(String, f32)>,
+    /// libellés des touches des commandes de jeu, injectés par le client (défauts C, V, L)
+    pub(crate) libelles: LibellesCommandes,
     /// la vue suit le pas et les chocs
     pub balance: bool,
     /// qualité des particules : 0 minimal, 1 réduits, 2 toutes
@@ -261,7 +104,8 @@ pub struct Game {
     pub entites_pct: u8,
     pub ready: bool,
     pub freeze_time: bool,
-    pub sfx: Vec<(Sfx, Option<DVec3>, f32)>,
+    /// Événements neutres en attente pour le client (sons, P3.1-E3).
+    pub evenements: Vec<EvenementSimulation>,
     pub flow: FxHashSet<IVec3>,
     pub drops: Vec<Drop>,
     pub picked: Vec<(Stack, f32)>,
@@ -298,6 +142,10 @@ pub struct Game {
     pub melo_t: f32,
     pub melo_i: usize,
     pub sky: crate::meteo::Meteo,
+    /// statistiques de simulation (lot P2), sans effet sur le jeu
+    pub stats: StatsSim,
+    /// résultat de la dernière sauvegarde (`Game::save`), lu par `fanal-server`
+    pub derniere_sauvegarde_ok: bool,
 }
 
 pub fn slug(n: &str) -> String {
@@ -508,12 +356,13 @@ impl Game {
             open_s: 1.0,
             autosave: 0.0,
             toast: vec![],
+            libelles: LibellesCommandes::default(),
             balance: true,
             particules: 2,
             entites_pct: 100,
             ready: false,
             freeze_time: false,
-            sfx: vec![],
+            evenements: vec![],
             flow: Default::default(),
             drops: meta.drops.clone(),
             picked: vec![],
@@ -557,6 +406,8 @@ impl Game {
             shoot_t: 0.0,
             sky: Default::default(),
             meta,
+            stats: StatsSim::new(),
+            derniere_sauvegarde_ok: true,
         }
     }
     pub fn save(&mut self) {
@@ -564,6 +415,7 @@ impl Game {
         if self.role == RoleJeu::Invite {
             return;
         }
+        let debut = Instant::now();
         self.meta.time = self.time;
         // l'hôte (joueur 0) est enregistré dans le format solo actuel
         let Some(j) = self.joueurs.first() else {
@@ -629,6 +481,7 @@ impl Game {
                 ));
             }
         }
+        self.derniere_sauvegarde_ok = erreurs.is_empty();
         for e in &erreurs {
             journaliser(&format!("sauvegarde impossible : {e}"));
         }
@@ -636,6 +489,7 @@ impl Game {
             self.say(format!("Sauvegarde impossible : {}", erreurs.join(" ; ")));
         }
         self.autosave = 0.0;
+        self.stats.enregistrer_sauvegarde(debut);
     }
     pub fn held(&self) -> Stack {
         self.inv[self.sel]
@@ -678,7 +532,24 @@ impl Game {
     }
 
     /// Avance la partie. `inp` = None quand un menu est ouvert.
-    pub fn update(&mut self, inp: Option<&Input>, dt: f32, sens: f32) {
+    pub fn update(&mut self, inp: Option<&EntreeSimulation>, dt: f32, sens: f32) {
+        let debut = Instant::now();
+        self.update_interne(inp, dt, sens);
+        if self.role == RoleJeu::Solo {
+            let entites = self.mobs.iter().filter(|m| m.dead == 0.0).count();
+            let joueurs = (0..self.joueurs.len()).filter(|i| self.actif(*i)).count();
+            let chunks = self.world.cols.len();
+            let journal = self.world.journal.len();
+            // en solo, l'image est aussi le pas de simulation
+            self.stats.enregistrer_pas(debut);
+            self.stats
+                .enregistrer_tick(debut, entites, joueurs, chunks, journal);
+        } else {
+            self.stats.enregistrer_pas(debut);
+        }
+    }
+
+    fn update_interne(&mut self, inp: Option<&EntreeSimulation>, dt: f32, sens: f32) {
         self.clock += dt;
         // régions ou colonnes illisibles rencontrées pendant le chargement
         let errs = self.world.store.prendre_erreurs();
@@ -708,37 +579,22 @@ impl Game {
         if self.autosave > 60.0 {
             self.save();
         }
-        let empty = Input::default();
+        let empty = EntreeSimulation::default();
         let playing = inp.is_some() && self.hp > 0.0 && self.sleeping.is_none();
         let inp = if playing { inp.unwrap() } else { &empty };
-        self.pl.yaw = (self.pl.yaw - inp.look.0 * sens).rem_euclid(std::f32::consts::TAU);
-        self.pl.pitch = (self.pl.pitch - inp.look.1 * sens).clamp(-1.553, 1.553);
-        for (i, k) in [
-            K::Digit1,
-            K::Digit2,
-            K::Digit3,
-            K::Digit4,
-            K::Digit5,
-            K::Digit6,
-            K::Digit7,
-            K::Digit8,
-            K::Digit9,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if inp.hit(k) {
-                self.sel = i;
-            }
+        self.pl.yaw = (self.pl.yaw - inp.regard[0] * sens).rem_euclid(std::f32::consts::TAU);
+        self.pl.pitch = (self.pl.pitch - inp.regard[1] * sens).clamp(-1.553, 1.553);
+        if let Some(c) = inp.case_valide() {
+            self.sel = c;
         }
-        if inp.wheel != 0.0 {
-            self.sel = (self.sel as i32 - inp.wheel.signum() as i32).rem_euclid(9) as usize;
+        if inp.molette != 0.0 {
+            self.sel = (self.sel as i32 - inp.molette.signum() as i32).rem_euclid(9) as usize;
         }
-        if self.bord.is_some() && (inp.hit(K::ShiftLeft) || self.hp <= 0.0) {
+        if self.bord.is_some() && (inp.accroupi_presse || self.hp <= 0.0) {
             self.descendre();
         }
         self.helm_keys(inp);
-        if inp.hit(K::KeyU) {
+        if inp.annuler {
             self.annuler();
         }
         let tube = self
@@ -746,18 +602,18 @@ impl Game {
             .as_ref()
             .filter(|h| id(h.s) == CARILLON)
             .map(|h| h.pos);
-        if let (Some(p), true) = (tube, inp.hit(K::KeyR)) {
+        if let (Some(p), true) = (tube, inp.forme) {
             self.accorder(p, -1);
-        } else if inp.hit(K::KeyR)
+        } else if inp.forme
             && self.helm.is_none()
             && self.held().id < 256
             && blocks::def(self.held().id).sculpt
         {
-            let d = if inp.down(K::ShiftLeft) { 7 } else { 1 };
+            let d = if inp.accroupi { 7 } else { 1 };
             self.shape = (self.shape + d) % 8;
             self.shape_t = 1.6;
         }
-        if inp.hit(K::KeyL) {
+        if inp.allumer {
             if self.equipped[1].empty() {
                 self.say("Aucun fanal équipé.");
             } else {
@@ -765,24 +621,23 @@ impl Game {
                 self.sound(Sfx::Lamp, None, 0.7);
             }
         }
-        if inp.hit(K::KeyG) {
+        if inp.lacher {
             let sel = self.sel;
-            let s = self.inv[sel].take(if inp.down(K::ControlLeft) { 64 } else { 1 });
+            let s = self.inv[sel].take(if inp.courir { 64 } else { 1 });
             self.throw(s);
         }
         self.shape_t -= dt;
-        if inp.hit(K::KeyF) && self.pl.can_fly {
+        if inp.vol && self.pl.can_fly {
             self.pl.fly = !self.pl.fly;
         }
         // --- physique à pas fixe
-        let ax = |a: K, b: K| inp.down(a) as i32 as f32 - inp.down(b) as i32 as f32;
         let mut w = Wish {
-            fwd: ax(K::KeyW, K::KeyS),
-            side: ax(K::KeyD, K::KeyA),
-            jump: inp.down(K::Space),
-            jump_edge: inp.hit(K::Space),
-            sneak: inp.down(K::ShiftLeft),
-            sprint: inp.down(K::ControlLeft) && (self.food > 4.0 || self.meta.creative),
+            fwd: inp.avant as f32,
+            side: inp.cote as f32,
+            jump: inp.saut,
+            jump_edge: inp.saut_presse,
+            sneak: inp.accroupi,
+            sprint: inp.courir && (self.food > 4.0 || self.meta.creative),
         };
         self.acc += dt.min(0.1);
         let g = self.glow();
@@ -960,8 +815,8 @@ impl Game {
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }
-    fn act(&mut self, inp: &Input, dt: f32) {
-        if inp.mmb_p {
+    fn act(&mut self, inp: &EntreeSimulation, dt: f32) {
+        if inp.milieu_presse {
             if let Some(h) = &self.aim {
                 let i = id(h.s) as u16;
                 if !self.meta.creative {
@@ -988,7 +843,7 @@ impl Game {
         if !self.nefs.is_empty() {
             if let Some((i, _, s, t)) = self.nef_aim(5.0) {
                 if self.aim.as_ref().is_none_or(|h| t < h.t) {
-                    if inp.rmb_p && id(s) == COEUR {
+                    if inp.droite_pressee && id(s) == COEUR {
                         self.helm = if self.helm.is_some() { None } else { Some(i) };
                         self.swing = 1.0;
                         self.say(if self.helm.is_some() {
@@ -996,11 +851,8 @@ impl Game {
                         } else {
                             "Barre lâchée."
                         });
-                    } else if inp.rmb_p || inp.lmb_p {
-                        self.say(format!(
-                            "Amarrez la nef ({}) pour la modifier ou ouvrir ses coffres.",
-                            crate::touches::nom(K::KeyC)
-                        ));
+                    } else if inp.droite_pressee || inp.gauche_pressee {
+                        self.say(self.libelles.indication(CommandeJeu::Amarrer));
                     }
                     self.breaking = None;
                     return;
@@ -1008,7 +860,7 @@ impl Game {
             }
         }
         // une lumière du Léviathan à portée de lame
-        if inp.lmb_p && self.levi.is_some() {
+        if inp.gauche_pressee && self.levi.is_some() {
             if let Some((k, _)) = self.levi_ray(self.pl.eye(1.0), self.pl.dir().as_dvec3(), 4.6) {
                 let f = (self.hit_t / 0.42).min(1.0);
                 self.hit_t = 0.0;
@@ -1023,7 +875,7 @@ impl Game {
             }
         }
         // PVP : un autre joueur à portée de lame (si l'hôte a activé l'option)
-        if inp.lmb_p && self.meta.pvp {
+        if inp.gauche_pressee && self.meta.pvp {
             if let Some((cible, _)) = self.joueur_vise() {
                 let f = (self.hit_t / 0.42).min(1.0);
                 self.hit_t = 0.0;
@@ -1045,9 +897,9 @@ impl Game {
             return;
         }
         // bêtes d'abord
-        if inp.lmb_p || inp.rmb_p {
+        if inp.gauche_pressee || inp.droite_pressee {
             if let Some(i) = self.mob_aim(3.6) {
-                if inp.lmb_p {
+                if inp.gauche_pressee {
                     self.strike(i);
                     self.cool = 0.25;
                     self.breaking = None;
@@ -1060,7 +912,7 @@ impl Game {
         }
         // casser
         let target = self.aim.as_ref().map(|h| (h.pos, h.s, h.at, h.n));
-        if inp.lmb && self.cool <= 0.0 {
+        if inp.gauche && self.cool <= 0.0 {
             if let Some((p, s, at, n)) = target {
                 if self.swing <= 0.35 {
                     self.swing = 1.0;
@@ -1099,17 +951,17 @@ impl Game {
                 }
             } else {
                 self.breaking = None;
-                if inp.lmb_p {
+                if inp.gauche_pressee {
                     self.sound(Sfx::Swing, None, 0.35);
                     self.swing = 1.0;
                     self.hit_t = self.hit_t.min(0.2);
                 }
             }
-        } else if !inp.lmb {
+        } else if !inp.gauche {
             self.breaking = None;
         }
         // poser : répétition au maintien
-        if inp.rmb_p && self.pl.sneak <= 0.5 {
+        if inp.droite_pressee && self.pl.sneak <= 0.5 {
             if let Some((p, s, ..)) = target {
                 if self.activate(p, s) {
                     self.cool = 0.3;
@@ -1118,16 +970,16 @@ impl Game {
                 }
             }
         }
-        if inp.rmb && self.use_item(target.map(|t| (t.0, t.1)), inp.rmb_p, dt) {
+        if inp.droite && self.use_item(target.map(|t| (t.0, t.1)), inp.droite_pressee, dt) {
             return;
         }
-        if !inp.rmb {
+        if !inp.droite {
             self.eating = 0.0;
         }
-        if inp.rmb && (inp.rmb_p || self.cool <= 0.0) {
+        if inp.droite && (inp.droite_pressee || self.cool <= 0.0) {
             if let Some((p, s, at, n)) = target {
                 self.cool = 0.2;
-                if self.place(p, s, at, n, inp.rmb_p) {
+                if self.place(p, s, at, n, inp.droite_pressee) {
                     self.swing = 1.0;
                 }
             }
@@ -1977,7 +1829,24 @@ impl Game {
     /// bêtes, l'encre et les blocs sont simulés ici, et nulle part ailleurs.
     pub fn update_hote(
         &mut self,
-        inp: Option<&Input>,
+        inp: Option<&EntreeSimulation>,
+        dt: f32,
+        sens: f32,
+        entrees: &[(usize, EntreeJoueur)],
+    ) {
+        let debut = Instant::now();
+        self.update_hote_interne(inp, dt, sens, entrees);
+        let entites = self.mobs.iter().filter(|m| m.dead == 0.0).count();
+        let joueurs = (0..self.joueurs.len()).filter(|i| self.actif(*i)).count();
+        let chunks = self.world.cols.len();
+        let journal = self.world.journal.len();
+        self.stats
+            .enregistrer_tick(debut, entites, joueurs, chunks, journal);
+    }
+
+    fn update_hote_interne(
+        &mut self,
+        inp: Option<&EntreeSimulation>,
         dt: f32,
         sens: f32,
         entrees: &[(usize, EntreeJoueur)],
@@ -2029,7 +1898,7 @@ impl Game {
                         }
                     })
                     .unwrap_or_default();
-                let inp_i = e.vers_input();
+                let inp_i = crate::reseau::entree_vers_commandes(&e);
                 self.pas_distant(i, &inp_i, DT, sens);
             }
             premier = false;
@@ -2042,40 +1911,25 @@ impl Game {
 
     /// Un pas fixe pour un joueur distant, avec le même code que le joueur local.
     /// `self.local` est basculé le temps du pas, puis remis.
-    pub fn pas_distant(&mut self, i: usize, inp: &Input, dt: f32, sens: f32) {
+    pub fn pas_distant(&mut self, i: usize, inp: &EntreeSimulation, dt: f32, sens: f32) {
         if i == self.local || i >= self.joueurs.len() || !self.actif(i) {
             return;
         }
         let sauve = self.local;
         self.local = i;
-        self.pl.yaw = (self.pl.yaw - inp.look.0 * sens).rem_euclid(std::f32::consts::TAU);
-        self.pl.pitch = (self.pl.pitch - inp.look.1 * sens).clamp(-1.553, 1.553);
-        for (k, key) in [
-            K::Digit1,
-            K::Digit2,
-            K::Digit3,
-            K::Digit4,
-            K::Digit5,
-            K::Digit6,
-            K::Digit7,
-            K::Digit8,
-            K::Digit9,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if inp.hit(key) {
-                self.sel = k;
-            }
+        self.pl.yaw = (self.pl.yaw - inp.regard[0] * sens).rem_euclid(std::f32::consts::TAU);
+        self.pl.pitch = (self.pl.pitch - inp.regard[1] * sens).clamp(-1.553, 1.553);
+        if let Some(c) = inp.case_valide() {
+            self.sel = c;
         }
-        if inp.wheel != 0.0 {
-            self.sel = (self.sel as i32 - inp.wheel.signum() as i32).rem_euclid(9) as usize;
+        if inp.molette != 0.0 {
+            self.sel = (self.sel as i32 - inp.molette.signum() as i32).rem_euclid(9) as usize;
         }
-        if self.bord.is_some() && (inp.hit(K::ShiftLeft) || self.hp <= 0.0) {
+        if self.bord.is_some() && (inp.accroupi_presse || self.hp <= 0.0) {
             self.descendre();
         }
         self.helm_keys(inp);
-        if inp.hit(K::KeyU) {
+        if inp.annuler {
             self.annuler();
         }
         let tube = self
@@ -2083,9 +1937,9 @@ impl Game {
             .as_ref()
             .filter(|h| id(h.s) == CARILLON)
             .map(|h| h.pos);
-        if let (Some(p), true) = (tube, inp.hit(K::KeyR)) {
+        if let (Some(p), true) = (tube, inp.forme) {
             self.accorder(p, -1);
-        } else if inp.hit(K::KeyR)
+        } else if inp.forme
             && self.helm.is_none()
             && self.held().id < 256
             && blocks::def(self.held().id).sculpt
@@ -2093,7 +1947,7 @@ impl Game {
             self.shape = (self.shape + 1) % 8;
             self.shape_t = 1.6;
         }
-        if inp.hit(K::KeyL) {
+        if inp.allumer {
             if self.equipped[1].empty() {
                 self.say("Aucun fanal équipé.");
             } else {
@@ -2101,23 +1955,22 @@ impl Game {
                 self.sound(Sfx::Lamp, None, 0.7);
             }
         }
-        if inp.hit(K::KeyG) {
+        if inp.lacher {
             let sel = self.sel;
-            let s = self.inv[sel].take(if inp.down(K::ControlLeft) { 64 } else { 1 });
+            let s = self.inv[sel].take(if inp.courir { 64 } else { 1 });
             self.throw(s);
         }
         self.shape_t -= dt;
-        if inp.hit(K::KeyF) && self.pl.can_fly {
+        if inp.vol && self.pl.can_fly {
             self.pl.fly = !self.pl.fly;
         }
-        let ax = |a: K, b: K| inp.down(a) as i32 as f32 - inp.down(b) as i32 as f32;
         let w = Wish {
-            fwd: ax(K::KeyW, K::KeyS),
-            side: ax(K::KeyD, K::KeyA),
-            jump: inp.down(K::Space),
-            jump_edge: inp.hit(K::Space),
-            sneak: inp.down(K::ShiftLeft),
-            sprint: inp.down(K::ControlLeft) && (self.food > 4.0 || self.meta.creative),
+            fwd: inp.avant as f32,
+            side: inp.cote as f32,
+            jump: inp.saut,
+            jump_edge: inp.saut_presse,
+            sneak: inp.accroupi,
+            sprint: inp.courir && (self.food > 4.0 || self.meta.creative),
         };
         let g = self.glow();
         let p0 = self.pl.pos;
@@ -2239,10 +2092,10 @@ impl Game {
         if !equipped[1].empty() && !matches!(equipped[1].id, items::FANAL | items::GRAND_FANAL) {
             return;
         }
-        let open = etat.open.vers();
+        let open = crate::reseau::panneau_vers_open(etat.open);
         // 2) conteneur : seulement celui que l'hôte a ouvert pour ce joueur, proche et réel
         let conteneur = if let Some(c) = &etat.conteneur {
-            let Some(c) = c.assainir() else {
+            let Some(c) = crate::reseau::assainir_conteneur(c) else {
                 return;
             };
             let p = IVec3::from(c.pos);
@@ -2330,7 +2183,38 @@ impl Game {
         }
     }
     /// Blocs différents de la génération de base, pour l'accueil d'un invité.
+    ///
+    /// Lit le cache tenu à jour par `World::set` (positions modifiées de chaque colonne
+    /// chargée), sans balayer la colonne. Donne exactement la même liste, dans le même
+    /// ordre, que `blocs_modifies_reference`.
     pub fn blocs_modifies(&self) -> Vec<BlocReseau> {
+        let mut out = vec![];
+        for (&(cx, cz), c) in &self.world.cols {
+            if !c.modified || c.stage != Stage::Lit {
+                continue;
+            }
+            let (ox, oz) = (cx * CS, cz * CS);
+            for &(idx, _) in c.modifications() {
+                // index de colonne : y << 10 | z << 5 | x (ordre y, z, x du balayage)
+                let y = (idx >> 10) as i32;
+                let zl = ((idx >> 5) & 31) as i32;
+                let xl = (idx & 31) as i32;
+                let s = c.blocks[(y >> 5) as usize].get(li(xl, y, zl));
+                out.push(BlocReseau {
+                    x: ox + xl,
+                    y,
+                    z: oz + zl,
+                    s,
+                });
+            }
+        }
+        out
+    }
+
+    /// Ancienne méthode, gardée comme référence pour les tests et les bancs :
+    /// balayage complet de chaque colonne modifiée et régénération de sa base.
+    #[cfg(any(test, feature = "robot"))]
+    pub fn blocs_modifies_reference(&self) -> Vec<BlocReseau> {
         let mut out = vec![];
         for (&(cx, cz), c) in &self.world.cols {
             if !c.modified || c.stage != Stage::Lit {
@@ -2362,6 +2246,7 @@ impl Game {
 
     /// Instantané complet de l'état autoritaire, envoyé aux invités.
     pub fn etat_reseau(&mut self) -> EtatReseau {
+        let debut = Instant::now();
         self.tick_reseau = self.tick_reseau.wrapping_add(1);
         self.seqs_invites.resize(self.joueurs.len(), 0);
         let joueurs = (0..self.joueurs.len())
@@ -2369,7 +2254,7 @@ impl Game {
             .map(|i| {
                 let j = &self.joueurs[i];
                 EtatJoueur {
-                    open: PanneauReseau::depuis(j.open),
+                    open: crate::reseau::panneau_depuis_open(j.open),
                     seq_invite: self.seqs_invites.get(i).copied().unwrap_or(0),
                     id: i as u8,
                     pos: j.pl.pos.into(),
@@ -2475,7 +2360,7 @@ impl Game {
         proches_drops.sort_by(|a, b| a.0.total_cmp(&b.0));
         proches_drops.truncate(96);
         let drops = proches_drops.into_iter().map(|x| x.1).collect();
-        EtatReseau {
+        let etat = EtatReseau {
             tick: self.tick_reseau,
             temps: self.time,
             joueurs,
@@ -2508,11 +2393,16 @@ impl Game {
             braises: self.meta.braises.clone(),
             lieux: self.meta.lieux.clone(),
             sons: self
-                .sfx
+                .evenements
                 .iter()
-                .map(|(f, at, v)| (*f, at.map(|p| p.to_array()), *v))
+                .filter_map(|e| {
+                    e.comme_son()
+                        .map(|s| (s.son, s.position.map(|p| p.to_array()), s.volume))
+                })
                 .collect(),
-        }
+        };
+        self.stats.enregistrer_etat(debut);
+        etat
     }
 
     /// Applique un instantané de l'hôte (côté invité).
@@ -2611,8 +2501,12 @@ impl Game {
             })
             .collect();
         for (f, at, v) in &e.sons {
-            if self.sfx.len() < 64 && v.is_finite() {
-                self.sfx.push((*f, at.map(DVec3::from), v.clamp(0.0, 2.0)));
+            if self.evenements.len() < 64 && v.is_finite() {
+                self.evenements.push(EvenementSimulation::son(
+                    *f,
+                    at.map(DVec3::from),
+                    v.clamp(0.0, 2.0),
+                ));
             }
         }
         let anciens = std::mem::take(&mut self.mobs);
@@ -2693,7 +2587,7 @@ impl Game {
                 j.inv = ej.inv.clone();
                 j.inv.resize(36, Stack::default());
                 j.equipped = ej.equipped;
-                j.open = ej.open.vers();
+                j.open = crate::reseau::panneau_vers_open(ej.open);
             }
         }
         for (i, p) in presents.into_iter().enumerate() {
@@ -2702,18 +2596,13 @@ impl Game {
     }
 }
 
-pub const DIRS: [IVec3; 6] = [
-    IVec3::X,
-    IVec3::NEG_X,
-    IVec3::Y,
-    IVec3::NEG_Y,
-    IVec3::Z,
-    IVec3::NEG_Z,
-];
+// Table des six voisins extraite dans `geometrie` (lot P3.1-C4) ; réexport pour `game::DIRS`.
+pub use crate::geometrie::DIRECTIONS as DIRS;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reseau::PanneauReseau;
     static COMPTEUR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     struct Dossier(PathBuf);
     impl Dossier {
@@ -2805,6 +2694,378 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         assert!(g.world.loaded(x, z), "colonne ({x}, {z}) non chargée");
+    }
+
+    #[test]
+    fn stats_sim_comptent_tick_etat_et_sauvegarde() {
+        let d = Dossier::neuf("stats");
+        let mut g = partie_essai(&d, "monde");
+        attendre_colonne(&mut g, 8, 8);
+        g.stats.reinitialiser();
+        g.etat_reseau();
+        g.save();
+        g.update(None, DT, 1.0);
+        let r = g.stats.resume();
+        assert_eq!(r.etat_nb, 1, "construction d'instantané comptée");
+        assert_eq!(r.sauvegarde_nb, 1, "sauvegarde comptée");
+        assert_eq!(r.pas_nb, 1, "appel de update compté");
+        assert_eq!(r.ticks, 1, "en solo, update compte comme tick");
+        assert_eq!(r.joueurs, 1);
+        assert!(r.chunks >= 1, "colonnes chargées relevées");
+        assert!(r.tick_max_us > 0 || r.tick_moy_us >= 0.0);
+        assert_eq!(r.tick_p50_us, None, "un seul tick : pas de percentile");
+        g.stats.reinitialiser();
+        assert_eq!(g.stats.resume().ticks, 0);
+    }
+
+    fn base_naturelle(g: &Game, x: i32, y: i32, z: i32) -> u16 {
+        let (base, _) = g.world.gen.column(x >> 5, z >> 5);
+        let bi = (y as usize) * (CS * CS) as usize
+            + ((z & 31) as usize) * CS as usize
+            + (x & 31) as usize;
+        base[bi]
+    }
+
+    /// Valeur différente de `valeur` (ROCHE ou TERRE).
+    fn autre_bloc(valeur: u16) -> u16 {
+        if valeur == ROCHE as u16 {
+            TERRE as u16
+        } else {
+            ROCHE as u16
+        }
+    }
+
+    /// Valeur différente de `a` et de `b`.
+    fn troisieme_bloc(a: u16, b: u16) -> u16 {
+        [ROCHE, TERRE, HERBE, VERRE]
+            .into_iter()
+            .map(|v| v as u16)
+            .find(|&v| v != a && v != b)
+            .unwrap()
+    }
+
+    fn memes_blocs(a: &[BlocReseau], b: &[BlocReseau]) -> bool {
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(p, q)| p.x == q.x && p.y == q.y && p.z == q.z && p.s == q.s)
+    }
+
+    /// Compare le registre à la méthode de référence (balayage complet) et au monde.
+    fn verifier_blocs_modifies(g: &Game, attendu: usize) -> Vec<BlocReseau> {
+        let nouveau = g.blocs_modifies();
+        let reference = g.blocs_modifies_reference();
+        assert!(
+            memes_blocs(&nouveau, &reference),
+            "registre et balayage complet doivent donner la même liste, dans le même ordre"
+        );
+        assert_eq!(nouveau.len(), attendu, "nombre de blocs modifiés");
+        assert_eq!(
+            g.world.diff_entrees(),
+            attendu,
+            "le registre contient exactement les positions émises"
+        );
+        for b in &nouveau {
+            assert_eq!(
+                g.world.get(b.x, b.y, b.z),
+                b.s,
+                "le bloc émis est le bloc du monde"
+            );
+        }
+        nouveau
+    }
+
+    /// Attend que les colonnes utiles soient prêtes (éclairées) autour du joueur.
+    fn attendre_colonnes(g: &mut Game, colonnes: &[(i32, i32)]) {
+        for &(cx, cz) in colonnes {
+            attendre_colonne(g, cx * CS + 1, cz * CS + 1);
+        }
+    }
+
+    #[test]
+    fn registre_des_blocs_modifies_cas_simples() {
+        let d = Dossier::neuf("registre-simple");
+        let mut g = partie_essai(&d, "monde");
+        attendre_colonne(&mut g, 8, 8);
+        assert!(
+            g.blocs_modifies().is_empty(),
+            "aucune modification au départ"
+        );
+        verifier_blocs_modifies(&g, 0);
+
+        // un seul bloc modifié
+        let (x, y, z) = (10, 60, 12);
+        let naturel = base_naturelle(&g, x, y, z);
+        let v1 = autre_bloc(naturel);
+        g.world.set(x, y, z, v1);
+        let liste = verifier_blocs_modifies(&g, 1);
+        assert!(
+            memes_blocs(&liste, &[BlocReseau { x, y, z, s: v1 }]),
+            "un bloc modifié doit être émis une fois avec sa valeur"
+        );
+        assert_ne!(v1, naturel);
+
+        // même valeur réécrite : aucun changement
+        g.world.set(x, y, z, v1);
+        verifier_blocs_modifies(&g, 1);
+
+        // modifications répétées du même emplacement (v2 diffère de la nature et de v1)
+        let v2 = troisieme_bloc(naturel, v1);
+        g.world.set(x, y, z, v2);
+        let liste = verifier_blocs_modifies(&g, 1);
+        assert_eq!(liste[0].s, v2);
+        g.world.set(x, y, z, v1);
+        verifier_blocs_modifies(&g, 1);
+
+        // un second bloc reste présent quand le premier revient à l'état naturel
+        let (x2, y2, z2) = (11, 62, 12);
+        let nat2 = base_naturelle(&g, x2, y2, z2);
+        let s2 = autre_bloc(nat2);
+        g.world.set(x2, y2, z2, s2);
+        verifier_blocs_modifies(&g, 2);
+        g.world.set(x, y, z, naturel);
+        let liste = verifier_blocs_modifies(&g, 1);
+        assert!(
+            memes_blocs(
+                &liste,
+                &[BlocReseau {
+                    x: x2,
+                    y: y2,
+                    z: z2,
+                    s: s2
+                }]
+            ),
+            "seul le bloc encore modifié doit rester"
+        );
+        assert_eq!(g.world.get(x, y, z), naturel);
+
+        // tout revient à l'état naturel : plus rien à envoyer
+        g.world.set(x2, y2, z2, nat2);
+        assert!(g.blocs_modifies().is_empty());
+        verifier_blocs_modifies(&g, 0);
+        assert_eq!(g.world.get(x2, y2, z2), nat2);
+    }
+
+    #[test]
+    fn registre_des_blocs_modifies_plusieurs_colonnes() {
+        let d = Dossier::neuf("registre-colonnes");
+        let meta = Meta {
+            seed: 7,
+            fresh: false,
+            pos: [8.0, 100.0, 8.0],
+            ..Default::default()
+        };
+        let mut g = Game::open(Some(d.0.join("monde")), meta, 1);
+        let (cx, cz) = (8 >> 5, 8 >> 5);
+        attendre_colonnes(
+            &mut g,
+            &[
+                (cx, cz),
+                (cx - 1, cz),
+                (cx + 1, cz),
+                (cx, cz - 1),
+                (cx, cz + 1),
+            ],
+        );
+        let mut poses = Vec::new();
+        for (n, (dx, dz)) in [(-1, 0), (1, 0), (0, -1), (0, 1)].into_iter().enumerate() {
+            let (base, _) = g.world.gen.column(cx + dx, cz + dz);
+            for (j, &y) in [35, 70, 105, 150, 220].iter().enumerate() {
+                let xl = (2 + n as i32 * 3 + j as i32 * 2) % 32;
+                let zl = (5 + n as i32 + j as i32 * 4) % 32;
+                let x = (cx + dx) * CS + xl;
+                let z = (cz + dz) * CS + zl;
+                let naturel =
+                    base[y as usize * (CS * CS) as usize + zl as usize * CS as usize + xl as usize];
+                let s = autre_bloc(naturel);
+                g.world.set(x, y, z, s);
+                poses.push(BlocReseau { x, y, z, s });
+            }
+        }
+        let liste = verifier_blocs_modifies(&g, poses.len());
+        for p in &poses {
+            assert_eq!(
+                liste
+                    .iter()
+                    .filter(|b| b.x == p.x && b.y == p.y && b.z == p.z)
+                    .count(),
+                1,
+                "chaque bloc posé est émis exactement une fois"
+            );
+            assert!(liste
+                .iter()
+                .any(|b| b.x == p.x && b.y == p.y && b.z == p.z && b.s == p.s));
+        }
+        // la liste suit l'ordre du balayage : colonnes, puis y, puis z, puis x
+        for w in liste.windows(2) {
+            let (a, b) = (&w[0], &w[1]);
+            let ka = (a.x >> 5, a.z >> 5);
+            let kb = (b.x >> 5, b.z >> 5);
+            if ka == kb {
+                let ia = (a.y, a.z & 31, a.x & 31);
+                let ib = (b.y, b.z & 31, b.x & 31);
+                assert!(ia < ib, "ordre y, z, x attendu dans une colonne");
+            }
+        }
+        assert!(g.world.diff_octets() >= poses.len() * std::mem::size_of::<(u32, u16)>());
+    }
+
+    #[test]
+    fn registre_des_blocs_modifies_survit_au_dechargement_et_a_la_sauvegarde() {
+        let d = Dossier::neuf("registre-reload");
+        let meta = || Meta {
+            seed: 7,
+            fresh: false,
+            pos: [8.0, 100.0, 8.0],
+            ..Default::default()
+        };
+        let mut g = Game::open(Some(d.0.join("monde")), meta(), 1);
+        attendre_colonnes(&mut g, &[(0, 0), (1, 0)]);
+        let mut poses = Vec::new();
+        for (k, &(cx, cz, y)) in [(0, 0, 60), (0, 0, 61), (0, 0, 190), (1, 0, 60), (1, 0, 61)]
+            .iter()
+            .enumerate()
+        {
+            let x = cx * CS + 4 + k as i32;
+            let z = cz * CS + 6;
+            let naturel = base_naturelle(&g, x, y, z);
+            let s = autre_bloc(naturel);
+            g.world.set(x, y, z, s);
+            poses.push((x, y, z, s));
+        }
+        // modification répétée puis retour à la nature : rien à sauvegarder pour ce bloc
+        let (xr, yr, zr) = (8, 62, 8);
+        let nat_r = base_naturelle(&g, xr, yr, zr);
+        g.world.set(xr, yr, zr, autre_bloc(nat_r));
+        g.world.set(xr, yr, zr, nat_r);
+        let attendu = verifier_blocs_modifies(&g, poses.len());
+
+        // éloignement : les colonnes modifiées sont déchargées, passent par le Store en mémoire
+        let ici = g.pl.pos;
+        g.pl.pos.x += 32.0 * 10.0;
+        let fin = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while g.world.cols.contains_key(&(0, 0)) && std::time::Instant::now() < fin {
+            g.world.stream(g.pl.pos.x as f32, g.pl.pos.z as f32);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(
+            !g.world.cols.contains_key(&(0, 0)) && !g.world.cols.contains_key(&(1, 0)),
+            "les colonnes modifiées doivent être déchargées après éloignement"
+        );
+        assert_eq!(
+            g.world.diff_entrees(),
+            0,
+            "aucune colonne modifiée chargée ici"
+        );
+        g.pl.pos = ici;
+        attendre_colonnes(&mut g, &[(0, 0), (1, 0)]);
+        let relu = verifier_blocs_modifies(&g, poses.len());
+        assert!(
+            memes_blocs(&relu, &attendu),
+            "le registre reconstruit depuis la mémoire du Store est identique"
+        );
+        assert_eq!(g.world.get(xr, yr, zr), nat_r);
+
+        // sauvegarde sur disque, nouvelle partie, rechargement depuis les fichiers
+        g.save();
+        drop(g);
+        let mut g2 = Game::open(Some(d.0.join("monde")), meta(), 1);
+        attendre_colonnes(&mut g2, &[(0, 0), (1, 0)]);
+        let relu2 = verifier_blocs_modifies(&g2, poses.len());
+        assert!(
+            memes_blocs(&relu2, &attendu),
+            "le registre reconstruit depuis les fichiers est identique"
+        );
+        for &(x, y, z, s) in &poses {
+            assert_eq!(g2.world.get(x, y, z), s);
+        }
+        assert_eq!(g2.world.get(xr, yr, zr), nat_r);
+    }
+
+    #[test]
+    fn registre_des_blocs_modifies_grande_colonne() {
+        let d = Dossier::neuf("registre-grand");
+        let mut g = partie_essai(&d, "monde");
+        attendre_colonne(&mut g, 8, 8);
+        let (cx, cz) = (0, 0);
+        let (base, _) = g.world.gen.column(cx, cz);
+        let mut n = 0usize;
+        for k in 0..10_000usize {
+            let xl = (k % 25) as i32;
+            let zl = ((k / 25) % 10) as i32;
+            let y = 40 + (k / 250) as i32;
+            let x = cx * CS + xl;
+            let z = cz * CS + zl;
+            let naturel =
+                base[y as usize * (CS * CS) as usize + zl as usize * CS as usize + xl as usize];
+            let s = autre_bloc(naturel);
+            g.world.set(x, y, z, s);
+            n += 1;
+        }
+        assert_eq!(n, 10_000);
+        verifier_blocs_modifies(&g, 10_000);
+        let octets = g.world.diff_octets();
+        assert!(
+            (10_000 * 8..=10_000 * 8 * 2).contains(&octets),
+            "mémoire du registre pour 10 000 blocs : {octets} octets"
+        );
+        assert!(octets < 262_144 * 8, "une colonne ne dépasse pas sa borne");
+    }
+
+    #[test]
+    fn registre_des_blocs_modifies_accueil_multijoueur() {
+        let d = Dossier::neuf("registre-accueil");
+        let mut hote = partie_essai(&d, "monde");
+        attendre_colonne(&mut hote, 8, 8);
+        let (x1, y1, z1) = (6, 58, 6);
+        let nat1 = base_naturelle(&hote, x1, y1, z1);
+        let s1 = autre_bloc(nat1);
+        let s1b = troisieme_bloc(nat1, s1);
+        hote.world.set(x1, y1, z1, s1);
+        hote.world.set(x1, y1, z1, s1b);
+        let (x2, y2, z2) = (7, 59, 6);
+        let nat2 = base_naturelle(&hote, x2, y2, z2);
+        let s2 = autre_bloc(nat2);
+        hote.world.set(x2, y2, z2, s2);
+        let (x3, y3, z3) = (8, 60, 6);
+        let nat3 = base_naturelle(&hote, x3, y3, z3);
+        hote.world.set(x3, y3, z3, autre_bloc(nat3));
+        hote.world.set(x3, y3, z3, nat3);
+        let modifs = verifier_blocs_modifies(&hote, 2);
+
+        // message d'accueil comme App::reseau_evenements::Bienvenue, aller-retour JSON
+        let msg = crate::reseau::MessageHote::Bienvenue {
+            id: 1,
+            meta: Box::new(hote.meta.clone()),
+            modifs: modifs.clone(),
+            temps: hote.time,
+            proto: crate::reseau::VERSION_PROTOCOLE,
+        };
+        let octets = serde_json::to_vec(&msg).unwrap();
+        let relu: crate::reseau::MessageHote = serde_json::from_slice(&octets).unwrap();
+        let crate::reseau::MessageHote::Bienvenue {
+            meta,
+            modifs: recus,
+            ..
+        } = relu
+        else {
+            panic!("message d'accueil attendu");
+        };
+        // invité : les blocs arrivent avant que la colonne soit prête, ils attendent
+        let mut invite = Game::open(None, *meta, 1);
+        for b in recus {
+            invite.recevoir_bloc(b);
+        }
+        attendre_colonne(&mut invite, 8, 8);
+        invite.appliquer_blocs_attente();
+        assert_eq!(invite.world.get(x1, y1, z1), s1b);
+        assert_eq!(invite.world.get(x2, y2, z2), s2);
+        assert_eq!(invite.world.get(x3, y3, z3), nat3);
+        let vu = verifier_blocs_modifies(&invite, 2);
+        assert!(
+            memes_blocs(&vu, &modifs),
+            "l'invité voit les mêmes modifications que l'hôte"
+        );
     }
 
     fn etat_avec_coffre(seq: u32, pc: IVec3, coffre: Vec<Stack>) -> EtatLocalInvite {
@@ -3055,8 +3316,11 @@ mod tests {
         g.meta.equerres.push([4, 5, 6]);
         g.meta.braises.push(([7, 8, 9], 12.0));
         g.meta.lieux.push(([10, 11, 12], 2));
-        g.sfx
-            .push((Sfx::Lamp, Some(DVec3::new(8.5, 101.0, 8.5)), 0.7));
+        g.evenements.push(EvenementSimulation::son(
+            Sfx::Lamp,
+            Some(DVec3::new(8.5, 101.0, 8.5)),
+            0.7,
+        ));
         let etat = g.etat_reseau();
         let brut = serde_json::to_vec(&etat).unwrap();
         assert!(brut.len() < 60_000, "instantané {} octets", brut.len());
@@ -3085,7 +3349,10 @@ mod tests {
         assert_eq!(s.meta.equerres, vec![[4, 5, 6]]);
         assert_eq!(s.meta.braises, vec![([7, 8, 9], 12.0)]);
         assert_eq!(s.meta.lieux, vec![([10, 11, 12], 2)]);
-        assert!(s.sfx.iter().any(|(f, ..)| matches!(f, Sfx::Lamp)));
+        assert!(s
+            .evenements
+            .iter()
+            .any(|e| e.comme_son().is_some_and(|s| matches!(s.son, Sfx::Lamp))));
         assert_eq!(s.joueurs[1].bord, Some(0));
         assert_eq!(s.joueurs[1].death, "Tué par un autre joueur.");
         // l'hôte ne renvoie plus le Léviathan : l'invité l'oublie
@@ -3222,5 +3489,773 @@ mod tests {
             toutes > 50 && minimal * 3 < toutes,
             "pluie : {toutes} éclaboussures en Toutes contre {minimal} en Minimal"
         );
+    }
+
+    /// Ouvre un monde sans maillage, attend la colonne locale et pose une plateforme de
+    /// pierre au-dessus du relief : le joueur tient debout dessus, sans dépendre du terrain.
+    /// Le drapeau `ready` est forcé : les tests ne dépendent pas du chargement du rayon.
+    fn partie_sur_plateforme() -> Game {
+        let meta = Meta {
+            seed: 7,
+            fresh: false,
+            pos: [8.0, 100.0, 8.0],
+            ..Default::default()
+        };
+        let mut g = Game::open(None, meta, 1);
+        g.world.desactiver_maillage();
+        attendre_colonne(&mut g, 8, 8);
+        g.ready = true;
+        for x in 2..=14 {
+            for z in 2..=14 {
+                g.world.set(x, 120, z, ROCHE as u16);
+                g.world.set(x, 121, z, 0);
+                g.world.set(x, 122, z, 0);
+            }
+        }
+        g.pl.pos = DVec3::new(8.5, 121.02, 8.5);
+        g.pl.prev = g.pl.pos;
+        g.pl.vel = Vec3::ZERO;
+        for _ in 0..40 {
+            g.update(None, DT, 1.0);
+        }
+        assert!(
+            g.pl.ground,
+            "le joueur doit reposer sur la plateforme de test"
+        );
+        g
+    }
+
+    #[test]
+    fn entree_neutre_deplacement_saut_et_actions() {
+        let mut g = partie_sur_plateforme();
+        // case et molette : sélection dans la barre d'objets
+        g.update(
+            Some(&EntreeSimulation {
+                case: Some(4),
+                ..Default::default()
+            }),
+            DT,
+            1.0,
+        );
+        assert_eq!(g.sel, 4, "case 5 pressée");
+        g.update(
+            Some(&EntreeSimulation {
+                molette: 1.0,
+                ..Default::default()
+            }),
+            DT,
+            1.0,
+        );
+        assert_eq!(g.sel, 3, "molette vers le haut : case précédente");
+        // action de gameplay : allumer le fanal équipé
+        g.equipped[1] = Stack::new(items::FANAL, 1);
+        let lit = g.lit;
+        g.update(
+            Some(&EntreeSimulation {
+                allumer: true,
+                ..Default::default()
+            }),
+            DT,
+            1.0,
+        );
+        assert_ne!(g.lit, lit, "l'impulsion allumer bascule le fanal");
+        // déplacement avant
+        let p0 = g.pl.pos;
+        for _ in 0..120 {
+            g.update(
+                Some(&EntreeSimulation {
+                    avant: 1,
+                    ..Default::default()
+                }),
+                DT,
+                1.0,
+            );
+        }
+        let d = ((g.pl.pos.x - p0.x).powi(2) + (g.pl.pos.z - p0.z).powi(2)).sqrt();
+        assert!(d > 0.3, "déplacement avant attendu : {d:.3} bloc(s)");
+        assert!(g.pl.ground, "le joueur reste sur la plateforme");
+        // saut : une impulsion suffit
+        let y0 = g.pl.pos.y;
+        g.update(
+            Some(&EntreeSimulation {
+                saut: true,
+                saut_presse: true,
+                ..Default::default()
+            }),
+            DT,
+            1.0,
+        );
+        for _ in 0..20 {
+            g.update(
+                Some(&EntreeSimulation {
+                    saut: true,
+                    ..Default::default()
+                }),
+                DT,
+                1.0,
+            );
+        }
+        assert!(
+            g.pl.pos.y > y0 + 0.1,
+            "saut attendu : y {y0:.3} -> {:.3}",
+            g.pl.pos.y
+        );
+    }
+
+    #[test]
+    fn libelles_des_commandes_dans_les_indications_de_jeu() {
+        let mut g = partie_sur_plateforme();
+        assert_eq!(
+            g.libelles,
+            LibellesCommandes::default(),
+            "sans client : défauts C, V, L"
+        );
+        // barre d'une nef : le message cite le libellé fourni par le client
+        let nef = crate::nef::Nef::load(&crate::nef::NefS {
+            pos: [0.0, 200.0, 0.0],
+            blocks: vec![],
+            chests: vec![],
+            furnaces: vec![],
+        });
+        g.nefs.push(nef);
+        g.joueurs[0].helm = Some(0);
+        g.libelles = LibellesCommandes::new("I", "O", "K");
+        g.helm_keys(&EntreeSimulation {
+            barre: true,
+            ..Default::default()
+        });
+        assert!(g.joueurs[0].helm.is_none(), "la barre est lâchée");
+        assert!(
+            g.toast
+                .iter()
+                .any(|(t, _)| t == "Barre lâchée : la nef reste en l'air. O pour la reprendre."),
+            "{:?}",
+            g.toast
+        );
+        // les trois indications gardent exactement le texte d'avant P3.1-B1
+        let defaut = LibellesCommandes::default();
+        assert_eq!(
+            defaut.indication(CommandeJeu::Amarrer),
+            "Amarrez la nef (C) pour la modifier ou ouvrir ses coffres."
+        );
+        assert_eq!(
+            defaut.indication(CommandeJeu::Barre),
+            "Barre lâchée : la nef reste en l'air. V pour la reprendre."
+        );
+        assert_eq!(
+            defaut.indication(CommandeJeu::Allumer),
+            "Fanal soufflé ! L pour le rallumer."
+        );
+    }
+
+    #[test]
+    fn hote_sans_entree_locale_joue_les_entrees_distantes() {
+        let mut g = partie_sur_plateforme();
+        g.role = RoleJeu::Hote;
+        g.world.journaliser = true;
+        g.assurer_joueur(1);
+        assert!(g.actif(1), "invité 1 présent");
+        for _ in 0..40 {
+            g.update_hote(None, DT, 1.0, &[]);
+        }
+        assert!(
+            g.pl.ground && g.joueur(1).pl.ground,
+            "les deux joueurs doivent reposer sur la plateforme"
+        );
+        let h0 = g.pl.pos;
+        let i0 = g.joueur(1).pl.pos;
+        let entrees = [(
+            1,
+            EntreeJoueur {
+                avant: 1,
+                ..Default::default()
+            },
+        )];
+        for _ in 0..90 {
+            g.update_hote(None, DT, 1.0, &entrees);
+        }
+        let di =
+            ((g.joueur(1).pl.pos.x - i0.x).powi(2) + (g.joueur(1).pl.pos.z - i0.z).powi(2)).sqrt();
+        let dh = ((g.pl.pos.x - h0.x).powi(2) + (g.pl.pos.z - h0.z).powi(2)).sqrt();
+        assert!(di > 0.3, "l'invité avance avec son entrée réseau : {di:.3}");
+        assert!(
+            dh < 0.01,
+            "l'hôte sans entrée locale ne bouge pas : {dh:.3}"
+        );
+        // l'entrée stockée continue de s'appliquer sans nouvelle entrée réseau
+        let i1 = g.joueur(1).pl.pos;
+        for _ in 0..60 {
+            g.update_hote(None, DT, 1.0, &[]);
+        }
+        let d2 =
+            ((g.joueur(1).pl.pos.x - i1.x).powi(2) + (g.joueur(1).pl.pos.z - i1.z).powi(2)).sqrt();
+        assert!(
+            d2 > 0.2,
+            "l'entrée distante reste appliquée au tick suivant : {d2:.3}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn echec_de_sauvegarde_est_signale() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = Dossier::neuf("save-echec");
+        let dir = d.0.join("monde");
+        std::fs::create_dir_all(&dir).unwrap();
+        let meta = Meta {
+            seed: 7,
+            fresh: false,
+            pos: [8.0, 100.0, 8.0],
+            ..Default::default()
+        };
+        let mut g = Game::open(Some(dir.clone()), meta, 1);
+        g.save();
+        assert!(g.derniere_sauvegarde_ok, "sauvegarde initiale réussie");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        g.save();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(
+            !g.derniere_sauvegarde_ok,
+            "l'échec d'écriture doit être signalé"
+        );
+    }
+
+    #[test]
+    fn pose_casse_et_bornes_de_placement_en_survie() {
+        let mut g = partie_sur_plateforme();
+        g.sel = 0;
+        g.inv[0] = Stack::new(ROCHE as u16, 2);
+        let cible = IVec3::new(6, 120, 6);
+        let dessus = cible + IVec3::Y;
+        let at = Vec3::new(6.5, 121.0, 6.5);
+        let s_cible = g.world.get(cible.x, cible.y, cible.z);
+        assert_eq!(s_cible, ROCHE as u16);
+        assert_eq!(g.world.get(dessus.x, dessus.y, dessus.z), 0);
+
+        // Pose valide : case vide au-dessus d'un bloc solide.
+        assert_eq!(
+            g.placement(cible, s_cible, at, IVec3::Y),
+            Some((dessus, state(ROCHE, 0)))
+        );
+        assert!(g.place(cible, s_cible, at, IVec3::Y, true));
+        assert_eq!(g.world.get(dessus.x, dessus.y, dessus.z), state(ROCHE, 0));
+        assert_eq!(g.held(), Stack::new(ROCHE as u16, 1), "un bloc consommé");
+        assert!(g.evenements.iter().any(|e| e
+            .comme_son()
+            .is_some_and(|s| matches!(s.son, Sfx::Place(_)))));
+
+        // Pose impossible : case déjà occupée par un bloc non remplaçable.
+        assert_eq!(g.placement(cible, s_cible, at, IVec3::Y), None);
+        assert!(!g.place(cible, s_cible, at, IVec3::Y, true));
+        assert_eq!(g.held(), Stack::new(ROCHE as u16, 1));
+
+        // Pose impossible : le joueur occupe la case visée (il ne s'emmure pas).
+        let sous_pieds = IVec3::new(8, 120, 8);
+        let s_pieds = g.world.get(sous_pieds.x, sous_pieds.y, sous_pieds.z);
+        assert_eq!(s_pieds, ROCHE as u16);
+        assert_eq!(
+            g.placement(sous_pieds, s_pieds, Vec3::new(8.5, 121.0, 8.5), IVec3::Y),
+            None
+        );
+        assert!(!g.place(
+            sous_pieds,
+            s_pieds,
+            Vec3::new(8.5, 121.0, 8.5),
+            IVec3::Y,
+            true
+        ));
+        assert_eq!(g.world.get(8, 121, 8), 0);
+        assert_eq!(g.held(), Stack::new(ROCHE as u16, 1));
+
+        // Objet non plaçable (identifiant >= 256) : aucune pose.
+        g.inv[0] = Stack::new(items::BAIES, 1);
+        assert_eq!(g.placement(cible, s_cible, at, IVec3::Y), None);
+        assert!(!g.place(cible, s_cible, at, IVec3::Y, true));
+
+        // Casse en survie avec la pioche en bois : bloc retiré, butin, son.
+        g.inv[0] = Stack::new(items::tool_id(0, 0), 1);
+        g.evenements.clear();
+        let avant_drops = g.drops.len();
+        g.break_block(dessus, state(ROCHE, 0));
+        assert_eq!(g.world.get(dessus.x, dessus.y, dessus.z), 0);
+        assert_eq!(g.world.get(cible.x, cible.y, cible.z), ROCHE as u16);
+        assert_eq!(g.drops.len(), avant_drops + 1);
+        let butin = g.drops.last().unwrap();
+        assert_eq!(
+            butin.s,
+            Stack::new(MOELLON as u16, 1),
+            "la roche donne un moellon"
+        );
+        assert!(
+            g.evenements.iter().any(|e| e
+                .comme_son()
+                .is_some_and(|s| matches!(s.son, Sfx::Break(_)))),
+            "son de casse"
+        );
+
+        // Casse d'un bloc absent : le monde reste vide, aucun butin en plus.
+        let avant_drops = g.drops.len();
+        g.break_block(dessus, 0);
+        assert_eq!(g.world.get(dessus.x, dessus.y, dessus.z), 0);
+        assert_eq!(
+            g.drops.len(),
+            avant_drops,
+            "pas de butin pour une case vide"
+        );
+
+        // Mode créatif : ni consommation à la pose, ni butin à la casse.
+        g.meta.creative = true;
+        g.inv[0] = Stack::new(ROCHE as u16, 1);
+        let autre = IVec3::new(5, 120, 5);
+        let s_autre = g.world.get(autre.x, autre.y, autre.z);
+        assert_eq!(s_autre, ROCHE as u16);
+        assert!(g.place(autre, s_autre, Vec3::new(5.5, 121.0, 5.5), IVec3::Y, true));
+        assert_eq!(
+            g.held(),
+            Stack::new(ROCHE as u16, 1),
+            "créatif : bloc gardé"
+        );
+        let avant_drops = g.drops.len();
+        g.break_block(autre + IVec3::Y, state(ROCHE, 0));
+        assert_eq!(g.world.get(5, 121, 5), 0);
+        assert_eq!(g.drops.len(), avant_drops, "créatif : pas de butin");
+    }
+
+    #[test]
+    fn survie_degats_armure_soin_mort_et_entree_neutre() {
+        let mut g = partie_sur_plateforme();
+        g.sel = 0;
+        g.inv[0] = Stack::new(items::BAIES, 5);
+        g.equipped = Default::default();
+        let pos0 = g.pl.pos;
+        let (hp0, food0) = (g.hp, g.food);
+        // Entrée neutre : ni dégât, ni faim, ni déplacement, ni inventaire modifié.
+        for _ in 0..12 {
+            g.update(Some(&EntreeSimulation::default()), DT, 1.0);
+        }
+        assert_eq!(g.hp, hp0);
+        assert_eq!(g.food, food0);
+        assert!(
+            (g.pl.pos - pos0).length() < 1e-9,
+            "immobile : {:?}",
+            g.pl.pos
+        );
+        assert_eq!(g.inv[0], Stack::new(items::BAIES, 5));
+        assert!(g.drops.is_empty());
+
+        // Dégâts subis, puis brève invulnérabilité face à une source.
+        assert!(g.hurt(5.0, None, "Dégât de test."));
+        assert_eq!(g.hp, 15.0);
+        assert!(!g.hurt(1.0, Some(DVec3::new(9.5, 121.0, 8.5)), "Test"));
+        assert_eq!(g.hp, 15.0, "invulnérabilité brève respectée");
+        assert!(g
+            .evenements
+            .iter()
+            .any(|e| e.comme_son().is_some_and(|s| matches!(s.son, Sfx::Hurt))));
+
+        // Après l'invulnérabilité : l'armure réduit les dégâts d'une source.
+        for _ in 0..10 {
+            g.survive(0.05);
+        }
+        g.equipped[0] = Stack::new(items::MANTEAU_C, 1);
+        assert!(g.hurt(10.0, Some(DVec3::new(9.5, 121.0, 8.5)), "Test"));
+        assert!(
+            (g.hp - 8.2).abs() < 1e-4,
+            "dégâts réduits de 32 % : hp {}",
+            g.hp
+        );
+
+        // Mode créatif : dégâts ignorés.
+        let hp_avant = g.hp;
+        g.meta.creative = true;
+        assert!(!g.hurt(5.0, None, "Test"));
+        assert_eq!(g.hp, hp_avant);
+        g.meta.creative = false;
+
+        // Soin : la santé remonte d'un point après le délai de régénération.
+        g.survive(3.5);
+        assert!(
+            (g.hp - 9.2).abs() < 1e-3,
+            "un point de soin attendu : hp {}",
+            g.hp
+        );
+        assert_eq!(g.food, 20.0);
+
+        // Mort : santé à zéro, compteur, message, inventaire et équipement au sol.
+        assert!(g.hurt(100.0, None, "Mort de test."));
+        assert_eq!(g.hp, 0.0);
+        assert_eq!(g.deaths, 1);
+        assert_eq!(g.death, "Mort de test.");
+        assert!(g.inv.iter().all(|s| s.empty()), "sac vidé");
+        assert!(g.equipped.iter().all(|s| s.empty()), "équipement vidé");
+        assert!(
+            g.drops.iter().any(|d| d.s == Stack::new(items::BAIES, 5)),
+            "le sac tombe au sol"
+        );
+        assert!(
+            g.drops
+                .iter()
+                .any(|d| d.s == Stack::new(items::MANTEAU_C, 1)),
+            "le manteau tombe au sol"
+        );
+        assert!(!g.hurt(1.0, None, "Encore."), "mort : plus de dégâts");
+
+        // Réapparition : santé, faim et position de départ ; compteur conservé.
+        g.respawn();
+        assert_eq!(g.hp, 20.0);
+        assert_eq!(g.food, 20.0);
+        assert_eq!(g.pl.pos, DVec3::from(g.meta.spawn));
+        assert_eq!(g.deaths, 1);
+    }
+
+    #[test]
+    fn creature_proche_simulee_et_retiree_apres_mort() {
+        let mut g = partie_sur_plateforme();
+        g.no_spawn = true;
+        g.mobs.clear();
+        g.shots.clear();
+        g.darts.clear();
+        let depart = DVec3::new(3.5, 121.02, 8.5);
+        let mut m = crate::mobs::Mob::new(crate::mobs::MOUTELLE, depart, 0.25);
+        m.home = [3, 121, 8];
+        let hp = m.hp;
+        g.mobs.push(m);
+        for _ in 0..30 {
+            g.mobs_step(0.05);
+        }
+        assert_eq!(g.mobs.len(), 1, "créature proche conservée");
+        let m = &g.mobs[0];
+        assert!(
+            m.p.x.is_finite() && m.p.y.is_finite() && m.p.z.is_finite(),
+            "position finie : {:?}",
+            m.p
+        );
+        assert_eq!(m.hp, hp, "sans attaque, la santé ne change pas");
+        assert!(m.age > 1.0, "la créature est simulée : âge {}", m.age);
+        assert_eq!(m.k, crate::mobs::MOUTELLE);
+        // Une créature morte est retirée après son délai.
+        g.mobs[0].hp = 0.0;
+        g.mobs[0].dead = 0.01;
+        for _ in 0..30 {
+            g.mobs_step(0.05);
+        }
+        assert!(g.mobs.is_empty(), "créature morte retirée");
+    }
+
+    #[test]
+    fn pose_et_casse_emettent_un_evenement_son_neutre_unique() {
+        let mut g = partie_sur_plateforme();
+        g.sel = 0;
+        g.inv[0] = Stack::new(items::BAIES, 1);
+        let cible = IVec3::new(6, 120, 6);
+        let dessus = cible + IVec3::Y;
+        let s_cible = g.world.get(cible.x, cible.y, cible.z);
+        let at = Vec3::new(6.5, 121.0, 6.5);
+        g.evenements.clear();
+
+        // Pose refusée (objet non plaçable) : aucun événement.
+        assert!(!g.place(cible, s_cible, at, IVec3::Y, true));
+        assert!(g.evenements.is_empty(), "aucun son sur pose refusée");
+
+        // Pose valide : un seul événement, identifiant, position et volume exacts.
+        g.inv[0] = Stack::new(ROCHE as u16, 2);
+        assert!(g.place(cible, s_cible, at, IVec3::Y, true));
+        assert_eq!(g.evenements.len(), 1, "un seul événement de pose");
+        let Some(ev) = g.evenements[0].comme_son() else {
+            panic!("événement sonore attendu");
+        };
+        assert_eq!(ev.son, Sfx::Place(blocks::def(state(ROCHE, 0)).snd));
+        assert_eq!(ev.position, Some(dessus.as_dvec3() + DVec3::splat(0.5)));
+        assert_eq!(ev.volume, 0.7);
+        assert_eq!(g.held(), Stack::new(ROCHE as u16, 1));
+
+        // Pose refusée (le joueur occupe la case) : toujours un seul événement.
+        let sous_pieds = IVec3::new(8, 120, 8);
+        let s_pieds = g.world.get(sous_pieds.x, sous_pieds.y, sous_pieds.z);
+        assert!(!g.place(
+            sous_pieds,
+            s_pieds,
+            Vec3::new(8.5, 121.0, 8.5),
+            IVec3::Y,
+            true
+        ));
+        assert_eq!(g.evenements.len(), 1, "aucun événement sur pose refusée");
+
+        // Casse en survie : un seul événement, volume 0.8.
+        g.inv[0] = Stack::new(items::tool_id(0, 0), 1);
+        g.evenements.clear();
+        g.break_block(dessus, state(ROCHE, 0));
+        assert_eq!(g.evenements.len(), 1, "un seul événement de casse");
+        let Some(ev) = g.evenements[0].comme_son() else {
+            panic!("événement sonore attendu");
+        };
+        assert_eq!(ev.son, Sfx::Break(blocks::def(state(ROCHE, 0)).snd));
+        assert_eq!(ev.position, Some(dessus.as_dvec3() + DVec3::splat(0.5)));
+        assert_eq!(ev.volume, 0.8);
+
+        // Mode créatif : la pose émet un son, sans consommer l'objet tenu.
+        g.meta.creative = true;
+        g.inv[0] = Stack::new(ROCHE as u16, 1);
+        g.evenements.clear();
+        assert!(g.place(cible, s_cible, at, IVec3::Y, true));
+        assert_eq!(g.evenements.len(), 1, "un seul événement en créatif");
+        assert!(g.evenements[0]
+            .comme_son()
+            .is_some_and(|s| matches!(s.son, Sfx::Place(_))));
+        assert_eq!(g.held(), Stack::new(ROCHE as u16, 1));
+    }
+
+    #[test]
+    fn file_evenements_plafonnee_a_64_et_videe_par_le_client() {
+        let mut g = partie_sur_plateforme();
+        g.evenements.clear();
+        for _ in 0..70 {
+            g.sound(Sfx::Step(crate::blocks::Snd::Stone), None, 0.3);
+        }
+        assert_eq!(g.evenements.len(), 64, "plafond de la file");
+        for ev in &g.evenements {
+            let Some(s) = ev.comme_son() else {
+                panic!("événement sonore attendu");
+            };
+            assert_eq!(s.son, Sfx::Step(crate::blocks::Snd::Stone));
+            assert_eq!(s.position, None);
+            assert_eq!(s.volume, 0.3);
+        }
+        let pris = std::mem::take(&mut g.evenements);
+        assert_eq!(pris.len(), 64, "tous les événements sont consommés");
+        assert!(g.evenements.is_empty(), "file vidée");
+        g.sound(Sfx::Pop, None, 0.5);
+        assert_eq!(g.evenements.len(), 1, "la file accepte de nouveau");
+    }
+
+    #[test]
+    fn invite_recoit_les_sons_en_evenements_neutres_bornes() {
+        let mut g = partie_sur_plateforme();
+        g.role = RoleJeu::Invite;
+        g.local = 1;
+        g.assurer_joueur(1);
+        let etat = EtatReseau {
+            sons: vec![
+                (Sfx::Hurt, None, f32::NAN),
+                (Sfx::Pop, None, 5.0),
+                (
+                    Sfx::Place(crate::blocks::Snd::Stone),
+                    Some([1.0, 2.0, 3.0]),
+                    0.4,
+                ),
+            ],
+            ..Default::default()
+        };
+        g.evenements.clear();
+        g.appliquer_etat(&etat);
+        assert_eq!(g.evenements.len(), 2, "volume non fini ignoré");
+        let Some(pop) = g.evenements[0].comme_son() else {
+            panic!("événement sonore attendu");
+        };
+        assert_eq!(pop.son, Sfx::Pop);
+        assert_eq!(pop.position, None);
+        assert_eq!(pop.volume, 2.0, "volume borné à 2");
+        let Some(place) = g.evenements[1].comme_son() else {
+            panic!("événement sonore attendu");
+        };
+        assert_eq!(place.son, Sfx::Place(crate::blocks::Snd::Stone));
+        assert_eq!(place.position, Some(DVec3::new(1.0, 2.0, 3.0)));
+        assert_eq!(place.volume, 0.4);
+        let pris = std::mem::take(&mut g.evenements);
+        assert_eq!(pris.len(), 2, "ordre conservé jusqu'à l'adaptateur");
+        assert!(g.evenements.is_empty());
+    }
+
+    fn empreinte_mood(m: &crate::ambiance_simulation::Mood) -> String {
+        format!(
+            "day={:.6} wind={:.6} forest={:.6} water={:.6} cave={:.6} ink={:.6} under={:.6} volume={:.6} music={:.6} menu={:.6} danger={:.6} engine={:.6} bright={:.6} rain={:.6}",
+            m.day,
+            m.wind,
+            m.forest,
+            m.water,
+            m.cave,
+            m.ink,
+            m.under,
+            m.volume,
+            m.music,
+            m.menu,
+            m.danger,
+            m.engine,
+            m.bright,
+            m.rain
+        )
+    }
+
+    const MOOD_BASE: &str = "day=1.000000 wind=0.502444 forest=0.650000 water=0.000000 cave=0.000000 ink=0.000000 under=0.000000 volume=0.000000 music=0.000000 menu=0.000000 danger=0.000000 engine=0.000000 bright=1.000000 rain=0.000000";
+
+    fn verifier_mood_fini(m: &crate::ambiance_simulation::Mood) {
+        let valeurs = [
+            m.day, m.wind, m.forest, m.water, m.cave, m.ink, m.under, m.volume, m.music, m.menu,
+            m.danger, m.engine, m.bright, m.rain,
+        ];
+        assert!(
+            valeurs.iter().all(|v| v.is_finite()),
+            "toutes les valeurs sont finies"
+        );
+        assert!((0.0..=1.0).contains(&m.day));
+        assert!((0.0..=1.0).contains(&m.cave));
+        assert!((0.0..=1.0).contains(&m.under));
+        assert!((0.0..=1.0).contains(&m.danger));
+        assert!((0.0..=1.0).contains(&m.bright));
+        assert!((0.0..=0.8).contains(&m.water));
+        assert!((0.0..=1.0).contains(&m.ink));
+        assert!(m.wind >= 0.0 && m.forest >= 0.0 && m.rain >= 0.0 && m.engine >= 0.0);
+    }
+
+    fn verifier_mood(m: &crate::ambiance_simulation::Mood, attendu: &str) {
+        verifier_mood_fini(m);
+        assert_eq!(empreinte_mood(m), attendu);
+    }
+
+    /// Valeurs relevées avant le déplacement de `Mood` (lot P3.1-E3-C2) :
+    /// un changement de formule, de champ ou d'ordre de calcul les casse.
+    #[test]
+    fn mood_caracterisation_conserve_les_valeurs() {
+        // Jour, sans créature, météo calme : valeurs de référence et absence d'effet de bord.
+        let mut g = partie_sur_plateforme();
+        g.time = env::DAY * 0.5;
+        let avant = (
+            g.rng.0,
+            g.time,
+            g.pl.pos,
+            g.pl.vel,
+            g.mobs.len(),
+            g.evenements.len(),
+            g.world.get(8, 122, 8),
+        );
+        let jour = g.mood();
+        let jour2 = g.mood();
+        assert_eq!(empreinte_mood(&jour), empreinte_mood(&jour2));
+        assert_eq!(avant.0, g.rng.0, "mood ne consomme pas le RNG");
+        assert_eq!(avant.1, g.time);
+        assert_eq!(avant.2, g.pl.pos);
+        assert_eq!(avant.3, g.pl.vel);
+        assert_eq!(avant.4, g.mobs.len());
+        assert_eq!(avant.5, g.evenements.len());
+        assert_eq!(avant.6, g.world.get(8, 122, 8));
+        verifier_mood(&jour, MOOD_BASE);
+
+        // Nuit : jour à 0, mais l'exposition au ciel de la plateforme reste 1.
+        let mut g = partie_sur_plateforme();
+        g.time = 0.0;
+        let nuit = g.mood();
+        verifier_mood(&nuit, &MOOD_BASE.replace("day=1.000000", "day=0.000000"));
+
+        // Météo : pluie forcée, seul `rain` change sur la plateforme.
+        let mut g = partie_sur_plateforme();
+        g.time = env::DAY * 0.5;
+        g.sky.rain = 0.75;
+        let pluie = g.mood();
+        verifier_mood(&pluie, &MOOD_BASE.replace("rain=0.000000", "rain=0.750000"));
+
+        // Danger : créature hostile à 8 blocs ((14 - 8) / 9 = 0,666667), puis mode créatif.
+        let mut g = partie_sur_plateforme();
+        g.time = env::DAY * 0.5;
+        g.mobs.push(crate::mobs::Mob::new(
+            crate::mobs::RODEUR,
+            g.pl.pos + DVec3::new(8.0, 0.0, 0.0),
+            0.123,
+        ));
+        let danger = g.mood();
+        verifier_mood(
+            &danger,
+            &MOOD_BASE.replace("danger=0.000000", "danger=0.666667"),
+        );
+        g.meta.creative = true;
+        let creatif = g.mood();
+        verifier_mood(&creatif, MOOD_BASE);
+
+        // Aquatique : tête sous l'eau et eau autour (40 / 16 borné à 1, × 0,8).
+        let mut g = partie_sur_plateforme();
+        g.time = env::DAY * 0.5;
+        g.pl.eye_water = true;
+        for x in 0..=16 {
+            for z in 0..=16 {
+                if (x, z) != (8, 8) {
+                    g.world.set(x, 122, z, EAU as u16);
+                }
+            }
+        }
+        let aquatique = g.mood();
+        verifier_mood(
+            &aquatique,
+            &MOOD_BASE
+                .replace("water=0.000000", "water=0.800000")
+                .replace("under=0.000000", "under=1.000000"),
+        );
+
+        // Souterrain : joueur 25 blocs sous la surface, plafond de roche, ciel 0.
+        let mut g = partie_sur_plateforme();
+        g.time = env::DAY * 0.5;
+        let h = g.world.gen.surf(8, 8).h as i32;
+        g.world.set(8, h - 24, 8, ROCHE as u16);
+        g.pl.pos = DVec3::new(8.5, (h - 23) as f64 + 0.02, 8.5);
+        g.pl.prev = g.pl.pos;
+        g.pl.vel = Vec3::ZERO;
+        let e = g.pl.eye(1.0);
+        let q = e.floor().as_ivec3();
+        for y in 1..=4 {
+            g.world.set(q.x, q.y + y, q.z, ROCHE as u16);
+        }
+        assert_eq!(g.world.sky_light(q.x, q.y, q.z), 0);
+        let souterrain = g.mood();
+        verifier_mood(
+            &souterrain,
+            "day=1.000000 wind=0.000000 forest=0.000000 water=0.000000 cave=1.000000 ink=0.000000 under=0.000000 volume=0.000000 music=0.000000 menu=0.000000 danger=0.000000 engine=0.000000 bright=0.000000 rain=0.000000",
+        );
+
+        // Moteur : barre à 10,5 blocs/s (0,3 + 10,5 / 21 = 0,8).
+        let mut g = partie_sur_plateforme();
+        g.time = env::DAY * 0.5;
+        g.demo_nef(
+            g.pl.pos + DVec3::new(4.0, 0.0, 0.0),
+            0,
+            Vec3::new(0.0, 0.0, -10.5),
+        );
+        g.helm = Some(0);
+        let moteur = g.mood();
+        verifier_mood(
+            &moteur,
+            &MOOD_BASE.replace("engine=0.000000", "engine=0.800000"),
+        );
+
+        // Léviathan présent : danger forcé à 1, même en créatif.
+        let mut g = partie_sur_plateforme();
+        g.time = env::DAY * 0.5;
+        g.meta.creative = true;
+        g.levi = Some(crate::leviathan::Levi::new(
+            g.pl.pos + DVec3::new(20.0, 0.0, 0.0),
+            1.0,
+        ));
+        let leviathan = g.mood();
+        verifier_mood(
+            &leviathan,
+            &MOOD_BASE.replace("danger=0.000000", "danger=1.000000"),
+        );
+
+        // Marée d'encre : minuit, plateforme basse à ciel ouvert, phare puis encre supprimée.
+        let mut g = partie_sur_plateforme();
+        g.time = 0.0;
+        g.meta.encre = 0;
+        g.world.set(8, 83, 8, ROCHE as u16);
+        g.world.set(8, 84, 8, 0);
+        g.world.set(8, 85, 8, 0);
+        g.pl.pos = DVec3::new(8.5, 84.02, 8.5);
+        g.pl.prev = g.pl.pos;
+        g.pl.vel = Vec3::ZERO;
+        let encre = g.mood();
+        let attendu_encre = "day=0.000000 wind=0.094267 forest=0.452833 water=0.000000 cave=0.000000 ink=INK under=0.000000 volume=0.000000 music=0.000000 menu=0.000000 danger=0.000000 engine=0.000000 bright=0.533333 rain=0.000000";
+        verifier_mood(&encre, &attendu_encre.replace("INK", "0.407325"));
+        g.meta.phares.push([8, 84, 8]);
+        let encre_phare = g.mood();
+        verifier_mood(&encre_phare, &attendu_encre.replace("INK", "0.052527"));
+        g.meta.encre = 2;
+        let sans_encre = g.mood();
+        verifier_mood(&sans_encre, &attendu_encre.replace("INK", "0.000000"));
     }
 }

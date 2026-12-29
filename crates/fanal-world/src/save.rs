@@ -1,5 +1,5 @@
 //! Sauvegarde : un dossier par monde, colonnes modifiées compressées, état en JSON.
-use crate::world::{Sec, Secs, NS, SEC};
+use crate::section::{Sec, Secs, NS, SEC};
 use flate2::{read::ZlibDecoder, write::ZlibEncoder, Compression};
 use std::collections::HashMap;
 use std::io::{Read, Write};

@@ -1,6 +1,8 @@
 //! Objets, inventaire et recettes.
 use crate::blocks::{self as b, Tool};
-use serde::{Deserialize, Serialize};
+
+// Type réseau et sauvegarde neutre extrait dans `fanal-protocol` (P3.1-C3).
+pub use fanal_protocol::Stack;
 
 macro_rules! items { ($($n:ident = $v:expr),* $(,)?) => { $(pub const $n: u16 = $v;)* } }
 items! {
@@ -163,39 +165,16 @@ pub fn smelt(i: u16) -> Option<u16> {
     })
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Stack {
-    pub id: u16,
-    pub n: u16,
-    /// usure
-    #[serde(default)]
-    pub d: u16,
-}
-impl Stack {
-    pub fn new(id: u16, n: u16) -> Stack {
-        Stack { id, n, d: 0 }
-    }
-    pub fn empty(&self) -> bool {
-        self.n == 0
-    }
-    pub fn take(&mut self, k: u16) -> Stack {
-        let k = k.min(self.n);
-        self.n -= k;
-        let r = Stack { n: k, ..*self };
-        if self.n == 0 {
-            *self = Stack::default();
-        }
-        r
-    }
-    pub fn fits(&self, o: &Stack) -> bool {
-        self.id == o.id && self.d == 0 && o.d == 0 && max_stack(self.id) > 1
-    }
+/// Deux piles peuvent-elles fusionner ? Règle de jeu (taille maximale, usure),
+/// anciennement méthode `Stack::fits`.
+pub fn fits(a: &Stack, b: &Stack) -> bool {
+    a.id == b.id && a.d == 0 && b.d == 0 && max_stack(a.id) > 1
 }
 /// Range une pile ; renvoie ce qui n'a pas trouvé de place.
 pub fn give(inv: &mut [Stack], mut s: Stack) -> Stack {
     let m = max_stack(s.id);
     for q in inv.iter_mut().filter(|q| !q.empty()) {
-        if s.n > 0 && q.fits(&s) {
+        if s.n > 0 && fits(q, &s) {
             let k = (m - q.n.min(m)).min(s.n);
             q.n += k;
             s.n -= k;
@@ -211,7 +190,7 @@ pub fn give(inv: &mut [Stack], mut s: Stack) -> Stack {
 /// Y a-t-il de la place pour au moins une unité ?
 pub fn room(inv: &[Stack], s: &Stack) -> bool {
     inv.iter()
-        .any(|q| q.empty() || (q.fits(s) && q.n < max_stack(s.id)))
+        .any(|q| q.empty() || (fits(q, s) && q.n < max_stack(s.id)))
 }
 pub fn count(inv: &[Stack], f: &dyn Fn(u16) -> bool) -> u32 {
     inv.iter()
@@ -793,4 +772,90 @@ pub fn all() -> Vec<u16> {
     v.extend(FANAL..=BARQUE);
     v.extend(OUTILS..OUTILS + 20);
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inventaire_ajout_fusion_limite_retrait_et_tri() {
+        let mut inv = vec![Stack::default(); 3];
+        assert!(room(&inv, &Stack::new(BAIES, 1)));
+        // Ajout simple.
+        let reste = give(&mut inv, Stack::new(BAIES, 10));
+        assert!(reste.empty());
+        assert_eq!(inv[0], Stack::new(BAIES, 10));
+        // Fusion dans une pile existante, puis débordement dans la case vide.
+        let reste = give(&mut inv, Stack::new(BAIES, 70));
+        assert!(reste.empty());
+        assert_eq!(inv[0], Stack::new(BAIES, 64));
+        assert_eq!(inv[1], Stack::new(BAIES, 16));
+        assert_eq!(count(&inv, &|i| i == BAIES), 80);
+        // Limite de pile : le reste est renvoyé quand l'inventaire est plein.
+        let reste = give(&mut inv, Stack::new(BAIES, 150));
+        assert_eq!(inv[1], Stack::new(BAIES, 64));
+        assert_eq!(inv[2], Stack::new(BAIES, 64));
+        assert_eq!(reste, Stack::new(BAIES, 38));
+        assert_eq!(count(&inv, &|i| i == BAIES), 192);
+        assert!(!room(&inv, &Stack::new(BAIES, 1)), "inventaire plein");
+        let reste = give(&mut inv, Stack::new(FANAL, 1));
+        assert_eq!(reste, Stack::new(FANAL, 1), "objet non empilable refusé");
+        // Retrait partiel.
+        take(&mut inv, &|i| i == BAIES, 100);
+        assert_eq!(count(&inv, &|i| i == BAIES), 92);
+        assert!(inv[0].empty());
+        assert_eq!(inv[1], Stack::new(BAIES, 28));
+        assert_eq!(inv[2], Stack::new(BAIES, 64));
+        // Retrait supérieur au stock : les piles sont vidées sans reste.
+        take(&mut inv, &|i| i == BAIES, 500);
+        assert_eq!(count(&inv, &|i| i == BAIES), 0);
+        assert!(inv.iter().all(|s| s.empty()));
+        // Les outils (limite 1) ne fusionnent pas.
+        let mut inv = vec![Stack::default(); 3];
+        let pioche = tool_id(0, 0);
+        assert_eq!(max_stack(pioche), 1);
+        assert!(give(&mut inv, Stack::new(pioche, 1)).empty());
+        assert!(give(&mut inv, Stack::new(pioche, 1)).empty());
+        assert_eq!(inv[0], Stack::new(pioche, 1));
+        assert_eq!(inv[1], Stack::new(pioche, 1));
+        // Tri : regroupe les piles et les range par catégorie puis identifiant.
+        let mut inv = vec![
+            Stack::new(BAIES, 40),
+            Stack::new(BATON, 5),
+            Stack::new(BAIES, 30),
+        ];
+        sort(&mut inv);
+        assert_eq!(inv[0], Stack::new(BATON, 5));
+        assert_eq!(inv[1], Stack::new(BAIES, 64));
+        assert_eq!(inv[2], Stack::new(BAIES, 6));
+    }
+
+    #[test]
+    fn artisanat_consomme_les_ingredients_et_refuse_sinon() {
+        let r = recipes().iter().find(|r| r.out.id == BATON).unwrap();
+        assert_eq!(r.out, Stack::new(BATON, 4));
+        let mut inv = vec![Stack::default(); 3];
+        assert!(!can_craft(&inv, r), "inventaire vide");
+        // Ingrédient réparti sur deux piles, avec un objet sans rapport à côté.
+        inv[0] = Stack::new(crate::blocks::PL_AUBIER as u16, 1);
+        inv[1] = Stack::new(crate::blocks::TRONC_AUBIER as u16, 3);
+        assert!(!can_craft(&inv, r), "une seule planche");
+        inv[2] = Stack::new(crate::blocks::PL_AUBIER as u16, 1);
+        assert!(can_craft(&inv, r));
+        let sortie = craft(&mut inv, r);
+        assert_eq!(sortie, Stack::new(BATON, 4));
+        assert!(
+            inv[0].empty() && inv[2].empty(),
+            "les deux planches sont consommées"
+        );
+        assert_eq!(
+            inv[1],
+            Stack::new(crate::blocks::TRONC_AUBIER as u16, 3),
+            "le reste de l'inventaire est intact"
+        );
+        assert!(!can_craft(&inv, r));
+        assert!(give(&mut inv, sortie).empty());
+        assert_eq!(count(&inv, &|i| i == BATON), 4);
+    }
 }

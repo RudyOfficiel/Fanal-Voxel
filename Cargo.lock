@@ -516,6 +516,8 @@ version = "1.6.0"
 dependencies = [
  "bytemuck",
  "cpal",
+ "fanal-protocol",
+ "fanal-world",
  "flate2",
  "glam",
  "png",
@@ -539,6 +541,25 @@ dependencies = [
  "serde_json",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "fanal-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "fanal-world"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "fanal-protocol",
+ "flate2",
+ "glam",
+ "rustc-hash 2.1.5",
 ]
 
 [[package]]

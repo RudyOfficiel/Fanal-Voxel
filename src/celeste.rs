@@ -17,8 +17,8 @@ pub const PORTEE: f32 = 9.0;
 const CIEL: f64 = 46.0;
 const MAX: usize = 64;
 
-/// Départ, heure du lâcher, hauteur de montée.
-pub type Celeste = ([f64; 3], f64, f32);
+/// Départ, heure du lâcher, hauteur de montée (type neutre dans `etat_partie`).
+pub use crate::etat_partie::Celeste;
 
 fn age(l: &Celeste, time: f64) -> f64 {
     time - l.1

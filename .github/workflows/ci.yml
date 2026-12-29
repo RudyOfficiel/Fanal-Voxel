@@ -24,11 +24,15 @@ jobs:
       - name: ALSA (lien audio sous Linux)
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Formatage
-        run: cargo fmt --all --check
-      - name: Clippy, jeu livré
-        run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Clippy, avec le robot
-        run: cargo clippy --locked --all-targets --features robot -- -D warnings
+        run: cargo fmt --all -- --check
+      - name: Vérification, workspace livré
+        run: cargo check --workspace --locked --all-targets
+      - name: Vérification, workspace avec le robot
+        run: cargo check --workspace --locked --all-targets --features robot
+      - name: Clippy, workspace livré
+        run: cargo clippy --workspace --locked --all-targets -- -D warnings
+      - name: Clippy, workspace avec le robot
+        run: cargo clippy --workspace --locked --all-targets --features robot -- -D warnings
       - name: Clippy du launcher
         run: cargo clippy --locked --all-targets -p fanal-launcher -- -D warnings
   tests-linux:
@@ -38,8 +42,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: ALSA (lien audio sous Linux)
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
-      - name: Tests sans GPU
-        run: cargo test --locked
+      - name: Tests sans GPU (workspace)
+        run: cargo test --workspace --locked
       - name: Tests du launcher
         run: cargo test --locked -p fanal-launcher
   fumee-robot:
@@ -69,8 +73,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Tests sans GPU (sauvegardes répétées, format, restauration)
-        run: cargo test --locked --release
+      - name: Tests sans GPU (workspace : sauvegardes répétées, format, restauration)
+        run: cargo test --workspace --locked --release
       - name: Tests du launcher
         run: cargo test --locked --release -p fanal-launcher
       - name: Compilation du jeu livré

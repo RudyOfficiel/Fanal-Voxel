@@ -8,46 +8,11 @@ use std::collections::BinaryHeap;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 
-pub const SEC: usize = (CS * CS * CS) as usize;
-pub const NS: usize = (H / CS) as usize;
-pub const SKY: u16 = 0xF000;
+// Types neutres des sections extraits dans `section` (lot P3.1-C4) ; réexports pour
+// garder `world::…` valable chez les appelants.
+pub use crate::section::{li, secs, Sec, Secs, NS, SEC};
 
-#[derive(Clone)]
-pub enum Sec {
-    Uni(u16),
-    Dense(Arc<Vec<u16>>),
-}
-impl Sec {
-    #[inline(always)]
-    pub fn get(&self, i: usize) -> u16 {
-        match self {
-            Sec::Uni(v) => *v,
-            Sec::Dense(d) => d[i],
-        }
-    }
-    pub fn set(&mut self, i: usize, v: u16) {
-        if let Sec::Uni(u) = self {
-            if *u == v {
-                return;
-            }
-            *self = Sec::Dense(Arc::new(vec![*u; SEC]));
-        }
-        if let Sec::Dense(d) = self {
-            Arc::make_mut(d)[i] = v;
-        }
-    }
-    pub fn from(s: &[u16]) -> Sec {
-        if s.iter().all(|v| *v == s[0]) {
-            Sec::Uni(s[0])
-        } else {
-            Sec::Dense(Arc::new(s.to_vec()))
-        }
-    }
-}
-pub type Secs = [Sec; NS];
-pub fn secs(v: &[u16]) -> Secs {
-    std::array::from_fn(|i| Sec::from(&v[i * SEC..(i + 1) * SEC]))
-}
+pub const SKY: u16 = 0xF000;
 
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 pub enum Stage {
@@ -68,11 +33,59 @@ pub struct Column {
     pub mesh_req: [u32; NS],
     pub mesh_got: [u32; NS],
     pub modified: bool,
+    /// Cache des modifications par rapport à la génération naturelle : positions
+    /// (index `y << 10 | z << 5 | x` dans la colonne) dont le bloc courant diffère de la
+    /// base, avec la valeur du bloc naturel. Trié par index, sans doublon.
+    pub(crate) diff: Vec<(u32, State)>,
+}
+impl Column {
+    /// Met à jour le cache après l'écriture d'un bloc (`ancien != nouveau`).
+    ///
+    /// Si la position n'est pas dans le cache, son bloc naturel est `ancien` : le bloc
+    /// n'avait encore jamais été modifié. Si le nouveau bloc est le bloc naturel, la
+    /// position sort du cache.
+    fn noter_diff(&mut self, idx: u32, ancien: State, nouveau: State) {
+        match self.diff.binary_search_by_key(&idx, |e| e.0) {
+            Ok(k) => {
+                if nouveau == self.diff[k].1 {
+                    self.diff.remove(k);
+                }
+            }
+            Err(k) => {
+                self.diff.insert(k, (idx, ancien));
+            }
+        }
+    }
+    /// Reconstruit le cache d'une colonne chargée depuis une sauvegarde, en comparant
+    /// ses blocs à la génération naturelle (`base`, indexée comme `idx_colonne`).
+    fn diff_depuis_base(blocks: &Secs, base: &[u16]) -> Vec<(u32, State)> {
+        let mut diff = Vec::new();
+        for (s, sec) in blocks.iter().enumerate() {
+            for i in 0..SEC {
+                let val = sec.get(i);
+                let bi = s * SEC + i;
+                if val != base[bi] {
+                    diff.push((bi as u32, base[bi]));
+                }
+            }
+        }
+        diff
+    }
+    /// Mémoire du cache des modifications, en octets (capacité du vecteur).
+    pub fn diff_octets(&self) -> usize {
+        self.diff.capacity() * std::mem::size_of::<(u32, State)>()
+    }
+    /// Positions modifiées de la colonne depuis la génération naturelle, triées par
+    /// index de colonne (`y << 10 | z << 5 | x`), avec leur bloc naturel d'origine.
+    pub fn modifications(&self) -> &[(u32, State)] {
+        &self.diff
+    }
 }
 
+/// Index d'un bloc dans sa colonne (0 à H×CS×CS − 1), dans l'ordre y, z, x.
 #[inline(always)]
-pub fn li(x: i32, y: i32, z: i32) -> usize {
-    (((y & 31) << 10) | ((z & 31) << 5) | (x & 31)) as usize
+fn idx_colonne(x: i32, y: i32, z: i32) -> u32 {
+    ((y as u32) << 10) | (((z & 31) as u32) << 5) | ((x & 31) as u32)
 }
 
 pub enum Job {
@@ -82,7 +95,8 @@ pub enum Job {
     Far(i32, i32),
 }
 pub enum Done {
-    Gen(i32, i32, Secs, Vec<[u8; 4]>, bool),
+    /// Colonne générée ou chargée : blocs, teintes, `modified`, cache des modifications.
+    Gen(i32, i32, Secs, Vec<[u8; 4]>, bool, Vec<(u32, State)>),
     Light(i32, i32, Secs, u32),
     Mesh(i32, i32, usize, MeshOut, u32),
     Far(i32, i32, Vec<[f32; 4]>),
@@ -134,6 +148,10 @@ pub struct World {
     pub journal: Vec<(i32, i32, i32, u16)>,
     /// Vrai sur l'hôte : chaque modification de bloc part vers les invités.
     pub journaliser: bool,
+    /// Faux sur le serveur dédié (lot P3) : aucune géométrie n'est demandée ni
+    /// produite (`meshes`, `far`, `new_tints`, `unloaded` restent vides). La lumière,
+    /// les collisions et la simulation ne changent pas.
+    pub maillage: bool,
 }
 impl Drop for World {
     fn drop(&mut self) {
@@ -204,9 +222,15 @@ impl World {
             charge: 0.0,
             journal: vec![],
             journaliser: false,
+            maillage: true,
         };
         w.set_radius(radius);
         w
+    }
+    /// Désactive la production de maillages et de tuiles lointaines (serveur sans rendu).
+    /// À appeler juste après `World::new_mode`, avant le premier `stream`.
+    pub fn desactiver_maillage(&mut self) {
+        self.maillage = false;
     }
     pub fn set_radius(&mut self, r: i32) {
         self.radius = r;
@@ -273,10 +297,13 @@ impl World {
             return;
         };
         let sec = &mut c.blocks[(y >> 5) as usize];
-        if sec.get(li(x, y, z)) == s {
+        let ancien = sec.get(li(x, y, z));
+        if ancien == s {
             return;
         }
         sec.set(li(x, y, z), s);
+        // le cache des modifications suit la même écriture que les blocs
+        c.noter_diff(idx_colonne(x, y, z), ancien, s);
         c.modified = true;
         c.rev += 1;
         self.touch(x, y, z);
@@ -404,14 +431,17 @@ impl World {
     pub fn stream(&mut self, px: f32, pz: f32) {
         while let Ok(d) = self.rx.try_recv() {
             match d {
-                Done::Gen(x, z, blocks, tint, modified) => {
+                Done::Gen(x, z, blocks, tint, modified, diff) => {
                     self.inflight[0] -= 1;
                     if let Some(c) = self.cols.get_mut(&(x, z)) {
                         c.blocks = blocks;
                         c.tint = tint;
                         c.modified = modified;
+                        c.diff = diff;
                         c.stage = Stage::Gen;
-                        self.new_tints.push((x, z));
+                        if self.maillage {
+                            self.new_tints.push((x, z));
+                        }
                     }
                 }
                 Done::Light(x, z, l, rev) => {
@@ -432,13 +462,17 @@ impl World {
                     if let Some(c) = self.cols.get_mut(&(x, z)) {
                         if req > c.mesh_got[s] {
                             c.mesh_got[s] = req;
-                            self.meshes.push((x, z, s, m));
+                            if self.maillage {
+                                self.meshes.push((x, z, s, m));
+                            }
                         }
                     }
                 }
                 Done::Far(x, z, v) => {
                     self.inflight[3] -= 1;
-                    self.far.push((x, z, v));
+                    if self.maillage {
+                        self.far.push((x, z, v));
+                    }
                 }
             }
         }
@@ -460,7 +494,9 @@ impl World {
                 self.store.put(k.0, k.1, &c.blocks, &c.tint);
             }
             self.cols.remove(&k);
-            self.unloaded.push(k);
+            if self.maillage {
+                self.unloaded.push(k);
+            }
         }
         let mut ready = f32::MAX;
         let (mut total, mut faits) = (0u32, 0u32);
@@ -486,6 +522,7 @@ impl World {
                                 mesh_req: [0; NS],
                                 mesh_got: [0; NS],
                                 modified: false,
+                                diff: vec![],
                             },
                         );
                         self.push(0, pr + 2, Job::Gen(x, z));
@@ -506,7 +543,8 @@ impl World {
                 }
                 Some(Stage::Lit) => {
                     let c = &self.cols[&(x, z)];
-                    if c.dirty != 0
+                    if self.maillage
+                        && c.dirty != 0
                         && dist <= self.radius as f32
                         && (self.inflight[2] < 48 || c.urgent != 0)
                         && self.neighbours(x, z, |c| c.stage == Stage::Lit)
@@ -524,11 +562,13 @@ impl World {
                 total += 1;
                 let ok = self.cols.get(&(x, z)).is_some_and(|c| {
                     c.stage == Stage::Lit
-                        && c.mesh_req
-                            .iter()
-                            .zip(&c.mesh_got)
-                            .all(|(a, b)| *b > 0 || *a == 0)
-                        && (c.dirty == 0 || c.mesh_got != [0; NS])
+                        && (!self.maillage
+                            || (c
+                                .mesh_req
+                                .iter()
+                                .zip(&c.mesh_got)
+                                .all(|(a, b)| *b > 0 || *a == 0)
+                                && (c.dirty == 0 || c.mesh_got != [0; NS])))
                 });
                 if ok {
                     faits += 1;
@@ -559,6 +599,9 @@ impl World {
             .sum()
     }
     fn request_mesh(&mut self, x: i32, z: i32, s: usize, pr: i64) {
+        if !self.maillage {
+            return;
+        }
         let inp = Box::new(mesh::Input {
             secs: std::array::from_fn(|i| {
                 let (dx, dz, dy) = (i as i32 % 3 - 1, i as i32 / 3 % 3 - 1, i as i32 / 9 - 1);
@@ -597,12 +640,20 @@ impl World {
     }
     /// Demande une tuile de terrain lointain (256 blocs).
     pub fn want_far(&mut self, x: i32, z: i32, prio: i64) {
-        if self.inflight[3] < 6 && self.far_req.insert((x, z)) {
+        if self.maillage && self.inflight[3] < 6 && self.far_req.insert((x, z)) {
             self.push(3, 2000 + prio, Job::Far(x, z));
         }
     }
     pub fn forget_far(&mut self, k: (i32, i32)) {
         self.far_req.remove(&k);
+    }
+    /// Nombre de positions modifiées suivies dans les colonnes chargées.
+    pub fn diff_entrees(&self) -> usize {
+        self.cols.values().map(|c| c.diff.len()).sum()
+    }
+    /// Mémoire du cache des modifications de toutes les colonnes chargées, en octets.
+    pub fn diff_octets(&self) -> usize {
+        self.cols.values().map(|c| c.diff_octets()).sum()
     }
     pub fn save_all(&mut self) -> usize {
         let mut n = 0;
@@ -633,10 +684,16 @@ fn worker(q: Arc<Queue>, tx: Sender<Done>, gen: Gen, store: Arc<Store>) {
         };
         let d = match job {
             Job::Gen(x, z) => match store.get(x, z) {
-                Some((b, t)) => Done::Gen(x, z, b, t, true),
+                Some((b, t)) => {
+                    // colonne sauvegardée : le cache des modifications est reconstruit ici,
+                    // hors du fil principal, en comparant à la génération naturelle
+                    let (base, _) = gen.column(x, z);
+                    let diff = Column::diff_depuis_base(&b, &base);
+                    Done::Gen(x, z, b, t, true, diff)
+                }
                 None => {
                     let (b, t) = gen.column(x, z);
-                    Done::Gen(x, z, secs(&b), t, false)
+                    Done::Gen(x, z, secs(&b), t, false, Vec::new())
                 }
             },
             Job::Light(x, z, b, rev) => Done::Light(x, z, light_column(&b), rev),
