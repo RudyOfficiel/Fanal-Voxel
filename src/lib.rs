@@ -7,13 +7,17 @@
 //! - **Monde voxel (`fanal-world`, P3.1-D)** : `blocks`, `coque`, `gen`, `geometrie`,
 //!   `mesh`, `noise`, `ruins`, `save`, `section`, `world` — réexportés ci-dessous, sans
 //!   rendu, audio, réseau ni dépendance vers `fanal`.
+//! - **Cœur neutre (`fanal-core`, P3.1-F1)** : `entree_simulation` (entrées neutres,
+//!   `CommandeJeu`, `LibellesCommandes`), `evenements_simulation` (événements neutres
+//!   sonores, P3.1-E3), `ambiance_simulation` (instantané d'ambiance neutre `Mood`,
+//!   P3.1-E3-C2) et `geometrie_types` (`EV`, `EInst`, `UV`, P3.1-E4-C) vivent dans la
+//!   crate autonome `fanal-core` ; les modules de compatibilité ci-dessous réexportent
+//!   leurs types aux anciens chemins, sans dépendance vers le rendu, l'audio, la
+//!   fenêtre, le réseau ni `fanal`.
 //! - **Simulation et gameplay** (sans rendu) : `game`, `etat_partie` (état neutre partagé :
 //!   `Meta`, `OptionsMonde`, `Beast`, `Drop`, `Open`, `RoleJeu`), `joueur`, `player`, `mobs`, `survie`,
 //!   `items`, `inv`, `stats`, `nef`, `barque`, `gobe`, `leviathan`, `hameaux`, `meteo`,
-//!   `celeste`, `phares`, `optique`, `carnet`, `butin` (règles de jeu),
-//!   `entree_simulation` (entrées neutres, `CommandeJeu`, `LibellesCommandes`),
-//!   `evenements_simulation` (événements neutres sonores, P3.1-E3),
-//!   `ambiance_simulation` (instantané d'ambiance neutre `Mood`, P3.1-E3-C2), `env`,
+//!   `celeste`, `phares`, `optique`, `carnet`, `butin` (règles de jeu), `env`,
 //!   `equerre`, `truelle`, `chant`, `retour`, `album`.
 //! - **Réseau et serveur** : `reseau` (réexporte le noyau autonome de la crate
 //!   `fanal-protocol` : constantes, `BlocReseau`, `EntreeJoueur`, `EntreeUdp`,
@@ -27,8 +31,10 @@
 //!   `docs/EXTRACTION-FANAL-WORLD.md`.
 //!
 //! Le serveur dédié n'initialise ni fenêtre, ni `Renderer`, ni audio : ces modules
-//! restent compilés et liés dans le paquetage tant que `fanal-core` et `fanal-render` ne
-//! sont pas séparés (P3.1-E/F). Voir `docs/SERVEUR-DEDIE.md`.
+//! restent compilés et liés dans le paquetage tant que `fanal-render` et le client ne
+//! sont pas séparés (P3.1-F/G). Le cœur neutre `fanal-core` existe depuis P3.1-F1 ;
+//! `fanal-server` dépend toujours de `fanal` et donc des caisses graphiques. Voir
+//! `docs/SERVEUR-DEDIE.md`.
 // Sans la fonctionnalité `robot`, les outils de test ne sont pas compilés : les fonctions et les
 // champs qui ne servent qu'à eux semblent alors morts. On les garde sans bruit dans ce cas seulement.
 #![cfg_attr(not(feature = "robot"), allow(dead_code))]

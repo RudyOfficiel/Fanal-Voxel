@@ -1,0 +1,18 @@
+//! Cœur neutre de FANAL (lot P3.1-F1).
+//!
+//! Cette crate regroupe les types et fonctions sans rendu, sans audio, sans fenêtre
+//! et sans réseau, partagés par la simulation et le client :
+//!
+//! - `entree_simulation` : intentions neutres d'un joueur, commandes de jeu et libellés ;
+//! - `ambiance_simulation` : instantané sonore neutre `Mood` ;
+//! - `evenements_simulation` : événements neutres émis par la simulation ;
+//! - `geometrie_types` : types de sommets et d'instances CPU (`EV`, `EInst`, `UV`).
+//!
+//! Dépendances Cargo autorisées : `bytemuck`, `glam` et `fanal-protocol` uniquement.
+//! Aucune dépendance vers `fanal`, le rendu, la fenêtre, l'audio ou le réseau.
+//! `fanal` réexporte ces quatre modules à leurs anciens chemins.
+
+pub mod ambiance_simulation;
+pub mod entree_simulation;
+pub mod evenements_simulation;
+pub mod geometrie_types;
