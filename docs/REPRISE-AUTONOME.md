@@ -1,29 +1,33 @@
 # Fiche de reprise autonome — FANAL
 
 Mise à jour après les lots F1 (audit réseau), F2 (validations réseau) et F3
-(identité joueur et données persistantes séparées) — 30 décembre 2026. À lire en
-premier si la session est interrompue.
+(identité joueur et données persistantes séparées) et la publication de la release
+v1.7.0 — 30 décembre 2026. À lire en premier si la session est interrompue.
 
 ## 1. Branche
 
 `freebuff/0ceeca78f8d957b64a5c1200` (worktree de `/workspace/repo.git`). Les commits
 F1/F2 (`df0823c`) et F3 (au-dessus, voir `git log -3`) sont poussés sur cette branche.
-`main` et le tag `v1.7.0` restent à `1ffa072` pour laisser le workflow `Paquets`
-fast-forwarder `versions.json` s'il démarre.
+Le tag `v1.7.0` reste à `1ffa072` ; `main` est à `d9d5d0c` (commit du bot qui a mis
+`versions.json` à jour pour la release).
 
 ## 2. HEAD et release
 
-- Base release : `1ffa072` (« Corrige le nom d'étape YAML de la CI et documente la
-  release v1.7.0 ») ; `main` et tag `v1.7.0` alignés dessus.
-- Lots F1/F2/F3 : commits sur la branche au-dessus de `1ffa072` (voir `git log -4`).
-- Release **v1.7.0** publiée manuellement via GitHub (id `504260036`,
+- Base release : tag `v1.7.0` à `1ffa072` (« Corrige le nom d'étape YAML de la CI
+  et documente la release v1.7.0 ») ; `main` à `d9d5d0c` (« Met à jour versions.json
+  pour v1.7.0 », github-actions[bot]).
+- Lots F1/F2/F3 : commits sur la branche au-dessus de `1ffa072` (voir `git log -4`),
+  pas encore fusionnés dans `main`.
+- Release **v1.7.0** publiée (id `504260036`,
   https://github.com/RudyOfficiel/Fanal-Voxel/releases/tag/v1.7.0, non brouillon,
-  dernière release) mais **sans asset** : les runs GitHub Actions `Paquets`
-  (tag, `52800597607`), `Paquets` (dispatch `v1.7.0`, `52804243811`) et `Contrôles`
-  (`main`, `52800596346`) sont restés `queued` sans runner (vérifié à 17:52 UTC).
-  `versions.json` sur `main` est encore en 1.6.0.
-- Windows, GPU, écran, audio absents de la VM : les assets Windows/ZIP ne peuvent pas
-  être construits localement.
+  dernière release) **avec ses 5 assets** publiés par `github-actions[bot]` :
+  `Fanal-Windows.exe` 4 704 940 o, `Fanal-Launcher-Windows.exe` 6 556 160 o,
+  `Fanal-1.7.0-windows-x64.zip` 3 977 665 o, `Fanal-site-1.7.0.zip` 2 035 517 o,
+  `versions.json` 30 175 o. Les runs `Paquets` (tag `52800597607`) et `Contrôles`
+  (`main`, `52800596346`) se sont exécutés et sont verts (débloqués vers 20:50 UTC).
+  `versions.json` sur `main` est en 1.7.0 (entrée 1.7.0 + bloc launcher 0.3.1).
+- Windows, GPU, écran, audio absents de la VM : les paquets Windows officiels sont
+  construits par le workflow distant ; aucune exécution réelle du jeu Windows ici.
 
 ## 3. État de l'arbre de travail
 
@@ -126,9 +130,9 @@ séparées utilisées : `cargo test --locked --lib -- --test-threads=1`,
 
 ## 9. Problèmes connus
 
-- GitHub Actions : runners non attribués aux runs `Paquets` et `Contrôles` en attente ;
-  release v1.7.0 sans assets et `versions.json` encore en 1.6.0. Ne pas avancer `main`
-  ni le tag `v1.7.0` tant que ce point n'est pas résolu ou décidé explicitement.
+- GitHub Actions : la file d'attente des runners s'est débloquée le 30 décembre 2026
+  vers 20:50 UTC ; les runs `Paquets` (`52800597607`) et `Contrôles`
+  (`52800596346`) sont verts et la release v1.7.0 est complète.
 - Pas de GPU, pas d'affichage, pas d'audio, pas de Windows : validation visuelle/GPU et
   Windows impossibles localement.
 - ALSA système absente : le client Linux exige l'ALSA locale ; le serveur s'en passe.
@@ -144,8 +148,9 @@ séparées utilisées : `cargo test --locked --lib -- --test-threads=1`,
   identité UUID dérivée du nom car le protocole V2 n'a pas de champ d'identité ;
   sauvegarde à la déconnexion et dans `Game::save` ; échec d'écriture = sauvegarde en
   échec. Services et dépendances inchangés.
-- `main` et tag `v1.7.0` laissés à `1ffa072` (base de la release) ; les lots F1/F2/F3
-  vivent sur la branche en attendant la publication des assets par le workflow.
+- Release v1.7.0 terminée par le workflow standard (`Paquets` a publié les 5 assets
+  et poussé `versions.json` sur `main`, commit `d9d5d0c`) ; aucune modification de
+  `main` ni du tag par la mission ; les lots F1/F2/F3 restent sur la branche.
 - Ne pas modifier `Meta`/`Beast`/`Drop` sans politique de version (G1) ; pas de
   `git add .`, pas de reset destructif.
 

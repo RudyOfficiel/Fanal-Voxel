@@ -182,6 +182,6 @@ Phase F4 — chargement des chunks autour de plusieurs joueurs. Lire `src/game.r
 joueur ; définir le chargement autour de chaque joueur actif (rayon borné, coût mesuré)
 sans casser la simulation solo, les formats de sauvegarde (`monde.json` 52 clés,
 `FANALRG1`) ni le protocole V2. Ajouter des tests avec deux joueurs éloignés et
-documenter les limites. Ne pas toucher aux shaders, contrôles ni au gameplay. La release
-v1.7.0 reste publiée sans assets tant que GitHub Actions ne sort pas de la file
-d'attente (voir `docs/PROGRESSION-AUTONOME.md` et `docs/REPRISE-AUTONOME.md`).
+documenter les limites. Ne pas toucher aux shaders, contrôles ni au gameplay. La release v1.7.0 est publiée
+avec ses 5 assets par le workflow `Paquets` (30 décembre 2026 ; runs `52800597607` et
+`52800596346` verts, `versions.json` 1.7.0 sur `main`, commit `d9d5d0c`).

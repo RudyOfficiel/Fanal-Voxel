@@ -380,3 +380,29 @@ export PATH="$HOME/.cargo/bin:$PATH" \
   limitées à `deaths` faute d'autres compteurs par joueur, joueur 0 du serveur dédié
   encore dans `Meta` (G1), colonnes autour de chaque joueur (F4), synchronisation
   mesurée (F5), essais réels UPnP/deux machines/Windows/charge non faits.
+
+## Release v1.7.0 — publiée avec ses 5 assets (30 décembre 2026)
+
+- **Contexte** : release `v1.7.0` (id `504260036`) créée manuellement le 30 décembre ;
+  les runs `Paquets` (`52800597607`, tag `v1.7.0` sur `1ffa072`) et `Contrôles`
+  (`52800596346`, `main` sur `1ffa072`) étaient restés `queued` sans runner.
+- **Déblocage** : les deux runs se sont exécutés et sont `success` (20:50–20:51 UTC).
+  Le workflow `Paquets` a construit, essayé et publié les paquets Windows puis mis à
+  jour `versions.json`.
+- **Assets publiés par `github-actions[bot]`** (release non brouillon, dernière
+  release, 5 fichiers) :
+  - `Fanal-Windows.exe` : 4 704 940 o, sha256 `6ad55820c86792a275b14e10326ac2b87793072a6f34f6309f663e7dad5d6604` ;
+  - `Fanal-Launcher-Windows.exe` : 6 556 160 o, sha256 `9ddf44a7b9801ef7c3e3c324530c6c218f331f4e3cd843121ab86d3c9bbd239b` ;
+  - `Fanal-1.7.0-windows-x64.zip` : 3 977 665 o, sha256 `f0f0dca697f8ddc4f2bc827fd7b64a57a727c8e1b1d67120d888898b5c0733f8` ;
+  - `Fanal-site-1.7.0.zip` : 2 035 517 o, sha256 `77f9bd922c8c162ae4eb8d3165653f2380e9d3d5a976169b37b22158d47282b1` ;
+  - `versions.json` : 30 175 o, sha256 `0caec49683675e816e44c19226d5f9fb337c294061baee7ad105cdafd13cc689`.
+- **Manifeste** : `main` passe à `d9d5d0c` (« Met à jour versions.json pour v1.7.0 »,
+  `github-actions[bot]`), 12 versions, entrée 1.7.0 en tête (`size` et `sha256` du ZIP
+  conformes au digest GitHub) et bloc `launcher` 0.3.1 pointant sur `v1.7.0`.
+- **Vérifications** : `versions.json` retéléchargé depuis la release (1.7.0, 12
+  versions) ; les 5 assets sont `uploaded`, taille et digest contrôlés ; le tag
+  `v1.7.0` reste sur `1ffa072` et `main` sur `d9d5d0c`. Aucun test de jeu Windows
+  réel (pas de Windows/GPU dans la VM) ; les paquets publiés sont ceux du workflow
+  Windows, aucun paquet local n'a été publié.
+- **Suite** : lots F1/F2/F3 sur la branche de mission (non fusionnés dans `main`),
+  puis F4.
