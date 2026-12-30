@@ -3214,7 +3214,7 @@ fn build_items(r: &mut Renderer, a: &mut Atlas) {
                     (
                         i,
                         models::block(s),
-                        models::iso(),
+                        crate::icones::iso(),
                         if k == Kind::Lamp { 0.92 } else { 0.60 },
                         off,
                     )
@@ -3231,7 +3231,7 @@ fn build_items(r: &mut Renderer, a: &mut Atlas) {
                     jobs.iter()
                         .skip(k)
                         .step_by(n)
-                        .map(|j| (j.0, models::icon(&j.1, ICON as usize, j.2, j.3, j.4)))
+                        .map(|j| (j.0, crate::icones::icon(&j.1, ICON as usize, j.2, j.3, j.4)))
                         .collect()
                 })
             })

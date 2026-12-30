@@ -663,7 +663,7 @@ impl Game {
                 self.barques_step(&w, DT);
                 self.pl.porte = self.portance();
                 if self.pl.porte.is_some() {
-                    self.flag(crate::carnet::PORTE_AZUR);
+                    self.flag(crate::etapes::PORTE_AZUR);
                 }
                 if self.bord.is_none() {
                     let (joueurs, world) = (&mut self.joueurs, &self.world);
@@ -1637,7 +1637,7 @@ impl Game {
             self.barques_ramer(i, &w, dt);
         }
         if porte.is_some() {
-            self.flag(crate::carnet::PORTE_AZUR);
+            self.flag(crate::etapes::PORTE_AZUR);
         }
         self.survive(dt);
         let reach = if self.meta.creative { 6.5 } else { 4.8 };

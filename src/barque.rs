@@ -309,7 +309,7 @@ impl Game {
             if inp.droite_pressee {
                 self.bord = Some(i);
                 self.helm = None;
-                self.flag(crate::carnet::MER);
+                self.flag(crate::etapes::MER);
                 self.sound(Sfx::Land(Snd::Wood), None, 0.5);
                 self.say("Avant et arrière pour ramer, côtés pour virer, Maj pour descendre.");
                 return true;

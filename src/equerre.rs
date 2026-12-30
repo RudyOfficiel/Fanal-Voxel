@@ -140,7 +140,7 @@ impl Game {
             let avant = self.world.get(p.x, p.y, p.z);
             self.geste_note(p, avant, r);
             self.put(p, r);
-            self.flag(crate::carnet::REFLET);
+            self.flag(crate::etapes::REFLET);
             if id(r) == PORTE {
                 self.put(p + IVec3::Y, r | 0x100);
             }

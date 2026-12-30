@@ -216,7 +216,7 @@ impl Game {
             let q = p + *c;
             self.put(q, 0);
         }
-        self.flag(crate::carnet::VOL);
+        self.flag(crate::etapes::VOL);
         self.sound(Sfx::Engine, None, 1.0);
         self.quake = 0.35;
         let k = n.map.len();

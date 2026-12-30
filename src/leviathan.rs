@@ -319,7 +319,7 @@ impl Game {
             if self.meta.creative
                 || self.no_spawn
                 || self.meta.paisible
-                || self.meta.flags & crate::carnet::AUBE != 0
+                || self.meta.flags & crate::etapes::AUBE != 0
                 || self.meta.phares.len() < 3
                 || self.hp <= 0.0
             {
@@ -570,7 +570,7 @@ impl Game {
                     self.hop = 0.85;
                     self.sound(Sfx::Sleep, None, 1.0);
                     self.sound(Sfx::Thunder, None, 0.5);
-                    self.flag(crate::carnet::AUBE);
+                    self.flag(crate::etapes::AUBE);
                     self.aube = true;
                     self.shots.clear();
                     let d =

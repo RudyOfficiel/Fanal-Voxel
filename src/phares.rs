@@ -18,7 +18,7 @@ impl Game {
         }
         let k = meta(s) & 15;
         if k == 4 || k == 5 {
-            self.flag(crate::carnet::CAVEAU);
+            self.flag(crate::etapes::CAVEAU);
         }
         let c = if k == 0 {
             vec![items::Stack::default(); 27]

@@ -2,19 +2,17 @@
 use crate::blocks::*;
 use crate::env;
 use crate::game::Game;
-use crate::inv::BagUi;
 use crate::items::{self, *};
 use crate::mobs::{Mob, VEILLEUR};
 use crate::noise::hash3;
 use crate::ruins::{self, Lieu};
 use crate::survie::{Open, Sfx};
-use crate::ui::*;
 use glam::{DVec3, IVec3, Vec3};
 
 pub const METIERS: [&str; 4] = ["Moulin", "Forge", "Optique", "Cartes"];
 /// Marchandises particulières : un lieu porté sur la carte.
-const VOIR_PHARE: u16 = 900;
-const VOIR_EPAVE: u16 = 901;
+pub const VOIR_PHARE: u16 = 900;
+pub const VOIR_EPAVE: u16 = 901;
 /// Échanges possibles par jour et par offre.
 pub const PAR_JOUR: u8 = 4;
 /// Secondes de jeu entre deux pierres remises en place.
@@ -53,7 +51,7 @@ pub fn offres(m: u8) -> [Offre; 5] {
         ],
     }
 }
-fn paroles(m: u8, k: u32) -> &'static str {
+pub fn paroles(m: u8, k: u32) -> &'static str {
     let l: [&str; 4] = match m {
         0 => [
             "La meule tourne encore. Il suffisait d'y voir.",
@@ -444,72 +442,5 @@ impl Game {
         }
         self.reveal(p[0], p[2], 2);
         Some(t)
-    }
-}
-
-impl BagUi {
-    pub fn troc(&mut self, ui: &mut Ui, g: &mut Game, c: [i32; 3], m: u8) {
-        let (pw, ph) = (270.0, 176.0);
-        let (x0, y0) = (((ui.w - pw) / 2.0).floor(), ((ui.h - ph) / 2.0).floor());
-        ui.panel(x0, y0, pw, ph);
-        ui.text(
-            x0 + 12.0,
-            y0 + 10.0,
-            &format!(
-                "{} DE {}",
-                METIERS[m as usize].to_uppercase(),
-                ruins::nom(c).to_uppercase()
-            ),
-            BRASS,
-        );
-        ui.text(
-            x0 + 12.0,
-            y0 + 24.0,
-            &format!("« {} »", paroles(m, g.mot)),
-            CREAM,
-        );
-        let slot = |ui: &mut Ui, x: f32, y: f32, i: u16, n: u16, a: f32| {
-            ui.rect(x, y, 20.0, 20.0, hex(0x27314c, 0.95));
-            // les renseignements portent l'image du lieu
-            let icon = match i {
-                VOIR_PHARE => FANAL as u32,
-                VOIR_EPAVE => COEUR as u32,
-                i => i as u32,
-            };
-            ui.icon(icon, x + 2.0, y + 2.0, 16.0, [1.0, 1.0, 1.0, a]);
-            if n > 1 {
-                ui.right(x + 20.0, y + 13.0, &n.to_string(), CREAM);
-            }
-        };
-        for (o, ((a, n), (b, k))) in offres(m).into_iter().enumerate() {
-            let y = y0 + 40.0 + o as f32 * 24.0;
-            let ok = g.peut_troquer(c, m, o as u8);
-            let al = if ok { 1.0 } else { 0.45 };
-            slot(ui, x0 + 12.0, y, a, n, al);
-            ui.text(x0 + 37.0, y + 7.0, ">", DIM);
-            slot(ui, x0 + 48.0, y, b, k, al);
-            let nom = match b {
-                VOIR_PHARE => "Situer un phare".into(),
-                VOIR_EPAVE => "Situer une épave".into(),
-                b => items::name(b),
-            };
-            ui.text(x0 + 74.0, y + 2.0, &nom, if ok { CREAM } else { DIM });
-            let have = items::count(&g.inv, &|i| i == a);
-            ui.text(
-                x0 + 74.0,
-                y + 12.0,
-                &format!("en sac : {have} · reste {}", g.restant(c, m, o as u8)),
-                DIM,
-            );
-            if ui.button(x0 + pw - 72.0, y + 2.0, 60.0, 16.0, "Échanger", ok) {
-                g.troquer(c, m, o as u8);
-            }
-        }
-        ui.text(
-            x0 + 12.0,
-            y0 + ph - 13.0,
-            "Chaque échange se renouvelle à l'aube.",
-            DIM,
-        );
     }
 }

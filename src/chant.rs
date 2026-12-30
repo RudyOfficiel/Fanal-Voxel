@@ -108,7 +108,7 @@ impl Game {
         }
         for (p, n, c) in touches {
             self.sonner(p, n, c);
-            self.flag(crate::carnet::CHANT);
+            self.flag(crate::etapes::CHANT);
         }
     }
     /// Prépare la grille de seize temps du composeur.
