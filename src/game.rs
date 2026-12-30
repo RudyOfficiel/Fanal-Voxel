@@ -10,7 +10,6 @@ use crate::joueur::Joueur;
 use crate::models;
 use crate::noise::Rng;
 use crate::player::*;
-use crate::render::{Camera, Frame, Renderer};
 use crate::reseau::{
     BlocReseau, ConteneurReseau, DardReseau, DropReseau, EntreeJoueur, EtatJoueur, EtatLocalInvite,
     EtatReseau, NefReseau, RoleJeu,
@@ -180,7 +179,7 @@ fn journaliser_dans(dossier: &std::path::Path, msg: &str) {
     }
 }
 /// Trace une erreur de sauvegarde ou de chargement : console et journal à côté des mondes.
-fn journaliser(msg: &str) {
+pub(crate) fn journaliser(msg: &str) {
     journaliser_dans(&root(), msg);
 }
 fn lire_meta(p: &std::path::Path) -> Option<Meta> {
@@ -1354,7 +1353,7 @@ impl Game {
         });
         self.parts = ps;
     }
-    fn part_geo(&self, cam: DVec3, out: &mut Vec<EV>) {
+    pub(crate) fn part_geo(&self, cam: DVec3, out: &mut Vec<EV>) {
         let d = self.oeil.map_or(self.pl.dir(), |(_, y, p)| {
             Vec3::new(-y.sin() * p.cos(), p.sin(), -y.cos() * p.cos())
         });
@@ -1378,7 +1377,7 @@ impl Game {
         }
     }
     /// Contour du bloc visé et fissures.
-    fn select_geo(&self, cam: DVec3, out: &mut Vec<EV>) {
+    pub(crate) fn select_geo(&self, cam: DVec3, out: &mut Vec<EV>) {
         let Some(h) = &self.aim else { return };
         let o = (h.pos.as_dvec3() - cam).as_vec3();
         if blocks::def(h.s).kind == Kind::Cross {
@@ -1423,290 +1422,6 @@ impl Game {
         }
     }
 
-    pub fn camera(&self, fov: f32) -> Camera {
-        if let Some((pos, yaw, pitch)) = self.oeil {
-            return Camera {
-                pos,
-                yaw,
-                pitch,
-                roll: 0.0,
-                fov: fov.to_radians(),
-            };
-        }
-        let mut pos = self.pl.eye(self.alpha as f64);
-        let b = self.pl.bob;
-        let m = self.balance as u8 as f32;
-        let a = self.pl.bob_amt * m;
-        let (s, c) = self.pl.yaw.sin_cos();
-        let side = (b * 1.0).sin() * 0.035 * a;
-        if self.outside {
-            // recule jusqu'au premier obstacle
-            let far = self.helm.map_or(4.2, |i| {
-                let n = &self.nefs[i];
-                7.0 + (n.hi - n.lo).as_vec3().length() * 0.9
-            });
-            let d = -self.pl.dir();
-            let up = if self.helm.is_some() { 2.5 } else { 0.25 };
-            pos.y += up;
-            let t = raycast(
-                pos,
-                d,
-                far + 0.4,
-                false,
-                &|x, y, z| self.world.get(x, y, z),
-                &|s, _, _, _| blocks::def(s).solid && blocks::def(s).kind != Kind::Leaves,
-            )
-            .map_or(far, |h| (h.t - 0.4).max(0.3));
-            pos += (d * t).as_dvec3();
-            return Camera {
-                pos,
-                yaw: self.pl.yaw,
-                pitch: self.pl.pitch,
-                roll: 0.0,
-                fov: (fov + 7.0 * self.fov_kick).to_radians(),
-            };
-        }
-        pos += DVec3::new(
-            (c * side) as f64,
-            (-(b * 1.0).cos().abs() * 0.05 * a) as f64,
-            (-s * side) as f64,
-        );
-        Camera {
-            pos,
-            yaw: self.pl.yaw,
-            pitch: self.pl.pitch,
-            roll: (self.kick + (self.clock * 47.0).sin() * 0.03 * self.quake + self.pl.tilt) * m
-                + (b).sin() * 0.0022 * a,
-            fov: (fov + 7.0 * self.fov_kick * m).to_radians(),
-        }
-    }
-
-    pub fn frame(&mut self, r: &mut Renderer, fov: f32, show_hand: bool) -> Frame {
-        for (x, z) in std::mem::take(&mut self.world.unloaded) {
-            r.unload(x, z);
-            self.lamps.retain(|k, _| k.0 != x || k.1 != z);
-        }
-        for (x, z, s, m) in std::mem::take(&mut self.world.meshes) {
-            r.upload(x, z, s, &m);
-            if m.lamps.is_empty() {
-                self.lamps.remove(&(x, z, s));
-            } else {
-                self.lamps.insert((x, z, s), m.lamps);
-            }
-        }
-        for (x, z) in std::mem::take(&mut self.world.new_tints) {
-            if let Some(c) = self.world.cols.get(&(x, z)) {
-                r.upload_tint(x, z, &c.tint);
-            }
-        }
-        for (x, z, v) in std::mem::take(&mut self.world.far) {
-            r.upload_far(x, z, &v);
-        }
-        for e in r.prendre_incidents() {
-            journaliser(&format!("rendu : {e}"));
-            self.say(format!("Rendu : {e}"));
-        }
-        let (fx, fz) = (
-            (self.pl.pos.x / 256.0).floor() as i32,
-            (self.pl.pos.z / 256.0).floor() as i32,
-        );
-        // terrain lointain : plus la vue est courte, moins il y a de tuiles à charger
-        let fr: i32 = (5 + (self.world.radius - 5) / 3).clamp(5, 9);
-        for k in r.trim_far(fx, fz, fr + 1) {
-            self.world.forget_far(k);
-        }
-        let mut want: Vec<(i32, i32)> = (-fr..=fr)
-            .flat_map(|z| (-fr..=fr).map(move |x| (x, z)))
-            .collect();
-        want.sort_by_key(|(x, z)| x * x + z * z);
-        for (i, (x, z)) in want.into_iter().enumerate() {
-            self.world.want_far(fx + x, fz + z, i as i64);
-        }
-
-        let cam = self.camera(fov);
-        let cp = cam.pos;
-        let mut parts = vec![];
-        if show_hand {
-            self.select_geo(cp, &mut parts);
-            self.truelle_geo(cp, &mut parts);
-            self.equerre_geo(cp, &mut parts);
-        }
-        self.optique_geo(cp, &mut parts);
-        self.chant_geo(cp, &mut parts);
-        self.celeste_geo(cp, &mut parts);
-        self.part_geo(cp, &mut parts);
-        self.meteo_geo(cp, &mut parts);
-        let mut ents = vec![];
-        self.drop_geo(r, cp, &mut ents);
-        self.joueurs_geo(&r.rigs, cp, &mut ents);
-        self.mob_geo(&r.rigs, cp, &mut ents);
-        self.phare_geo(&r.rigs, cp, &mut ents);
-        self.levi_geo(&r.rigs, cp, &mut ents);
-        self.dart_geo(&r.rigs, cp, &mut ents);
-        self.nef_geo(r, cp, &mut ents);
-        if let Some(m) = self.gardien_geo(&r.rigs, cp, &mut ents) {
-            // l'objet tenu, au bout du bras
-            let it = self.held();
-            if let Some(&k) = r.item_models.get(&(it.id as u32)) {
-                let bloc = it.id < 256
-                    && !matches!(
-                        blocks::def(it.id).kind,
-                        Kind::Cross | Kind::Torch | Kind::Ladder
-                    );
-                let l = if bloc {
-                    Mat4::from_translation(Vec3::new(0.0, -0.10, -0.14))
-                        * Mat4::from_rotation_y(0.7)
-                        * Mat4::from_scale(Vec3::splat(0.30))
-                } else {
-                    Mat4::from_translation(Vec3::new(0.0, 0.02, -0.26))
-                        * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)
-                        * Mat4::from_rotation_z(-0.55)
-                        * Mat4::from_scale(Vec3::splat(0.62))
-                };
-                ents.push((k, self.inst(m * l, self.pl.pos + DVec3::Y, Vec4::ZERO)));
-            }
-        }
-        self.barque_geo(&r.rigs, cp, &mut ents);
-        let mut view_ents = vec![];
-        if show_hand
-            && !self.outside
-            && self.oeil.is_none()
-            && !(self.bord.is_some() && self.held().empty())
-        {
-            self.hand(r, &cam, &mut view_ents);
-        }
-        let noye = match self.oeil {
-            Some((p, ..)) => {
-                let q = p.floor().as_ivec3();
-                wet(self.world.get(q.x, q.y, q.z))
-                    && (p.y.fract() < 0.875 || wet(self.world.get(q.x, q.y + 1, q.z)))
-            }
-            None => self.pl.eye_water,
-        };
-        let (lvl, dens) = self.ink();
-        let mut sky = env::sky(self.time);
-        self.sky.apply(&mut sky);
-        let gl = self.glow();
-        // à bord, le cœur éclaire à défaut de fanal
-        let ship = self
-            .helm
-            .or_else(|| {
-                self.nefs
-                    .iter()
-                    .position(|n| n.hold().hits(&self.pl.aabb()))
-            })
-            .map(|i| {
-                let n = &self.nefs[i];
-                n.prev.lerp(n.pos, self.alpha as f64) + DVec3::new(0.5, 1.4, 0.5)
-            });
-        let lantern = if let (Some(p), true) = (ship, gl.r <= 0.0) {
-            Some(((p - cp).as_vec3(), 15.0, Vec3::new(0.8, 1.15, 1.35)))
-        } else {
-            (gl.r > 0.0).then(|| {
-                let k = 0.94 + 0.06 * (self.clock * 9.0).sin() * (self.clock * 5.3).cos();
-                (
-                    (gl.pos - cp).as_vec3(),
-                    gl.r,
-                    if gl.r > 12.0 {
-                        Vec3::new(1.75, 1.6, 1.25)
-                    } else {
-                        Vec3::new(1.6, 1.08, 0.58)
-                    } * k,
-                )
-            })
-        };
-        let eb = cp.floor().as_ivec3();
-        let open = self.world.sky_light(eb.x, eb.y, eb.z) as f32 / 15.0;
-        Frame {
-            time: self.clock,
-            sky,
-            lantern,
-            wx: self.wx(),
-            frost: self.sky.cover,
-            betes: {
-                let mut l = self.gobe_lamps(cp);
-                l.extend(self.celeste_lamps(cp));
-                l.sort_by(|a, b| a.truncate().length().total_cmp(&b.truncate().length()));
-                std::array::from_fn(|i| {
-                    l.get(i)
-                        .copied()
-                        .filter(|v| {
-                            gl.r <= 0.0 || ((gl.pos - cp).as_vec3() - v.truncate()).length() > 0.5
-                        })
-                        .unwrap_or(Vec4::ZERO)
-                })
-            },
-            lamps: self
-                .levi_lamps(cp)
-                .into_iter()
-                .chain(self.meduse_lamps(cp))
-                .chain(self.gobe_lamps(cp))
-                .chain(self.celeste_lamps(cp))
-                .chain(self.nef_lamps(cp))
-                .chain(self.near_lamps.iter().map(|l| {
-                    Vec4::new(
-                        (l.x as f64 + 0.5 - cp.x) as f32,
-                        (l.y as f64 + 0.5 - cp.y) as f32,
-                        (l.z as f64 + 0.5 - cp.z) as f32,
-                        l.w,
-                    )
-                }))
-                .collect(),
-            underwater: noye,
-            exposure: self.expo,
-            ink: Vec4::new(
-                lvl,
-                dens * if noye { 0.22 } else { 1.0 }
-                    * (0.25 + 0.75 * open.min(1.0))
-                    * if open > 0.05 { 1.0 } else { 0.0 },
-                self.open_s,
-                0.0,
-            ),
-            hurt: self.flash * 0.8
-                + if self.hp <= 4.0 && !self.meta.creative {
-                    0.25 + 0.1 * (self.clock * 4.0).sin()
-                } else {
-                    0.0
-                },
-            beacons: self.beacons(cp),
-            far_cut: (self.world.ready_radius * CS as f32 - 26.0).max(0.0),
-            ents,
-            view_ents,
-            parts,
-            ui: vec![],
-            cam,
-        }
-    }
-    fn drop_geo(&self, r: &Renderer, cam: DVec3, out: &mut Vec<(usize, EInst)>) {
-        let dmax = 60.0 * self.entites_pct as f32 / 100.0;
-        for d in &self.drops {
-            let p = DVec3::from(d.p);
-            let rel = (p - cam).as_vec3();
-            if rel.length() > dmax {
-                continue;
-            }
-            let Some(&m) = r.item_models.get(&(d.s.id as u32)) else {
-                continue;
-            };
-            let k = if d.s.id < 256
-                && !matches!(
-                    blocks::def(d.s.id).kind,
-                    Kind::Cross | Kind::Torch | Kind::Ladder
-                ) {
-                0.26
-            } else {
-                0.40
-            };
-            let y = 0.24 + 0.05 * (d.age * 2.4).sin();
-            for i in 0..(1 + (d.s.n > 1) as u32 + (d.s.n > 20) as u32) {
-                let o = Vec3::new(0.09 * i as f32, 0.07 * i as f32, -0.06 * i as f32);
-                let w = Mat4::from_translation(rel + Vec3::Y * y + o)
-                    * Mat4::from_rotation_y(d.age * 1.3 + i as f32 * 0.3)
-                    * Mat4::from_scale(Vec3::splat(k));
-                out.push((m, self.inst(w, p + DVec3::Y * 0.3, Vec4::ZERO)));
-            }
-        }
-    }
     /// Étincelle ou goutte de couleur unie ; respecte le plafond de particules.
     #[allow(clippy::too_many_arguments)]
     pub fn spark(
@@ -1731,81 +1446,6 @@ impl Game {
             grav,
         });
         self.plafonner_particules();
-    }
-    /// Objet tenu, avec balancement, coup et changement d'arme.
-    fn hand(&self, r: &Renderer, cam: &Camera, out: &mut Vec<(usize, EInst)>) {
-        let it = self.held();
-        let b = self.pl.bob;
-        let a = self.pl.bob_amt;
-        let sw = 1.0 - self.swing;
-        let arc = if self.swing > 0.0 {
-            (sw * std::f32::consts::PI).sin()
-        } else {
-            0.0
-        };
-        let eq = (1.0 - self.equip) * 0.5;
-        let pos = Vec3::new(
-            0.46 + b.sin() * 0.018 * a - arc * 0.22,
-            -0.40 - b.cos().abs() * 0.022 * a - eq
-                + arc * 0.10
-                + self.pl.vel.y.clamp(-9.0, 9.0) * -0.004,
-            -0.78 - arc * 0.24,
-        );
-        let view = cam.view().inverse();
-        let fore = r.rigs.get(crate::sculpt::GARDIEN).and_then(|g| g.get(5));
-        if it.empty() {
-            // mains nues : le poing part en avant, puis revient
-            if let Some(&m) = fore {
-                let p = pos + Vec3::new(-0.02 - arc * 0.10, 0.02 + arc * 0.13, 0.10 - arc * 0.16);
-                let l = Mat4::from_translation(p)
-                    * Mat4::from_rotation_y(0.42 + arc * 0.30)
-                    * Mat4::from_rotation_x(0.42 - arc * 0.25)
-                    * Mat4::from_rotation_z(0.25);
-                out.push((m, self.inst(view * l, cam.pos, Vec4::ZERO)));
-            }
-            return;
-        }
-        let Some(&m) = r.item_models.get(&self.held_key()) else {
-            return;
-        };
-        let block = it.id < 256
-            && blocks::def(it.id).kind != Kind::Cross
-            && blocks::def(it.id).kind != Kind::Torch;
-        let l = if block {
-            Mat4::from_translation(pos)
-                * Mat4::from_rotation_x(-arc * 0.9)
-                * Mat4::from_rotation_y(0.72 + arc * 0.4)
-                * Mat4::from_scale(Vec3::splat(0.30))
-        } else {
-            Mat4::from_translation(pos + Vec3::new(0.02, 0.10, 0.02))
-                * Mat4::from_rotation_x(-arc * 1.25)
-                * Mat4::from_rotation_y(-1.25)
-                * Mat4::from_rotation_z(0.42)
-                * Mat4::from_scale(Vec3::splat(0.52))
-        };
-        out.push((m, self.inst(view * l, cam.pos, Vec4::ZERO)));
-        if let Some(&m) = fore {
-            // le poing suit le manche, ou soutient le bloc
-            let g = if block {
-                l * Mat4::from_translation(Vec3::new(0.0, -0.62, 0.0))
-            } else {
-                l * Mat4::from_translation(Vec3::new(-0.33, -0.33, 0.0))
-            };
-            let p = g.w_axis.truncate();
-            let a = Mat4::from_translation(p + Vec3::new(0.01, 0.01, 0.05))
-                * Mat4::from_rotation_y(0.34 + arc * 0.2)
-                * Mat4::from_rotation_x(0.50 - arc * 0.45)
-                * Mat4::from_scale(Vec3::splat(0.86));
-            out.push((m, self.inst(view * a, cam.pos, Vec4::ZERO)));
-        }
-    }
-    fn held_key(&self) -> u32 {
-        let it = self.held();
-        if it.id < 256 && blocks::def(it.id).sculpt {
-            it.id as u32 | (self.shape as u32) << 16
-        } else {
-            it.id as u32
-        }
     }
     pub fn inst(&self, m: Mat4, at: DVec3, tint: Vec4) -> EInst {
         let b = at.floor().as_ivec3();

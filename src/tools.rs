@@ -332,7 +332,7 @@ pub fn run(args: &[String]) -> i32 {
         ch.audio_pret = true;
         let mut ui = crate::ui::Ui::new(&a.atlas, w, h, (-1.0, -1.0), 0);
         let g = a.game.as_mut().unwrap();
-        let mut f = g.frame(&mut r, 62.0, false);
+        let mut f = crate::vue::frame(g, &mut r, 62.0, false);
         f.view_ents.clear();
         f.parts.clear();
         crate::chargement::dessiner(&mut ui, &ch, 1.0);

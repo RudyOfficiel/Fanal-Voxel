@@ -3,12 +3,10 @@ use crate::blocks::*;
 use crate::entree_simulation::{CommandeJeu, EntreeSimulation};
 use crate::game::Game;
 use crate::gen::H;
-use crate::geometrie_types::EInst;
 use crate::items::Stack;
 use crate::player::*;
-use crate::render::Renderer;
 use crate::survie::{key, Furnace, Sfx};
-use glam::{DVec3, IVec3, Mat4, Vec3, Vec4};
+use glam::{DVec3, IVec3, Vec3, Vec4};
 use rustc_hash::FxHashMap;
 
 // Géométrie sérialisable extraite dans `fanal-protocol` (P3.1-C3).
@@ -26,7 +24,7 @@ pub struct Nef {
     pub lo: IVec3,
     pub hi: IVec3,
     pub turn: f32,
-    dirty: bool,
+    pub(crate) dirty: bool,
     pub model: Option<usize>,
     pub lamps: Vec<IVec3>,
     chests: Vec<([i32; 3], Vec<Stack>)>,
@@ -542,63 +540,6 @@ impl Game {
                 .map(|h| (i, h.pos, h.s, h.t))
             })
             .min_by(|a, b| a.3.total_cmp(&b.3))
-    }
-    pub fn nef_geo(&mut self, r: &mut Renderer, cam: DVec3, out: &mut Vec<(usize, EInst)>) {
-        let al = self.alpha as f64;
-        for i in 0..self.nefs.len() {
-            if self.nefs[i].dirty {
-                let v = self.nefs[i].mesh();
-                match self.nefs[i].model {
-                    Some(m) => r.set_model(m, v),
-                    None => {
-                        // réemploie l'emplacement d'une nef disparue
-                        let used: Vec<usize> = self.nefs.iter().filter_map(|n| n.model).collect();
-                        let m = r.nef_models.iter().copied().find(|m| !used.contains(m));
-                        let m = match m {
-                            Some(m) => {
-                                r.set_model(m, v);
-                                m
-                            }
-                            None => {
-                                let m = r.add_model(v);
-                                r.nef_models.push(m);
-                                m
-                            }
-                        };
-                        self.nefs[i].model = Some(m);
-                    }
-                }
-                self.nefs[i].dirty = false;
-            }
-            let n = &self.nefs[i];
-            let p = n.prev.lerp(n.pos, al);
-            let rel = (p - cam).as_vec3();
-            if rel.length() > 700.0 * self.entites_pct as f32 / 100.0 {
-                continue;
-            }
-            let h = Vec3::new(0.5, 0.0, 0.5);
-            let sway = Vec3::new(n.vel.z, 0.0, -n.vel.x) * 0.0016;
-            let ride = self.helm == Some(i) || n.hold().hits(&self.pl.aabb());
-            let tilt = if ride {
-                Mat4::IDENTITY
-            } else {
-                Mat4::from_rotation_x(sway.x) * Mat4::from_rotation_z(sway.z)
-            };
-            let m = Mat4::from_translation(rel + h)
-                * Mat4::from_rotation_y(n.turn)
-                * tilt
-                * Mat4::from_translation(-h);
-            let mut e = self.inst(m, p + DVec3::new(0.5, n.hi.y as f64 + 0.5, 0.5), Vec4::ZERO);
-            if n.lamps.len() > 1 {
-                e.light[0] = e.light[0].max(0.62);
-                e.light[1] = e.light[1].max(0.50);
-                e.light[2] = e.light[2].max(0.32);
-            } else {
-                e.light[2] = e.light[2].max(0.35);
-                e.light[1] = e.light[1].max(0.28);
-            }
-            out.push((n.model.unwrap(), e));
-        }
     }
     /// Lampes embarquées, relatives à la caméra.
     pub fn nef_lamps(&self, cam: DVec3) -> Vec<Vec4> {

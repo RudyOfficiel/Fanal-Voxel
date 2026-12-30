@@ -202,37 +202,6 @@ impl BagUi {
             _ => self.melodie_page(ui, g, inp, x0, y0, pw, ph),
         }
     }
-    /// Charge la photo courante de l'album dans un coin libre de l'atlas (256x144).
-    pub fn album_preparer(&mut self, r: &crate::render::Renderer) {
-        let list = crate::album::liste();
-        if list.is_empty() {
-            self.album_vu = None;
-            return;
-        }
-        self.album_i = self.album_i.min(list.len() - 1);
-        let p = &list[self.album_i];
-        if self.album_vu.as_ref() == Some(p) {
-            return;
-        }
-        let px = match crate::render::load_png(p) {
-            Some((w, h, px)) if w > 0 && h > 0 => crate::render::reduire(w, h, &px, 256, 144),
-            _ => (0..144u32)
-                .flat_map(|y| {
-                    (0..256u32).flat_map(move |_| {
-                        let t = y as f32 / 144.0;
-                        [
-                            (26.0 + 46.0 * t) as u8,
-                            (34.0 + 36.0 * t) as u8,
-                            (62.0 + 30.0 * t) as u8,
-                            255,
-                        ]
-                    })
-                })
-                .collect(),
-        };
-        r.ui_patch(0, crate::ui::ATLAS - 2 * 144, 256, 144, &px);
-        self.album_vu = Some(p.clone());
-    }
     fn album_page(&mut self, ui: &mut Ui, g: &mut Game, x0: f32, y0: f32, pw: f32, ph: f32) {
         let list = crate::album::liste();
         if list.is_empty() {

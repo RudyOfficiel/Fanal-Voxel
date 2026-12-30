@@ -624,7 +624,7 @@ impl App {
                 .as_ref()
                 .is_some_and(|g| g.open == Some(crate::survie::Open::Book))
         {
-            self.bag.album_preparer(r);
+            crate::vue::album_preparer(&mut self.bag, r);
         }
         if self.screen == Screen::Loading {
             return self.tick_chargement(r, dt, w, h);
@@ -829,7 +829,8 @@ impl App {
             }
         }
         self.reseau = sess;
-        let mut f = g.frame(
+        let mut f = crate::vue::frame(
+            g,
             r,
             if menu_bg {
                 62.0
@@ -2022,7 +2023,7 @@ impl App {
         } else {
             self.set.fov
         };
-        let mut f = g.frame(r, fov, sortie && but != But::Demarrage);
+        let mut f = crate::vue::frame(g, r, fov, sortie && but != But::Demarrage);
         f.exposure *= self.set.luminosite;
         if but == But::Demarrage {
             f.view_ents.clear();

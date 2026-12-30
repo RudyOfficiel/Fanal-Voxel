@@ -27,7 +27,7 @@
 //!   `PanneauReseau`, entités réseau, instantanés, trames), `upnp`,
 //!   `session` (orchestration de l'hôte), `serveur` (serveur dédié sans fenêtre).
 //! - **Client graphique** : `app`, `render`, `audio`, `ui`, `font`, `textures`, `models`,
-//!   `sculpt`, `carte`, `chargement`, `credits`, `touches` (configuration clavier
+//!   `sculpt`, `vue` (caméra et trame visuelles, P3.1-F6), `carte`, `chargement`, `credits`, `touches` (configuration clavier
 //!   et libellés publiés), `input` (`Input` de winit, traduit en `EntreeSimulation` par
 //!   `Input::commandes`), `lancement` (boucle winit) ; plus `bench`, `tests` et `tools`
 //!   derrière la fonctionnalité `robot`. Cartographie : `docs/DEPENDANCES-MOTEUR.md` et
@@ -102,5 +102,6 @@ pub mod touches;
 pub mod truelle;
 pub mod ui;
 pub mod upnp;
+pub mod vue;
 
 pub use lancement::lancer;
