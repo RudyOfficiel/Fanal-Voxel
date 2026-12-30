@@ -1,7 +1,21 @@
 {
   "schema": 1,
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "versions": [
+    {
+      "version": "1.6.0",
+      "tag": "v1.6.0",
+      "date": "2026-12-28",
+      "title": "Boussole redessinée et carte en grand",
+      "channel": "stable",
+      "notes": "- Date : 28 décembre 2026 (hors défi)\n- Jeu 1.6.0 — boussole redessinée : le ruban passe de 176 à 124 pixels de large et change de style : bande de verre fumé à pointes effacées, reflet en haut et ombre en bas, liserés de laiton fondus vers les pointes, aiguille centrale de laiton avec pointe, reflet clair et fil de visée discret. Les graduations sont plus lisibles : trait fin tous les 5°, trait crème tous les 15°, trait de laiton et losange aux points intercardinaux (45°). Les lettres N, O, S, E restent au-dessus des graduations, le N doré. La flèche de bord et le bandeau du Léviathan sont conservés.\n- Icônes redessinées : la tour de phare (7 × 8 pixels) montre une lanterne, une galerie, des bandes crème et un corps bleu pâle, ou doré avec halo et étincelles une fois le phare allumé ; la maison du point de départ (9 × 9 pixels) a un toit turquoise, un mur crème, une fenêtre dorée et une porte. L'étiquette sous le ruban reprend la petite tour, le nom du phare et la distance en laiton.\n- HUD et F3 : la boussole descend sous le panneau F3 quand il est ouvert (elle ne passe plus derrière) et le compteur affiche « < 1 FPS » entre 0,1 et 1 image par seconde.\n- Particules : les éclaboussures de la pluie et les étincelles des éclairs (6, 17 ou 30) suivent le réglage des particules (Minimal, Réduits, Toutes) ; un plafond global (300, 1200 ou 3000 particules) retire les plus anciennes.\n- Captures : captures/v1.6.0-boussole.png (le nouveau ruban en jeu) et captures/v1.6.0-carte.png (la grande carte ouverte avec M).\n- Launcher : inchangé (0.3.1) ; ses actualités annoncent la 1.6.0.\n- Limites connues : mêmes limites multijoueur que la 1.4.5/1.4.6 ; les essais de rendu restent sous Vulkan logiciel llvmpipe (pas de vrai GPU Windows).\n- Vérifications : formatage, Clippy (jeu, robot, launcher), 44 tests du jeu et 23 tests du launcher, vérification du site, compilations release (jeu, robot, launcher) et captures hors écran de la boussole (normale, flèche de bord, sous F3) et de la grande carte.",
+      "windows_x64": {
+        "file": "Fanal-1.6.0-windows-x64.zip",
+        "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.6.0/Fanal-1.6.0-windows-x64.zip",
+        "size": 3893041,
+        "sha256": "f73b4ad2ca23d51b86fd2b364eb60e303bf821ab8cbb6543db16b4498d6830b2"
+      }
+    },
     {
       "version": "1.5.0",
       "tag": "v1.5.0",
@@ -146,8 +160,8 @@
   "launcher": {
     "version": "0.3.1",
     "file": "Fanal-Launcher-Windows.exe",
-    "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.5.0/Fanal-Launcher-Windows.exe",
+    "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.6.0/Fanal-Launcher-Windows.exe",
     "size": 6556160,
-    "sha256": "7582c403bcae42132b3dffeb4e66814056cde196f749eaf5fc6713c1a56cbfac"
+    "sha256": "e312a19b67e21e5d960510c9fc1a607a7ba9fa4af09377bf563c2d8cb8305d14"
   }
 }

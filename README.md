@@ -2,7 +2,7 @@
 
 **Survie et construction en voxels, à la première personne. Ici, la lumière est une matière.**
 
-Site officiel : <https://rudofficiel.github.io/Fanal-Voxel/> — présentation animée, captures du jeu et bouton pour installer le launcher dans sa dernière version.
+Site officiel : <https://rudyofficiel.github.io/Fanal-Voxel/> — présentation animée, captures du jeu et bouton pour installer le launcher dans sa dernière version.
 
 ![Veillée sous les lanternes célestes](captures/v0.21.0-lanternes.png)
 
