@@ -75,7 +75,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Tests sans GPU (workspace : sauvegardes répétées, format, restauration)
+      - name: "Tests sans GPU (workspace : sauvegardes répétées, format, restauration)"
         run: cargo test --workspace --locked --release
       - name: Tests du launcher
         run: cargo test --locked --release -p fanal-launcher

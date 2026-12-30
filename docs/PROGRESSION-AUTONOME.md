@@ -209,3 +209,25 @@ export PATH="$HOME/.cargo/bin:$PATH" \
   interdits absents). `outils/site/verifier.py` → code 0 (127 glyphes). Exécution distante de la
   CI non vérifiée (pas d'accès GitHub).
 - **Reste L1** : scripts de build/paquets et validation YAML complète des workflows.
+
+## Release v1.7.0 — préparation et publication (30 décembre 2026)
+
+- **Fusion `origin/main`** (`6c58a34`) dans la branche : conflits `app.rs` et `game.rs`
+  résolus en gardant HEAD (le patch v1.6.0 de main est identique à `182aa75`) ; apporte
+  `versions.json` 1.6.0 et le correctif README. Commit `af529c4`.
+- **Préparation** (`3ffba73`) : paquet racine et `fanal-client` en **1.7.0** (`Cargo.lock`
+  local uniquement), `crates/fanal-client/build.rs` pour la ressource d'icône Windows
+  (`../../outils/paquets/icone.ressource.rs`), `VERSIONS.md`, `actualites.json` et
+  `outils/paquets/notes.md` pour v1.7.0, tests de version par défaut alignés sur 1.7.0.
+- **Validation locale** : `cargo fmt --all -- --check` 0 ; `cargo check --workspace --locked
+  --all-targets` 0 ; tests workspace livré et `--features robot` : 250 passés, 0 échec,
+  5 ignorés (std et robot) ; Clippy livré et robot 0 ; `outils/verifier-serveur.py` 0 ;
+  `outils/site/verifier.py` 0 ; `cargo build --release --locked` 0 (`fanal` 14 564 568 o,
+  `fanal-server` 2 566 168 o).
+- **Publication** : branche `freebuff/0ceeca78f8d957b64a5c1200` poussée ; `main` et tag
+  `v1.7.0` avancés à `3ffba73` via l'API GitHub (le push git CLI n'a pas d'identifiants) ;
+  le tag a déclenché le workflow `Paquets` (run 52797602444).
+- **Correctif CI** : le nom d'étape non quoté `Tests sans GPU (workspace : ...)` en
+  `ci.yml#L78` rendait le workflow invalide (échec au démarrage, 0 job) ; nom quoté et
+  workflows validés avec PyYAML. Les runs CI des 16:53 et 17:00 sur la branche/tag
+  restent des échecs de démarrage sans effet sur la release.
