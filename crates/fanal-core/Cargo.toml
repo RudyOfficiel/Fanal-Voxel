@@ -2,7 +2,7 @@
 name = "fanal-core"
 version = "0.1.0"
 edition = "2021"
-description = "Cœur neutre de FANAL : entrées, ambiance, événements et types géométriques de simulation"
+description = "Cœur neutre de FANAL : entrées, ambiance, événements, cycle jour/nuit, état de partie neutre, statistiques et types géométriques de simulation"
 license = "MIT"
 authors = ["Rudy Gimenez <rudy.gimenez.perso@gmail.com>"]
 repository = "https://github.com/RudyOfficiel/Fanal-Voxel"

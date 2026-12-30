@@ -1,16 +1,20 @@
-//! État neutre d'une partie : données sauvegardées et partagées entre `game`,
-//! `survie`, `reseau` et `session`, sans rendu, audio, interface, entrée ni
-//! dépendance vers `Game`.
+//! État d'une partie partagé entre `game`, `survie`, `reseau` et `session`, sans
+//! rendu, audio, interface, entrée ni dépendance vers `Game`.
 //!
-//! Types extraits lors du lot P3.1-E2 (`Meta`, `OptionsMonde`, `Beast`, `Drop`,
-//! `Open`, `RoleJeu`, l'alias `Celeste` et la borne `COOK`). Les anciens chemins
-//! publics restent valables par réexport : `game::{Meta, OptionsMonde, Beast}`,
+//! Depuis P3.1-F2, le sous-ensemble neutre et non sérialisé (`OptionsMonde`,
+//! `Open`, `RoleJeu`, l'alias `Celeste` et la borne `COOK`) vit dans
+//! `fanal_core::etat_partie` et reste réexporté ici. `Meta`, `Beast` et `Drop`
+//! restent dans ce module : ils dépendent de `serde`, de `rustc_hash`, des types
+//! `fanal-protocol` et de la version du paquet `fanal`.
+//! Les anciens chemins restent valables : `game::{Meta, OptionsMonde, Beast}`,
 //! `survie::{Drop, Open, COOK}`, `reseau::RoleJeu`, `celeste::Celeste`.
 use crate::env;
 use fanal_protocol::{Furnace, NefS, Stack};
-use glam::{IVec3, Vec3};
+use glam::Vec3;
 use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
+
+pub use fanal_core::etat_partie::{Celeste, Open, OptionsMonde, RoleJeu, COOK};
 
 /// État sauvegardé du monde et du joueur local (`monde.json`).
 #[derive(Serialize, Deserialize, Clone)]
@@ -158,17 +162,6 @@ impl Default for Meta {
     }
 }
 
-/// Options choisies dans l'écran « Nouveau monde ».
-#[derive(Clone, Copy, Default, PartialEq, Debug)]
-pub struct OptionsMonde {
-    pub paisible: bool,
-    pub difficile: bool,
-    pub encre: u8,
-    pub jour_court: bool,
-    pub mort_definitive: bool,
-    pub sans_ruines: bool,
-}
-
 /// Bête paisible conservée avec le monde.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Beast {
@@ -180,10 +173,6 @@ pub struct Beast {
     pub seed: f32,
 }
 
-/// Lanterne céleste en vol : départ, heure du lâcher, hauteur de montée.
-/// Alias historique de `celeste::Celeste`, sans logique de rendu.
-pub type Celeste = ([f64; 3], f64, f32);
-
 /// Objet tombé au sol ; la vitesse `v` n'est pas sauvegardée.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Drop {
@@ -194,35 +183,10 @@ pub struct Drop {
     pub age: f32,
 }
 
-/// Durée de cuisson d'un fourneau, en secondes : borne de `Furnace::cook`,
-/// partagée entre les règles de survie et la validation réseau.
-pub const COOK: f32 = 6.0;
-
-/// Panneau ou conteneur ouvert par le joueur local.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Open {
-    Bag,
-    Bench,
-    Chest(IVec3),
-    Furnace(IVec3),
-    Phare(IVec3),
-    Book,
-    /// hameau, métier
-    Troc([i32; 3], u8),
-}
-
-/// Rôle de cette machine dans la partie en cours.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum RoleJeu {
-    #[default]
-    Solo,
-    Hote,
-    Invite,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::IVec3;
 
     const CLES_META: [&str; 52] = [
         "name",
@@ -509,5 +473,40 @@ mod tests {
         assert_ne!(Open::Bag, Open::Book);
         // La borne de cuisson reste celle des règles de survie.
         assert_eq!(crate::game::avance_temps(true), 1.4);
+    }
+
+    #[test]
+    fn types_neutres_compatibles_avec_fanal_core() {
+        fn options_core(o: fanal_core::etat_partie::OptionsMonde) -> bool {
+            o.paisible
+        }
+        let o: OptionsMonde = fanal_core::etat_partie::OptionsMonde::default();
+        let _: &crate::etat_partie::OptionsMonde = &o;
+        let _: &crate::game::OptionsMonde = &o;
+        assert!(!options_core(o));
+        assert_eq!(o, OptionsMonde::default());
+
+        let c: Celeste = ([1.0, 2.0, 3.0], 10.0, 4.5);
+        let _: &crate::etat_partie::Celeste = &c;
+        let _: &crate::celeste::Celeste = &c;
+        let _: &fanal_core::etat_partie::Celeste = &c;
+        assert_eq!(crate::celeste::Celeste::default(), ([0.0; 3], 0.0, 0.0));
+
+        let open: Open = fanal_core::etat_partie::Open::Chest(IVec3::new(1, 2, 3));
+        let _: &crate::etat_partie::Open = &open;
+        let _: &crate::survie::Open = &open;
+        let via_survie: crate::survie::Open =
+            fanal_core::etat_partie::Open::Chest(IVec3::new(1, 2, 3));
+        assert_eq!(open, via_survie);
+
+        let role: RoleJeu = fanal_core::etat_partie::RoleJeu::default();
+        let _: &crate::etat_partie::RoleJeu = &role;
+        let _: &crate::reseau::RoleJeu = &role;
+        let via_reseau: crate::reseau::RoleJeu = fanal_core::etat_partie::RoleJeu::Invite;
+        assert_ne!(role, via_reseau);
+
+        let borne: f32 = fanal_core::etat_partie::COOK;
+        assert_eq!(borne, COOK);
+        assert_eq!(crate::survie::COOK, 6.0);
     }
 }
