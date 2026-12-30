@@ -1,7 +1,21 @@
 {
   "schema": 1,
-  "updated": "2026-12-28",
+  "updated": "2026-12-30",
   "versions": [
+    {
+      "version": "1.7.0",
+      "tag": "v1.7.0",
+      "date": "2026-12-30",
+      "title": "Version technique : serveur dédié indépendant",
+      "channel": "stable",
+      "notes": "- Date : 30 décembre 2026 (hors défi)\n- Jeu 1.7.0 : aucune règle, aucun contrôle, aucun format de sauvegarde et aucun shader ne change ; le gameplay reste celui de la 1.6.0 (boussole redessinée, grande carte, page Graphismes, etc.).\n- Serveur dédié indépendant : fanal-server (release Linux 2 566 128 octets) ne dépend plus de wgpu, winit, cpal, png, pollster ni de fanal-render. Le graphe Cargo est vérifié (cargo tree -p fanal -i wgpu, winit, cpal, alsa-sys, fanal-render sans résultat), ldd ne liste que libgcc_s, libm, libc (et les bibliothèques système standard), et nm/strings ne trouvent aucun symbole graphique ou audio.\n- Client séparé : la fenêtre, les entrées, l'interface, l'audio réel, les réglages et les outils robot vivent dans la crate fanal-client (binaire fanal) ; le rendu GPU dans fanal-render ; la simulation, le monde et le protocole restent dans fanal. Le launcher reste en 0.3.1.\n- Limites connues : mêmes limites multijoueur que la 1.4.5/1.4.6/1.6.0 ; le client n'a pas été exécuté graphiquement dans l'environnement de développement (pas de GPU, d'écran ni de carte son) et Windows n'a pas été testé localement.\n- Vérifications : formatage, Clippy (workspace, standard et robot), 250 tests workspace verts (standard et robot, 5 ignorés), création et rechargement headless réels du serveur (3 s chacun, 119,7 ticks/s, 0 tick sauté, compteurs graphiques 0/0/0), vérification du site (127 glyphes).",
+      "windows_x64": {
+        "file": "Fanal-1.7.0-windows-x64.zip",
+        "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.7.0/Fanal-1.7.0-windows-x64.zip",
+        "size": 3977665,
+        "sha256": "f0f0dca697f8ddc4f2bc827fd7b64a57a727c8e1b1d67120d888898b5c0733f8"
+      }
+    },
     {
       "version": "1.6.0",
       "tag": "v1.6.0",
@@ -160,8 +174,8 @@
   "launcher": {
     "version": "0.3.1",
     "file": "Fanal-Launcher-Windows.exe",
-    "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.6.0/Fanal-Launcher-Windows.exe",
+    "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.7.0/Fanal-Launcher-Windows.exe",
     "size": 6556160,
-    "sha256": "e312a19b67e21e5d960510c9fc1a607a7ba9fa4af09377bf563c2d8cb8305d14"
+    "sha256": "9ddf44a7b9801ef7c3e3c324530c6c218f331f4e3cd843121ab86d3c9bbd239b"
   }
 }
