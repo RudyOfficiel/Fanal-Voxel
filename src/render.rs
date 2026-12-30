@@ -394,23 +394,13 @@ fn buf_entry(b: u32, ty: wgpu::BufferBindingType, dynamic: bool) -> wgpu::BindGr
     }
 }
 
-/// Nombre d'instances wgpu créées dans ce processus (lot P3) : 0 pour un serveur headless.
-static INSTANCES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-/// Nombre de moteurs de rendu complets (`Renderer::new`) créés dans ce processus.
-static MOTEURS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-/// Nombre d'instances wgpu créées dans ce processus (0 si aucun rendu n'a été initialisé).
-pub fn instances_creees() -> u32 {
-    INSTANCES.load(std::sync::atomic::Ordering::Relaxed)
-}
-/// Nombre de `Renderer::new` réussis dans ce processus (0 si aucun rendu n'a été initialisé).
-pub fn moteurs_crees() -> u32 {
-    MOTEURS.load(std::sync::atomic::Ordering::Relaxed)
-}
+// Compteurs neutres (lot P3.1-F5) : définis dans `fanal-core::compteurs`, réexportés ici
+// aux anciens chemins ; 0 pour un serveur headless.
+pub use crate::compteurs::{instances_creees, moteurs_crees};
 
 impl Renderer {
     pub fn instance() -> wgpu::Instance {
-        INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::compteurs::instance_creee();
         let b = match std::env::var("FANAL_API").as_deref() {
             // « logiciel » : DirectX 12 sans carte graphique, comme sur les machines de GitHub
             Ok("dx12" | "logiciel") => wgpu::Backends::DX12,
@@ -424,7 +414,7 @@ impl Renderer {
     }
     pub fn new(inst: &wgpu::Instance, surface: Option<&wgpu::Surface>) -> Result<Renderer, String> {
         let r = Renderer::new_interne(inst, surface)?;
-        MOTEURS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::compteurs::moteur_cree();
         Ok(r)
     }
     fn new_interne(

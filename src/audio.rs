@@ -1719,14 +1719,9 @@ impl Mixer {
     }
 }
 
-/// Nombre de sorties audio (flux cpal) ouvertes dans ce processus (lot P3).
-/// Vaut 0 pour un serveur headless.
-static SORTIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-/// Nombre de sorties audio ouvertes dans ce processus (0 si aucun audio n'a été initialisé).
-pub fn sorties_ouvertes() -> u32 {
-    SORTIES.load(std::sync::atomic::Ordering::Relaxed)
-}
+// Compteur neutre (lot P3.1-F5) : défini dans `fanal-core::compteurs`, réexporté ici
+// à l'ancien chemin ; 0 pour un serveur headless.
+pub use crate::compteurs::sorties_ouvertes;
 
 impl Audio {
     /// Coquille silencieuse : la banque sera installée plus tard (écran de chargement).
@@ -1790,7 +1785,7 @@ impl Audio {
             f => return Err(format!("format {f:?}").into()),
         };
         st.play()?;
-        SORTIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::compteurs::sortie_ouverte();
         self.tx = Some(tx);
         self._stream = Some(st);
         Ok(())

@@ -6,11 +6,9 @@
 //! d'images d'un client ; le rattrapage est borné à 12 ticks, comme `update_hote`.
 //! Il n'initialise ni fenêtre winit, ni `Renderer` wgpu, ni sortie audio, et demande à
 //! `World` de ne produire aucun maillage. Voir `docs/SERVEUR-DEDIE.md`.
-use crate::audio;
+use crate::compteurs;
 use crate::game::{list_worlds, slug, Game, Meta};
-use crate::lancement;
 use crate::player::DT;
-use crate::render;
 use crate::reseau::{MAX_JOUEURS, PORT_DEFAUT, VERSION_PROTOCOLE};
 use crate::save;
 use crate::session::SessionHote;
@@ -632,10 +630,10 @@ fn lancer(o: &OptionsServeur) -> i32 {
     );
     println!(
         "- Dépendances graphiques initialisées : Renderer {} instance(s), {} moteur(s) · audio {} sortie(s) · fenêtre {} boucle(s)",
-        render::instances_creees(),
-        render::moteurs_crees(),
-        audio::sorties_ouvertes(),
-        lancement::fenetres_creees()
+        compteurs::instances_creees(),
+        compteurs::moteurs_crees(),
+        compteurs::sorties_ouvertes(),
+        compteurs::fenetres_creees()
     );
     match (cpu, rss_max.or(rss_final)) {
         (Some(c), Some(m)) => {

@@ -6,7 +6,6 @@
 use crate::app::App;
 use crate::input::Input;
 use crate::render::{save_png, Renderer};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
@@ -23,14 +22,9 @@ mod icone_fenetre {
     include!("../outils/paquets/icone_fenetre.rs");
 }
 
-/// Nombre de boucles d'événements winit créées dans ce processus (lot P3).
-/// Vaut 0 pour un processus sans fenêtre (`fanal-server`).
-static FENETRES: AtomicU32 = AtomicU32::new(0);
-
-/// Nombre de fenêtres (boucles d'événements winit) créées dans ce processus.
-pub fn fenetres_creees() -> u32 {
-    FENETRES.load(Ordering::Relaxed)
-}
+// Compteur neutre (lot P3.1-F5) : défini dans `fanal-core::compteurs`, réexporté ici
+// à l'ancien chemin ; 0 pour un processus sans fenêtre (`fanal-server`).
+pub use crate::compteurs::fenetres_creees;
 
 struct Win {
     win: Arc<Window>,
@@ -454,7 +448,7 @@ pub fn lancer() {
         std::process::exit(crate::tools::run(&args));
     }
     let el = EventLoop::new().expect("boucle d'événements");
-    FENETRES.fetch_add(1, Ordering::Relaxed);
+    crate::compteurs::fenetre_creee();
     el.set_control_flow(ControlFlow::Poll);
     let mut m = Main {
         inst: Renderer::instance(),

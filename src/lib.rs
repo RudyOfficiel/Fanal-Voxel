@@ -13,7 +13,8 @@
 //!   P3.1-E3-C2), `geometrie_types` (`EV`, `EInst`, `UV`, P3.1-E4-C),
 //!   `stats_simulation` (`StatsSim`, `ResumeSim`), `env` (`Sky`, cycle jour/nuit) et
 //!   `etat_partie` (`OptionsMonde`, `Open`, `RoleJeu`, `Celeste`, `COOK`, sans
-//!   sérialisation) vivent dans la crate autonome `fanal-core` ; les modules de
+//!   sérialisation) et `compteurs` (compteurs de diagnostic neutres, P3.1-F5) vivent dans
+//!   la crate autonome `fanal-core` ; les modules de
 //!   compatibilité ci-dessous réexportent leurs types aux anciens chemins, sans
 //!   dépendance vers le rendu, l'audio, la fenêtre, le réseau ni `fanal`.
 //! - **Simulation et gameplay** (sans rendu) : `game`, `etat_partie` (partie sérialisée :
@@ -56,6 +57,7 @@ pub mod carte;
 pub mod celeste;
 pub mod chant;
 pub mod chargement;
+pub mod compteurs;
 pub mod credits;
 pub mod entree_simulation;
 pub mod env;

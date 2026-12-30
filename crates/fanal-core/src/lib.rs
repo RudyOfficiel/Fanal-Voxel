@@ -10,13 +10,16 @@
 //! - `stats_simulation` : statistiques de la boucle de simulation (`StatsSim`, `ResumeSim`) ;
 //! - `env` : cycle jour/nuit déterministe (`Sky`, `DAY`, `tod`, `day`, `moon`, `sky`, `ink`) ;
 //! - `etat_partie` : types neutres sans sérialisation (`OptionsMonde`, `Open`, `RoleJeu`,
-//!   `Celeste`, `COOK`).
+//!   `Celeste`, `COOK`) ;
+//! - `compteurs` : compteurs de diagnostic neutres (instances wgpu, moteurs de rendu,
+//!   sorties audio, fenêtres), lisibles par le serveur sans module graphique (P3.1-F5).
 //!
 //! Dépendances Cargo autorisées : `bytemuck`, `glam` et `fanal-protocol` uniquement.
 //! Aucune dépendance vers `fanal`, le rendu, la fenêtre, l'audio ou le réseau.
 //! `fanal` réexporte ces modules à leurs anciens chemins.
 
 pub mod ambiance_simulation;
+pub mod compteurs;
 pub mod entree_simulation;
 pub mod env;
 pub mod etat_partie;
