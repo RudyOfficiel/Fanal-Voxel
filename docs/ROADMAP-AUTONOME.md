@@ -57,9 +57,9 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 
 | Lot | Contenu | Statut | Preuve / remarque |
 |---|---|---|---|
-| P3.1-G1 | Préparation de `fanal-render` (inventaire final, frontières, shaders) | TODO | après F6 |
-| P3.1-G2 | Créer `crates/fanal-render`, y déplacer la couche graphique (`render.rs`, PNG, Globals, modèles GPU, shaders) avec réexports temporaires | TODO | après G1 |
-| P3.1-G3 | Validation CPU du rendu extrait ; procédure GPU hors VM | TODO | après G2 |
+| P3.1-G1 | Préparation de `fanal-render` (inventaire final, frontières, shaders) | VALIDE | inventaire dans `docs/P31-G1-G2-FANAL-RENDER.md` |
+| P3.1-G2 | Créer `crates/fanal-render`, y déplacer la couche graphique (`render.rs`, `textures.rs`, PNG, Globals, shaders) avec réexports temporaires | VALIDE | crate créée, shaders inchangés, 245 tests verts, clippy propre |
+| P3.1-G3 | Validation CPU du rendu extrait ; procédure GPU hors VM | EN_COURS | tests CPU à ajouter dans `fanal-render`, doc de validation GPU |
 
 ### Phase D — Extraction du client
 

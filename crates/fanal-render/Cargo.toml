@@ -1,0 +1,28 @@
+[package]
+name = "fanal-render"
+version = "0.1.0"
+edition = "2021"
+description = "Rendu wgpu de FANAL : moteur graphique, arènes GPU, shaders et textures, sans fenêtre ni audio"
+license = "MIT"
+authors = ["Rudy Gimenez <rudy.gimenez.perso@gmail.com>"]
+repository = "https://github.com/RudyOfficiel/Fanal-Voxel"
+publish = false
+
+[features]
+# activée par `fanal/robot` : traces de rendu (FANAL_TRACE) des essais automatiques
+robot = []
+
+[dependencies]
+fanal-core = { path = "../fanal-core" }
+fanal-world = { path = "../fanal-world" }
+wgpu = "24"
+glam = { version = "0.29", features = ["bytemuck"] }
+bytemuck = { version = "1", features = ["derive"] }
+png = "0.17"
+pollster = "0.4"
+rustc-hash = "2"
+
+[lints.clippy]
+# Conservé comme dans le paquet racine : les fonctions de rendu et de texture reçoivent
+# beaucoup de paramètres liés (positions, tailles, couleurs).
+too_many_arguments = "allow"

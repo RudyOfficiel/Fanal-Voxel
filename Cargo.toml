@@ -10,7 +10,13 @@ repository = "https://github.com/RudyOfficiel/Fanal-Voxel"
 autobins = false
 
 [workspace]
-members = ["launcher", "crates/fanal-core", "crates/fanal-protocol", "crates/fanal-world"]
+members = [
+    "launcher",
+    "crates/fanal-core",
+    "crates/fanal-protocol",
+    "crates/fanal-world",
+    "crates/fanal-render",
+]
 
 [[bin]]
 name = "fanal"
@@ -22,12 +28,13 @@ path = "src/bin/fanal_server.rs"
 
 [features]
 # essais automatiques : jamais dans le jeu distribué
-robot = []
+robot = ["fanal-render/robot"]
 
 [dependencies]
 fanal-core = { path = "crates/fanal-core" }
 fanal-protocol = { path = "crates/fanal-protocol" }
 fanal-world = { path = "crates/fanal-world" }
+fanal-render = { path = "crates/fanal-render" }
 wgpu = "24"
 winit = { version = "0.30", features = ["serde"] }
 glam = { version = "0.29", features = ["bytemuck"] }
