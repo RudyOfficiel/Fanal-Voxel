@@ -1,19 +1,21 @@
 # Fiche de reprise autonome — FANAL
 
-Mise à jour après les lots F1 (audit réseau) et F2 (validations réseau) —
-30 décembre 2026. À lire en premier si la session est interrompue.
+Mise à jour après les lots F1 (audit réseau), F2 (validations réseau) et F3
+(identité joueur et données persistantes séparées) — 30 décembre 2026. À lire en
+premier si la session est interrompue.
 
 ## 1. Branche
 
 `freebuff/0ceeca78f8d957b64a5c1200` (worktree de `/workspace/repo.git`). Les commits
-F1/F2 sont poussés sur cette branche. `main` et le tag `v1.7.0` restent à `1ffa072`
-pour laisser le workflow `Paquets` fast-forwarder `versions.json` s'il démarre.
+F1/F2 (`df0823c`) et F3 (au-dessus, voir `git log -3`) sont poussés sur cette branche.
+`main` et le tag `v1.7.0` restent à `1ffa072` pour laisser le workflow `Paquets`
+fast-forwarder `versions.json` s'il démarre.
 
 ## 2. HEAD et release
 
 - Base release : `1ffa072` (« Corrige le nom d'étape YAML de la CI et documente la
   release v1.7.0 ») ; `main` et tag `v1.7.0` alignés dessus.
-- Lots F1/F2 : commit sur la branche au-dessus de `1ffa072` (voir `git log -3`).
+- Lots F1/F2/F3 : commits sur la branche au-dessus de `1ffa072` (voir `git log -4`).
 - Release **v1.7.0** publiée manuellement via GitHub (id `504260036`,
   https://github.com/RudyOfficiel/Fanal-Voxel/releases/tag/v1.7.0, non brouillon,
   dernière release) mais **sans asset** : les runs GitHub Actions `Paquets`
@@ -25,7 +27,7 @@ pour laisser le workflow `Paquets` fast-forwarder `versions.json` s'il démarre.
 
 ## 3. État de l'arbre de travail
 
-Propre après le commit F1/F2 (hors ce suivi). Aucun fichier ne doit traîner dans
+Propre après le commit F3 (hors ce suivi). Aucun fichier ne doit traîner dans
 `git status --short` avant le lot suivant.
 
 ## 4. Dernier lot terminé / validé
@@ -33,51 +35,67 @@ Propre après le commit F1/F2 (hors ce suivi). Aucun fichier ne doit traîner da
 - **F1 — Audit réseau réel** (`docs/AUDIT-RESEAU-F1.md`) : inventaire classé de tous
   les éléments réseau, sans changement de protocole V2, de trame, de JSON, de
   sauvegarde, de shader, de contrôle ni de gameplay.
-- **F2 — Autorité serveur et validation des entrées** :
-  - `src/game.rs` : `appliquer_etat_local` (séquence strictement plus récente
-    circulaire, sac ≤ 36 piles refusé au-delà, panneau coffre/fourneau sans conteneur
-    contrôlé contre bloc réel + portée ≤ 8) ; `appliquer_etat` (temps fini,
-    `ack_local` circulaire, joueurs filtrés/bornés/assainis, id ≥ 16 ignoré sans
-    mutation partielle, conteneurs via `assainir_conteneur`, néfs et sons finis,
-    métadonnées bornées/assainies) ; `recevoir_bloc` (hauteur `0..H`, identifiant
-    `<= CADRE`).
-  - `src/reseau.rs` : 8 connexions en attente maximum, délai `Bonjour` 2 s, tampon
-    d'accueil 64 Kio, limiteur de 600 entrées/s/client partagé UDP et repli TCP.
-  - **7 nouveaux tests** : `etat_local_borne_taille_sequence_et_panneau`,
-    `instantane_borne_et_filtre_les_donnees_invalides`,
-    `instantane_ack_local_circulaire`,
-    `recevoir_bloc_refuse_coordonnees_ou_etat_inconnus`,
-    `limiteur_entrees_borne_la_frequence`,
-    `connexions_en_attente_bornees_et_delai_bonjour`,
-    `bonjour_trop_volumineux_ferme_la_session`.
-  - **Validé** : fmt 0 ; tests workspace std et `--features robot` **257 passés,
-    0 échec, 5 ignorés** ; clippy workspace std et robot `-D warnings` 0 ;
-    `outils/verifier-serveur.py` 0 ; `outils/site/verifier.py` 0 (127 glyphes).
-  - **Limites assumées** : listes client restantes (`phares`, `chantiers`, `habites`,
-    `troc`, `optiques`, `aubes`, `lieux`), plafond `buf_out` TCP et délai
-    d'inactivité des clients accueillis, identité persistante/reconnexion, tests réels
-    UPnP/deux machines/Windows/charge non faits (F3/F6/I1/I2/hors VM).
+- **F2 — Autorité serveur et validation des entrées** : `appliquer_etat_local`,
+  `appliquer_etat`, `recevoir_bloc`, plafond de connexions en attente, délai
+  `Bonjour`, limiteur d'entrées ; 7 tests ajoutés ; 257 tests actifs avant F3.
+- **F3 — Identité joueur et données persistantes séparées** :
+  - nouveau `src/profil_joueur.rs` : `ProfilJoueur` (version, id, nom, position,
+    orientation, sac 36, main, équipement, santé, faim, souffle, fanal, morts) dans
+    `<monde>/joueurs/<uuid>.json`, écriture atomique `ecrire_atomique` + `.bak` ;
+    reprise du `.bak` si le fichier principal est illisible ; fichier d'une version
+    future ignoré sans écrasement ; assainissement des piles, de l'équipement, des
+    jauges, des angles et de la position ; identité UUID canonique validée (nom de
+    fichier sûr) ;
+  - identité stable sans toucher au protocole V2 : `identite_depuis_nom` dérive un
+    UUID déterministe (forme v5, FNV-1a 128 bits) du nom réseau nettoyé (≤ 20
+    caractères, sans contrôle, sans bords, insensible à la casse) ;
+  - `src/joueur.rs` : `accueillir_joueur_reseau` (slot réinitialisé sans héritage,
+    identité + profil chargé), `sauvegarder_profil_joueur`,
+    `sauvegarder_profils_reseau` ; `Game::save` écrit les profils actifs et intègre
+    leurs erreurs à `derniere_sauvegarde_ok` ; un monde solo ne crée pas `joueurs/` ;
+  - `src/session.rs` : accueil via `accueillir_joueur_reseau`, sauvegarde du profil à
+    la déconnexion avant `retirer_joueur_reseau` ; le serveur dédié partage
+    `SessionHote` et écrit dans `joueurs/` ; `monde.json` reste à 52 clés et contient
+    toujours le joueur 0 (y compris placeholder du serveur dédié, retrait à décider
+    en G1) ;
+  - **10 nouveaux tests** : 4 `profil_joueur::tests`, 4 `joueur::tests`,
+    1 `session::tests` (vrai invité réseau), 1 `serveur_dedie` (vrai processus
+    `fanal-server`, inventaire d'un invité sauvegardé) ;
+  - **Validé** : fmt 0 ; check workspace std + robot 0 ; clippy workspace std + robot
+    `-D warnings` 0 ; `outils/verifier-serveur.py` 0 ; `outils/site/verifier.py` 0 ; tests
+    std **267/267 verts** et tests robot **267/267 verts** par sous-ensembles (0 échec,
+    5 ignorés ; relances ciblées après des dépassements de délai de 30 s sous charge CPU
+    de la VM, détail dans `docs/PROGRESSION-AUTONOME.md`) ;
+  - **Limites assumées** : identité dérivée du nom (deux homonymes partagent un
+    profil, un changement de nom crée un nouveau profil, pas de secret ni de jeton de
+    reconnexion — F6), statistiques limitées à `deaths`, joueur 0 du serveur dédié
+    encore dans `Meta` (G1), tests réels UPnP/deux machines/Windows/charge non faits.
+  - Détail complet : `docs/JOUEURS-PERSISTANTS-F3.md`.
 
 ## 5. Lot en cours
 
-Aucun. Prochain lot : **F3 — identité joueur et données persistantes séparées**.
+Aucun. Prochain lot : **F4 — chargement des chunks autour de plusieurs joueurs**.
 
-## 6. Objectif exact du prochain lot (F3)
+## 6. Objectif exact du prochain lot (F4)
 
-Lire `src/etat_partie.rs` (`Meta`), `src/save.rs`, `src/session.rs`, `src/serveur.rs`,
-`RAPPORT-MULTIJOUEUR.md` §10–11 et `docs/AUDIT-RESEAU-F1.md` §3. Constater que seul le
-joueur 0 est sauvegardé dans `Meta` et que les invités n'ont pas d'identité persistante.
-Définir une identité stable et un stockage séparé des données d'invités sans casser les
-formats existants (tests de compatibilité et de non-régression des sauvegardes), sans
-toucher au protocole V2, aux shaders, aux contrôles ni au gameplay. Documenter la
-décision et les tests dans `docs/PROGRESSION-AUTONOME.md`, `ROADMAP` et `REPRISE`.
+Lire `src/game.rs` (`update_hote`, streaming), `src/world.rs`, `src/serveur.rs`,
+`tests/serveur_dedie.rs` et `docs/AUDIT-ARCHITECTURE-MULTIJOUEUR.md` §5.2 et §5.7.
+Constater que l'hôte ne charge les colonnes qu'autour de son propre joueur ; définir
+le chargement autour de chaque joueur actif (rayon borné, coût mesuré) sans casser la
+simulation solo, les formats de sauvegarde (`monde.json` 52 clés, `FANALRG1`) ni le
+protocole V2. Ajouter des tests avec deux joueurs éloignés et documenter les limites.
+Ne pas toucher aux shaders, contrôles ni au gameplay. Mettre à jour
+`docs/PROGRESSION-AUTONOME.md`, `ROADMAP` et `REPRISE`.
 
-## 7. Fichiers actuellement modifiés
+## 7. Fichiers touchés par F3
 
-- Aucun après le commit F1/F2. Fichiers touchés par le lot : `src/game.rs`,
-  `src/reseau.rs`, `docs/AUDIT-RESEAU-F1.md` (nouveau),
-  `docs/PROGRESSION-AUTONOME.md`, `docs/ROADMAP-AUTONOME.md`,
-  `docs/REPRISE-AUTONOME.md`, `RAPPORT-MULTIJOUEUR.md`.
+- Nouveaux : `src/profil_joueur.rs`, `docs/JOUEURS-PERSISTANTS-F3.md`.
+- Modifiés : `src/lib.rs`, `src/joueur.rs`, `src/game.rs`, `src/session.rs`,
+  `tests/serveur_dedie.rs`, `docs/ARCHITECTURE.md`, `docs/PROGRESSION-AUTONOME.md`,
+  `docs/ROADMAP-AUTONOME.md`, `docs/REPRISE-AUTONOME.md`, `RAPPORT-MULTIJOUEUR.md`.
+- Inchangés volontairement : `src/etat_partie.rs` (`Meta` 52 clés), formats
+  `monde.json`/`FANALRG1`, `src/reseau.rs` et protocole V2, shaders, contrôles,
+  gameplay.
 
 ## 8. Tests à relancer
 
@@ -97,7 +115,14 @@ python3 outils/verifier-serveur.py
 python3 outils/site/verifier.py
 ```
 
-Attendu : 257 tests actifs, 0 échec, 5 ignorés (std et robot) ; scripts code 0.
+Attendu : 267 tests actifs, 0 échec, 5 ignorés (std et robot) ; scripts code 0.
+Si la VM est chargée (constaté le 30 décembre 2026), les tests de génération de
+colonnes peuvent dépasser leurs délais internes de 30 s en parallèle
+(`serveur_dedie`, `sauvegarde_p31c4`) : lancer les sous-ensembles avec
+`-- --test-threads=1` et relancer seul le test concerné. Commandes de validation
+séparées utilisées : `cargo test --locked --lib -- --test-threads=1`,
+`cargo test --workspace --locked --exclude fanal`, puis chaque test d'intégration
+`cargo test --locked --test <nom>` (idem avec `--features robot`).
 
 ## 9. Problèmes connus
 
@@ -108,26 +133,31 @@ Attendu : 257 tests actifs, 0 échec, 5 ignorés (std et robot) ; scripts code 0
   Windows impossibles localement.
 - ALSA système absente : le client Linux exige l'ALSA locale ; le serveur s'en passe.
 - `target/` n'est pas conservé entre sessions : recompiler après restauration.
-- Limites réseau restantes détaillées dans `docs/AUDIT-RESEAU-F1.md` §3.
+- Limites réseau restantes détaillées dans `docs/AUDIT-RESEAU-F1.md` §3 ; limites F3
+  dans `docs/JOUEURS-PERSISTANTS-F3.md`.
 
 ## 10. Décisions déjà prises
 
 - F1/F2 : protocole V2, JSON, trames, sauvegardes, shaders, contrôles et gameplay
   inchangés ; chaque validation F2 a un test local dédié.
-- `main` et tag `v1.7.0` laissés à `1ffa072` (base de la release) ; les lots F1/F2
+- F3 : `monde.json` et `FANALRG1` inchangés ; profils dans `joueurs/<uuid>.json` ;
+  identité UUID dérivée du nom car le protocole V2 n'a pas de champ d'identité ;
+  sauvegarde à la déconnexion et dans `Game::save` ; échec d'écriture = sauvegarde en
+  échec. Services et dépendances inchangés.
+- `main` et tag `v1.7.0` laissés à `1ffa072` (base de la release) ; les lots F1/F2/F3
   vivent sur la branche en attendant la publication des assets par le workflow.
-- Ne pas modifier `Meta`/`Beast`/`Drop` sans politique de version (F3/G1) ; pas de
+- Ne pas modifier `Meta`/`Beast`/`Drop` sans politique de version (G1) ; pas de
   `git add .`, pas de reset destructif.
 
 ## 11. Prochaine commande utile
 
-`git log -6 --oneline && git status --short`, puis lire `docs/AUDIT-RESEAU-F1.md` §3,
-`docs/ROADMAP-AUTONOME.md` §8 et ouvrir `src/etat_partie.rs`, `src/save.rs`.
+`git log -6 --oneline && git status --short`, puis lire `docs/ROADMAP-AUTONOME.md` §8,
+`docs/JOUEURS-PERSISTANTS-F3.md` et ouvrir `src/game.rs` / `src/world.rs`.
 
-## 12. Prochaine étape après F3
+## 12. Prochaine étape après F4
 
-F4 (chargement des chunks autour de plusieurs joueurs), F5 (synchronisation des
-chunks/snapshots mesurée), F6 (déconnexion / reconnexion / robustesse, plafond
-`buf_out` et inactivité), puis G1–G3 (sauvegardes, fixtures, écriture robuste),
-H/I (benchmarks, charge), J/K/L (qualité, config, CI/distribution), M1 (validation
-finale et rapport honnête).
+F5 (synchronisation des chunks/snapshots mesurée), F6 (déconnexion / reconnexion /
+robustesse, plafond `buf_out`, inactivité, identité opaque), puis G1–G3 (sauvegardes,
+fixtures, écriture robuste, retrait éventuel du joueur 0 du serveur dédié), H/I
+(benchmarks, charge), J/K/L (qualité, config, CI/distribution), M1 (validation finale
+et rapport honnête).

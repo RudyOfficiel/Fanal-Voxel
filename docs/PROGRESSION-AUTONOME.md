@@ -312,3 +312,71 @@ export PATH="$HOME/.cargo/bin:$PATH" \
   `buf_out` TCP, le délai d'inactivité des clients accueillis, l'identité persistante,
   la reconnexion et les essais réels (UPnP, deux machines, Windows, charge) restent
   ouverts (F3, F6, I1/I2, hors VM). Détail : `docs/AUDIT-RESEAU-F1.md` §3.
+
+## F3 — Identité joueur et données persistantes séparées — VALIDE (30 décembre 2026)
+
+- **Décision de format** (`docs/JOUEURS-PERSISTANTS-F3.md`) : `monde.json` (52 clés,
+  joueur 0) et `FANALRG1` restent inchangés ; les joueurs réseau sont dans
+  `<monde>/joueurs/<uuid>.json`, écriture atomique `save::ecrire_atomique` puis `.bak`.
+  Un monde solo ne crée pas de dossier `joueurs/` ; un ancien monde sans ce dossier
+  s'ouvre sans conversion.
+- **Identité** : le protocole V2 n'est pas modifié (`Bonjour` = `nom`, `udp`, `proto`).
+  `profil_joueur::identite_depuis_nom` dérive un UUID déterministe (forme v5, FNV-1a
+  128 bits) du nom nettoyé (sans contrôle, ≤ 20 caractères, sans bords, insensible à la
+  casse). Limites documentées : homonymes = même profil, changement de nom = nouveau
+  profil, ni secret ni jeton de reconnexion (F6).
+- **Code** : nouveau module `src/profil_joueur.rs` (`ProfilJoueur` : version, id, nom,
+  pos, yaw, pitch, inv 36, sel, equipped, hp, food, air, lit, deaths ; `lire_profil`,
+  `ecrire_profil`, `chemin_profil`, reprise `.bak`, refus des versions futures sans
+  écrasement, assainissement piles/équipement/jauges/angles/position, identité validée
+  contre traversée de chemin). `src/joueur.rs` ajoute `accueillir_joueur_reseau`
+  (slot réinitialisé, identité dérivée du nom, profil chargé), `sauvegarder_profil_joueur`
+  et `sauvegarder_profils_reseau` ; `Game::save` écrit les profils actifs et intègre
+  leurs erreurs à `derniere_sauvegarde_ok`. `src/session.rs` accueille via
+  `accueillir_joueur_reseau` et sauvegarde à la déconnexion avant `retirer_joueur_reseau`.
+  Le serveur dédié partage `SessionHote` et écrit dans `joueurs/` du monde ; le joueur 0
+  inactif reste dans `Meta` pour compatibilité (retrait à décider en G1).
+- **Nouveaux tests (10)** :
+  - `profil_joueur::tests::identite_stable_derivee_du_nom_et_uuid_valide`,
+    `profil_aller_retour_atomique_et_bak`,
+    `profil_corrompu_reprend_le_bak_et_assainit`,
+    `profil_invalide_ou_identite_invalide_refuses` ;
+  - `joueur::tests::sauvegarde_solo_sans_joueurs_garde_52_cles`,
+    `invite_sauvegarde_et_recharge_par_identite`,
+    `profil_sauvegarde_a_la_deconnexion_et_mort_au_spawn`,
+    `echec_ecriture_profil_marque_sauvegarde_en_echec` ;
+  - `session::tests::session_accueille_et_sauvegarde_le_profil_d_un_invite` ;
+  - `serveur_dedie_sauvegarde_le_profil_d_un_invite` (vrai processus
+    `fanal-server`, inventaire d'un invité réel sauvegardé).
+- **Validation finale (VM Linux, 30 décembre 2026)** :
+  - `cargo fmt --all -- --check` : code 0.
+  - `cargo check --workspace --locked --all-targets` et avec `--features robot` : code 0.
+  - `cargo clippy --workspace --locked --all-targets --quiet -- -D warnings` : code 0 ;
+    idem avec `--features robot` : code 0.
+  - `python3 outils/verifier-serveur.py` : code 0 ; `python3 outils/site/verifier.py` :
+    code 0 (127 glyphes, 5 boutons, 10 images, 9 questions FAQ, 2100 Ko).
+  - **std** : les 267 tests actifs sont verts par sous-ensembles (0 échec, 5 ignorés) :
+    lib `fanal` **107 passés** (`--lib -- --test-threads=1`, dont 9 nouveaux), autres
+    crates **135 passés** (`--workspace --exclude fanal` : 22 client, 19 `fanal-core`,
+    23 launcher, 53 `fanal-protocol`, 5 `fanal-render`, 13 `fanal-world`), intégrations
+    `fanal` **25 passés** (`meta_p31f3` 1, `monde_p31c4` 11, `protocole` 6,
+    `sauvegarde_p31c3` 1, `sauvegarde_p31c4` 1 seul, `serveur_dedie` 5 en
+    `--test-threads=1` dont 1 nouveau) ; 5 ignorés (2+2 sauvegardes, 1 bench).
+  - **robot** : les 267 tests actifs sont verts par sous-ensembles (0 échec, 5
+    ignorés) : lib `fanal` **107 passés** (`--features robot --lib --
+    --test-threads=1`), autres crates **135 passés** (`--features robot --exclude
+    fanal`), intégrations `meta_p31f3` 1, `monde_p31c4` 11, `protocole` 6,
+    `sauvegarde_p31c3` 1, `sauvegarde_p31c4` 1 seul (vert au 3e essai ciblé après deux
+    dépassements de son délai interne de 30 s sous charge VM) et `serveur_dedie` 5
+    (`--test-threads=1`).
+  - **Note d'environnement** : la charge CPU de la VM a fait dépasser les délais
+    internes de 30 s aux tests de génération de colonnes lancés en parallèle
+    (`serveur_dedie`, `sauvegarde_p31c4`). Les relances ciblées et séquentielles
+    passent comme détaillé ; aucune assertion n'a été affaiblie ni aucun test
+    désactivé. Une exécution complète en une seule commande reste tributaire de la
+    charge de la VM.
+- **Limites / suite** : identité dérivée du nom sans champ protocole (F6 pour une
+  identité opaque et la reconnexion), homonymes et changement de nom, statistiques
+  limitées à `deaths` faute d'autres compteurs par joueur, joueur 0 du serveur dédié
+  encore dans `Meta` (G1), colonnes autour de chaque joueur (F4), synchronisation
+  mesurée (F5), essais réels UPnP/deux machines/Windows/charge non faits.

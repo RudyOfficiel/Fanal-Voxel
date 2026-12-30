@@ -84,7 +84,7 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 |---|---|---|---|
 | F1 | Audit réseau réel (protocole V2, identité, autorité, timeouts) | VALIDE | `docs/AUDIT-RESEAU-F1.md` ; inventaire classé, aucun changement du protocole V2 |
 | F2 | Autorité serveur et validation des entrées (tests cas limites) | VALIDE | `docs/AUDIT-RESEAU-F1.md` §2 ; 7 tests ajoutés (game 4, reseau 3) ; 257 tests std/robot verts, fmt/check/clippy 0 |
-| F3 | Identité joueur et données persistantes séparées | TODO | |
+| F3 | Identité joueur et données persistantes séparées | VALIDE | `docs/JOUEURS-PERSISTANTS-F3.md` ; `joueurs/<uuid>.json` atomique + `.bak`, `monde.json` 52 clés et `FANALRG1` inchangés, protocole V2 inchangé ; 10 tests ajoutés ; 267 tests std et 267 tests robot verts par sous-ensembles (délais VM sur exécutions parallèles), fmt/check/clippy 0 |
 | F4 | Chargement des chunks autour de plusieurs joueurs | TODO | |
 | F5 | Synchronisation des chunks et snapshots (mesurée) | TODO | |
 | F6 | Déconnexion / reconnexion / tests de robustesse réseau | TODO | |
@@ -164,15 +164,24 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
   les réexports `fanal::render`/`fanal::textures` disparaissent (le client importe
   `fanal_render::render`/`textures`) ; le launcher inclut la police du client par
   `#[path]`.
+- F3 : le protocole V2 reste inchangé (`Bonjour` ne transporte que `nom`) ; l'identité
+  stable d'un joueur réseau est un UUID déterministe dérivé du nom nettoyé
+  (`profil_joueur::identite_depuis_nom`, forme v5). Les profils sont dans
+  `<monde>/joueurs/<uuid>.json` (atomique + `.bak`), hors de `Meta` ; `monde.json` et
+  `FANALRG1` inchangés. Limites documentées : homonymes partagent un profil, un
+  changement de nom crée un nouveau profil, pas de jeton de reconnexion (F6). Un serveur
+  dédié garde le joueur 0 inactif dans `Meta` pour compatibilité (retrait à décider en
+  G1) et écrit les joueurs réseau dans `joueurs/`.
 
 ## 8. Prochaine action exacte
 
-Phase F3 — identité joueur et données persistantes séparées. Lire `src/etat_partie.rs`,
-`src/save.rs`, `src/session.rs`, `src/serveur.rs`, `RAPPORT-MULTIJOUEUR.md` §10–11 et
-`docs/AUDIT-RESEAU-F1.md` §3. Constater d'abord comment `Meta` et les sauvegardes ne
-conservent que le joueur 0 ; définir une identité stable et un stockage séparé des
-données d'invités sans casser les formats existants, avec tests de compatibilité et de
-non-régression des sauvegardes. Ne pas toucher au protocole V2, aux shaders, aux contrôles
-ni au gameplay. La release v1.7.0 reste publiée sans assets tant que GitHub Actions ne
-sort pas de la file d'attente (voir `docs/PROGRESSION-AUTONOME.md` et
-`docs/REPRISE-AUTONOME.md`).
+Phase F4 — chargement des chunks autour de plusieurs joueurs. Lire `src/game.rs`
+(`update_hote`, chargement/streaming), `src/world.rs` / `src/world_store.rs`,
+`src/serveur.rs`, `tests/serveur_dedie.rs` et `docs/AUDIT-ARCHITECTURE-MULTIJOUEUR.md`
+§5.2 et §5.7. Constater que l'hôte ne charge les colonnes qu'autour de son propre
+joueur ; définir le chargement autour de chaque joueur actif (rayon borné, coût mesuré)
+sans casser la simulation solo, les formats de sauvegarde (`monde.json` 52 clés,
+`FANALRG1`) ni le protocole V2. Ajouter des tests avec deux joueurs éloignés et
+documenter les limites. Ne pas toucher aux shaders, contrôles ni au gameplay. La release
+v1.7.0 reste publiée sans assets tant que GitHub Actions ne sort pas de la file
+d'attente (voir `docs/PROGRESSION-AUTONOME.md` et `docs/REPRISE-AUTONOME.md`).

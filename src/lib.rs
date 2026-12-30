@@ -74,6 +74,7 @@ pub mod nef_geo;
 pub mod optique;
 pub mod phares;
 pub mod player;
+pub mod profil_joueur;
 pub mod reseau;
 pub mod retour;
 pub mod sculpt;

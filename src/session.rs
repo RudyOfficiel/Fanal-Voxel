@@ -77,6 +77,8 @@ impl SessionHote {
         g.absents.resize(g.joueurs.len(), false);
         g.entrees_distantes.clear();
         g.entrees_distantes.resize(g.joueurs.len(), None);
+        g.identites_joueurs
+            .resize(g.joueurs.len().max(1), String::new());
         g.say(format!("Serveur local : {adresse}"));
         Ok(SessionHote {
             hote: h,
@@ -119,11 +121,8 @@ impl SessionHote {
                     if g.role != RoleJeu::Hote {
                         continue;
                     }
-                    g.assurer_joueur(id as usize);
-                    if g.noms.len() <= id as usize {
-                        g.noms.resize(id as usize + 1, String::new());
-                    }
-                    g.noms[id as usize] = nom.clone();
+                    // identité dérivée du nom et profil `joueurs/<uuid>.json` chargé ici
+                    g.accueillir_joueur_reseau(id as usize, &nom);
                     let mut meta = g.meta.clone();
                     meta.fresh = false;
                     let modifs = g.blocs_modifies();
@@ -166,6 +165,10 @@ impl SessionHote {
                 }
                 EvtHote::Deconnexion { id, nom } => {
                     self.hote.joueurs.retain(|(j, _)| *j != id);
+                    if g.role == RoleJeu::Hote {
+                        // le profil est écrit avant de marquer le slot absent
+                        g.sauvegarder_profil_joueur(id as usize);
+                    }
                     g.retirer_joueur_reseau(id as usize);
                     if g.role == RoleJeu::Hote {
                         let ligne = format!("{nom} a quitté la partie.");
@@ -330,6 +333,61 @@ mod tests {
             "les instantanés continuent quand dt_sim vaut 0"
         );
         assert_eq!(r.pas_nb, 0, "aucun pas de simulation en pause");
+    }
+
+    #[test]
+    fn session_accueille_et_sauvegarde_le_profil_d_un_invite() {
+        let dir = std::env::temp_dir().join(format!(
+            "fanal-session-f3-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let meta = Meta {
+            seed: 7,
+            fresh: false,
+            pos: [8.5, 100.0, 8.5],
+            spawn: [8.5, 100.0, 8.5],
+            ..Default::default()
+        };
+        let mut g = Game::open(Some(dir.clone()), meta, 1);
+        g.world.desactiver_maillage();
+        let mut s = SessionHote::demarrer_avec(&mut g, 0, "Essai F3", false, false).expect("hôte");
+        let port = s.hote.port;
+        let inv = crate::reseau::Invite::connecter(&format!("127.0.0.1:{port}"), "Alpha")
+            .expect("invité");
+        let fin = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::time::Instant::now() < fin
+            && (g.joueurs.len() < 2 || g.noms.get(1).map(String::as_str) != Some("Alpha"))
+        {
+            s.evenements(&mut g);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(g.noms[1], "Alpha");
+        let id = crate::profil_joueur::identite_depuis_nom("Alpha");
+        assert_eq!(g.identites_joueurs[1], id);
+        g.joueurs[1].pl.pos = glam::DVec3::new(14.5, 101.0, 14.5);
+        g.joueurs[1].inv[0] = crate::items::Stack::new(crate::items::BAIES, 5);
+        g.joueurs[1].hp = 9.0;
+        g.joueurs[1].deaths = 2;
+        drop(inv);
+        let fin = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::time::Instant::now() < fin && g.absents.get(1).copied() != Some(true) {
+            s.evenements(&mut g);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(g.absents[1], "déconnexion traitée");
+        let p =
+            crate::profil_joueur::lire_profil(&dir, &id).expect("profil écrit à la déconnexion");
+        assert_eq!(p.hp, 9.0);
+        assert_eq!(p.deaths, 2);
+        assert_eq!(p.inv[0], crate::items::Stack::new(crate::items::BAIES, 5));
+        assert_eq!(p.pos, [14.5, 101.0, 14.5]);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -693,3 +693,80 @@ fn serveur_dedie_copie_anterieure_et_inventaire_invite() {
     assert!(texte.contains("audio 0 sortie(s)"), "{texte}");
     assert!(texte.contains("0 colonne(s) maillée(s)"), "{texte}");
 }
+
+/// Un invité réel d'un serveur dédié laisse son profil dans `joueurs/<uuid>.json` :
+/// identité dérivée du nom (protocole V2 inchangé), inventaire reçu par l'hôte puis
+/// sauvegardé, `monde.json` toujours à 52 clés.
+#[test]
+fn serveur_dedie_sauvegarde_le_profil_d_un_invite() {
+    let exe = Path::new(env!("CARGO_BIN_EXE_fanal-server"));
+    let d = Dossier::neuf("profils");
+    let s = ServeurLance::lancer(
+        exe,
+        &d.0,
+        &[
+            "--monde",
+            "Monde Profils",
+            "--creer",
+            "--graine",
+            "p3-profils",
+            "--port",
+            "0",
+            "--rayon",
+            "2",
+            "--sans-upnp",
+            "--duree",
+            "4.5",
+        ],
+    );
+    assert!(
+        s.attendre("Écoute : TCP + UDP sur le port ", Duration::from_secs(30)),
+        "serveur non prêt :\n{}",
+        s.texte()
+    );
+    let port = port_ecoute(&s.sortie()).expect("port d'écoute");
+    let mut inv = Invite::connecter(&format!("127.0.0.1:{port}"), "ProfilDedie")
+        .expect("connexion ProfilDedie");
+    let (id, _) = attendre_bienvenue(&inv, Duration::from_secs(6)).expect("Bienvenue");
+    assert!(id >= 1);
+    let pile = Stack::new(items::BAIES, 5);
+    inv.envoyer_local(&MessageInvite::EtatLocal(EtatLocalInvite {
+        seq: 1,
+        inv: vec![pile],
+        equipped: Default::default(),
+        open: PanneauReseau::Aucun,
+        conteneur: None,
+    }));
+    let fin = Instant::now() + Duration::from_secs(4);
+    let mut recu = false;
+    while Instant::now() < fin && !recu {
+        inv.envoyer_entree(id, &EntreeJoueur::default());
+        if let Ok(EvtInvite::Etat(e)) = inv.evts.recv_timeout(Duration::from_millis(100)) {
+            recu = e
+                .joueurs
+                .iter()
+                .any(|j| j.id == id && j.inv.first() == Some(&pile));
+        }
+    }
+    assert!(recu, "l'hôte a reçu l'inventaire de l'invité");
+    drop(inv);
+    let (statut, texte) = s.attendre_fin(Duration::from_secs(20));
+    assert!(statut.success(), "code de sortie {statut:?} :\n{texte}");
+    assert!(texte.contains("ProfilDedie rejoint la partie."), "{texte}");
+    let dossier = std::fs::read_dir(&d.0)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.join("monde.json").is_file())
+        .expect("dossier de monde");
+    let ident = fanal::profil_joueur::identite_depuis_nom("ProfilDedie");
+    let chemin = fanal::profil_joueur::chemin_profil(&dossier, &ident).expect("chemin profil");
+    assert!(chemin.is_file(), "profil écrit dans joueurs/<uuid>.json");
+    let profil = fanal::profil_joueur::lire_profil(&dossier, &ident).expect("profil relu");
+    assert_eq!(profil.nom, "ProfilDedie");
+    assert_eq!(profil.inv[0], pile);
+    let meta_json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dossier.join("monde.json")).unwrap()).unwrap();
+    assert_eq!(meta_json.as_object().unwrap().len(), 52);
+    assert!(meta_json.get("joueurs").is_none());
+}

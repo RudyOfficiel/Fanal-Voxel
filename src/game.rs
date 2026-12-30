@@ -67,6 +67,8 @@ pub struct Game {
     pub seq_invite_local: u32,
     /// noms des joueurs pour les messages (« X a été tué par Y »)
     pub noms: Vec<String>,
+    /// identité persistante de chaque joueur réseau (vide pour le joueur 0)
+    pub identites_joueurs: Vec<String>,
     /// accumulateur du pas fixe de l'hôte
     acc_hote: f32,
     /// blocs reçus de l'hôte en attente du chargement de leur colonne (invité)
@@ -333,6 +335,7 @@ impl Game {
             seqs_invites: vec![0],
             seq_invite_local: 0,
             noms: vec!["Joueur 1".into()],
+            identites_joueurs: vec![String::new()],
             acc_hote: 0.0,
             blocs_attente: vec![],
             tick_reseau: 0,
@@ -480,6 +483,9 @@ impl Game {
                     d.display()
                 ));
             }
+            // profils des joueurs réseau : dossier `joueurs/` créé seulement s'il y
+            // a un invité actif (un monde solo garde exactement ses fichiers)
+            erreurs.extend(self.sauvegarder_profils_reseau());
         }
         self.derniere_sauvegarde_ok = erreurs.is_empty();
         for e in &erreurs {
@@ -2272,6 +2278,7 @@ impl Game {
             ));
             self.absents.push(true);
             self.entrees_distantes.push(None);
+            self.identites_joueurs.push(String::new());
         }
         if self.absents.len() < self.joueurs.len() {
             self.absents.resize(self.joueurs.len(), true);
