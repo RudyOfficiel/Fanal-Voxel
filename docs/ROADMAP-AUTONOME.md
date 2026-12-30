@@ -1,0 +1,162 @@
+# Feuille de route autonome — FANAL
+
+Source de vérité de la mission autonome. Mise à jour après chaque lot. Les statuts sont :
+`TODO`, `EN_COURS`, `TERMINE`, `VALIDE`, `PARTIEL`, `BLOQUE`, `REPORTE`,
+`ABANDONNE_AVEC_JUSTIFICATION`. Un lot n'est `VALIDE` que si ses critères de réussite
+sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
+
+## 1. État réel initial (30 décembre 2026)
+
+- Dépôt : `RudyOfficiel/Fanal-Voxel`, branche `freebuff/0ceeca78f8d957b64a5c1200`.
+- HEAD au début de la mission : `d693c6a` (P3.1-F4 documentaire, commit local créé en
+  début de mission après vérification ; HEAD précédent `9605e8e` = P3.1-F3).
+- Workspace : paquets `fanal` (client + serveur), `fanal-core`, `fanal-world`,
+  `fanal-protocol`, `fanal-launcher`. Version commerciale `1.6.0` inchangée.
+- Tests de référence : 242 actifs, 5 ignorés (avant ajouts de cette mission).
+- Limites d'environnement : Linux x86_64, 4 cœurs, 15 Gio de RAM, pas de GPU
+  (`/dev/dri` absent), pas d'affichage (`DISPLAY`/`WAYLAND_DISPLAY` absents), pas de
+  carte son, pas de Windows, pas de push GitHub. ALSA locale (`~/.local/alsa`,
+  `~/.local/alsa-pc`) obligatoire pour lier le client Linux.
+- Rust 1.101.0, `cargo`, `rustfmt`, `clippy` disponibles dans `~/.cargo/bin`.
+
+## 2. Objectifs de la mission
+
+1. Serveur `fanal-server` réellement indépendant de `wgpu`, `winit`, `cpal`, `alsa-sys`,
+   `png`, `pollster` (graphe Cargo, binaires, compilation sans ALSA, exécution headless).
+2. Frontières client/serveur propres : `fanal-render` (GPU/rendu), `fanal-client`
+   (fenêtre, entrées, UI, audio réel), simulation et serveur sans dépendances graphiques.
+3. Multijoueur robuste : autorité serveur, identité, chunks par joueurs, synchronisation,
+   déconnexion/reconnexion, tests locaux, mesure de charge réelle et documentée.
+4. Sauvegardes protégées : fixtures durables, politique de version, écriture atomique,
+   mesures, compatibilité des formats existants.
+5. Performances mesurées : baseline CPU/serveur, instrumentation, benchmarks,
+   optimisations seulement mesurées ; FPS client non vérifiables sans GPU.
+6. Qualité, CI, distribution préparée (sans publication) et validation finale honnête.
+
+## 3. Lots
+
+### Phase A — Baseline et planification
+
+| Lot | Contenu | Statut | Preuve / remarque |
+|---|---|---|---|
+| A0 | Inspection réelle, plan maître, journal, reprise | VALIDE | ce document, `PROGRESSION-AUTONOME.md`, `REPRISE-AUTONOME.md` |
+| A1 | Checkpoint F4 (docs) | VALIDE | commit local `d693c6a` |
+| A2 | Baseline technique (compile, tests, tailles, dépendances) | PARTIEL | check 18,33 s, 245 tests actifs / 5 ignorés après F6 ; mesures release et tailles à compléter |
+| A3 | Bloqueurs client/serveur | VALIDE | `docs/P31-F4-SEPARATION-CLIENT-SERVEUR.md` |
+
+### Phase B — Moteur partagé et frontière de présentation
+
+| Lot | Contenu | Statut | Preuve / remarque |
+|---|---|---|---|
+| P3.1-F5 | Compteurs neutres dans `fanal-core::compteurs` ; `serveur.rs` n'importe plus `audio`, `render`, `lancement` | VALIDE | voir progression (tests `serveur_dedie`, `fanal-core`, `compteurs`) |
+| P3.1-F6 | Sortir `camera`, `frame`, `drop_geo`, `hand`, `nef_geo`, `album_preparer` de `game.rs`/`nef.rs`/`carnet.rs` vers `vue` | VALIDE | commit `58939cc` ; imports `render` 8 → 5 ; tests workspace et robot verts |
+| P3.1-F7 | (si nécessaire) autres frontières de `Game` : champs G, notifications, entrées ; décidé après F6 | TODO | dépend de F6 |
+| B2 | Réduction de la grande SCC de 22 modules | TODO | mesurer avant/après chaque lot |
+
+### Phase C — Extraction du rendu
+
+| Lot | Contenu | Statut | Preuve / remarque |
+|---|---|---|---|
+| P3.1-G1 | Préparation de `fanal-render` (inventaire final, frontières, shaders) | TODO | après F6 |
+| P3.1-G2 | Créer `crates/fanal-render`, y déplacer la couche graphique (`render.rs`, PNG, Globals, modèles GPU, shaders) avec réexports temporaires | TODO | après G1 |
+| P3.1-G3 | Validation CPU du rendu extrait ; procédure GPU hors VM | TODO | après G2 |
+
+### Phase D — Extraction du client
+
+| Lot | Contenu | Statut | Preuve / remarque |
+|---|---|---|---|
+| P3.1-H1 | Préparation de `fanal-client` (périmètre, réexports, format `reglages.json`) | TODO | après G3 |
+| P3.1-H2 | Créer `crates/fanal-client`, y déplacer fenêtre, boucle, entrées, UI, audio réel, réglages, captures ; binaire `fanal` | TODO | après H1 |
+| P3.1-H3 | Neutraliser les entrées restantes ; audio logique séparé de l'audio réel | TODO | après H2 |
+
+### Phase E — Serveur indépendant
+
+| Lot | Contenu | Statut | Preuve / remarque |
+|---|---|---|---|
+| P3.2-A | Compilation indépendante du serveur sans `wgpu`/`winit`/`cpal`/`png`/`pollster` | TODO | après H2 |
+| P3.2-B | Nettoyage des résidus (graphe, `ldd`, `nm`, `strings`, `flate2` direct) | TODO | après P3.2-A |
+| P3.2-C | Validation serveur indépendant (création/rechargement, tests, sans ALSA) | TODO | après P3.2-B |
+
+### Phases F à L — Multijoueur, sauvegardes, performances, charge, qualité, config, CI/distribution
+
+| Lot | Contenu | Statut | Preuve / remarque |
+|---|---|---|---|
+| F1 | Audit réseau réel (protocole V2, identité, autorité, timeouts) | TODO | |
+| F2 | Autorité serveur et validation des entrées (tests cas limites) | TODO | |
+| F3 | Identité joueur et données persistantes séparées | TODO | |
+| F4 | Chargement des chunks autour de plusieurs joueurs | TODO | |
+| F5 | Synchronisation des chunks et snapshots (mesurée) | TODO | |
+| F6 | Déconnexion / reconnexion / tests de robustesse réseau | TODO | |
+| G1 | Audit des sauvegardes et politique de version | TODO | |
+| G2 | Fixtures durables (provenance documentée) | TODO | |
+| G3 | Écriture robuste et mesure des sauvegardes | TODO | |
+| H1 | Instrumentation client (FPS, temps de frame, chunks, maillage, réseau) | TODO | |
+| H2 | Benchmarks reproductibles CPU/serveur et baseline mesurée | TODO | |
+| H3 | Optimisations mesurées (maillage, génération, simulation, réseau) | TODO | |
+| I1 | Outil de charge local contrôlé et scénarios progressifs | TODO | |
+| I2 | Mesures serveur multi-clients (durée réelle documentée) | TODO | |
+| J1 | Chasse aux bugs et gestion des erreurs | TODO | |
+| J2 | Audit des tests ignorés et documentation Rust des interfaces | TODO | |
+| K1 | Diagnostics accessibles et configuration persistante | TODO | |
+| L1 | CI locale vérifiée, contrôle automatique du graphe serveur, scripts de build | TODO | |
+| L2 | Packaging préparé (Linux/Windows, client/serveur/launcher), sans publication | TODO | |
+| M1 | Validation finale complète et rapport honnête | TODO | |
+
+## 4. Dépendances et priorités
+
+- Ordre principal : F5 → F6 → G1-G3 → H1-H3 → P3.2-A/B/C (décision F4, stratégie D).
+- La suite (phases F à L) peut avancer entre deux lots d'architecture dès qu'elle est
+  indépendante et mesurable sans GPU (tests réseau loopback, sauvegardes, benchmarks CPU,
+  CI, charge serveur locale).
+- Ne pas mener deux refactorisations risquées en parallèle.
+- Ne pas toucher `Meta`/`Beast`/`Drop` sans décision de version ; protocole V2, formats de
+  sauvegarde, shaders, contrôles et gameplay restent inchangés sauf justification et tests.
+
+## 5. Critères de réussite globaux
+
+- `cargo tree -p <paquet serveur> -i wgpu` (et `winit`, `cpal`, `alsa-sys`) échoue (code 101).
+- `cargo build --release --locked --bin fanal-server` réussit sans ALSA système ; `ldd`
+  du binaire serveur ne montre que les bibliothèques standard ; aucun symbole
+  `wgpu`/`winit`/`cpal`/`alsa` dans `nm`/`strings`.
+- Le client compile toujours ; les tests workspace, `serveur_dedie`, `fanal-core`,
+  `fanal-world`, `fanal-protocol`, launcher passent ; formats de sauvegarde inchangés.
+- Multijoueur : scénarios locaux testés à 1, 2, 4, 8… clients avec durée et ressources
+  rapportées ; aucune capacité non mesurée n'est annoncée.
+- Sauvegardes : fixtures de référence, écriture atomique, backup, tests de compatibilité.
+- Performances : toute amélioration est mesurée avant/après dans les mêmes conditions ;
+  FPS client explicitement non vérifié tant qu'aucun GPU n'est disponible.
+- CI : format, check, tests, clippy, graphe serveur, Linux et Windows (préparés ;
+  Windows non exécuté ici sauf workflow distant indisponible).
+
+## 6. Risques et limites
+
+- **Sans GPU/écran** : aucune validation visuelle du client, des shaders ou des FPS. Les
+  lots de rendu sont validés CPU/compilation uniquement ; documenter la part non vérifiée.
+- **Sans Windows** : compilation Windows non exécutée localement ; CI Windows préparée.
+- **Sans accès GitHub** : aucun push, aucune exécution distante de la CI.
+- **ALSA système absente** : le client Linux exige l'ALSA locale ; le serveur indépendant
+  devra compiler sans elle (critère de validation).
+- **Volume de `Game`** : 73 champs, 243 méthodes, 23 fichiers `impl`, 30 importateurs ;
+  toute extraction massive est interdite ; avancer par frontières testables.
+- **Checkpoints** : `target/` n'est pas conservé entre sessions ; réinstaller les
+  dépendances et recompiler si nécessaire. Les commits locaux sont la sauvegarde durable.
+
+## 7. Décisions prises
+
+- F4 : stratégie D hybride, ordre F5 → F6 → G1-G3 → H1-H2 → P3.2-A/B/C.
+- F5 : compteurs déplacés dans `fanal-core::compteurs`, réexportés aux anciens chemins
+  (`fanal::compteurs`, `fanal::render::{instances_creees, moteurs_crees}`,
+  `fanal::audio::sorties_ouvertes`, `fanal::lancement::fenetres_creees`) ; le serveur lit
+  `crate::compteurs` sans importer les modules client.
+- F6 : `src/vue.rs` temporaire dans `fanal`, fonctions libres lisant `&Game` ;
+  `game.rs`, `nef.rs`, `carnet.rs` n'importent plus `render`. `nef::Nef.dirty`,
+  `game::{journaliser, part_geo, select_geo}` élargis à `pub(crate)` ; aucun autre
+  élargissement.
+
+## 8. Prochaine action exacte
+
+P3.1-G1 : inventaire final de `render` et de ses dépendances réelles (`textures`,
+`models`, `sculpt`, `*_geo`, shaders, PNG) en lisant le code ; décider du périmètre
+minimal extractible dans `fanal-render` (couche GPU : `render.rs`, shaders, PNG,
+`Globals`, `Camera`, `Frame`, `Renderer`) sans dépendance vers `fanal`, puis préparer
+P3.1-G2.
