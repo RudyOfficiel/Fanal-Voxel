@@ -565,7 +565,7 @@ mod tests {
         ("pvp", "bool"),
     ];
 
-    /// Verrouille les valeurs Rust de `Meta::default()` et la version exacte 1.6.0.
+    /// Verrouille les valeurs Rust de `Meta::default()` et la version exacte 1.7.0.
     #[test]
     fn meta_valeurs_par_defaut_exactes() {
         let m = Meta::default();
@@ -579,7 +579,7 @@ mod tests {
         assert_eq!(m.sel, 0);
         assert_eq!(m.spawn, [0.0; 3]);
         assert!(m.fresh);
-        assert_eq!(m.version, "1.6.0", "version par défaut de Meta");
+        assert_eq!(m.version, "1.7.0", "version par défaut de Meta");
         assert_eq!(m.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(m.played, 0.0);
         assert_eq!((m.hp, m.food), (20.0, 20.0));
@@ -659,7 +659,7 @@ mod tests {
         attendu_vide["pvp"] = serde_json::json!(false);
         let vide: Meta = serde_json::from_str("{}").unwrap();
         assert_eq!(
-            vide.version, "1.6.0",
+            vide.version, "1.7.0",
             "version absente : défaut du conteneur"
         );
         assert_eq!(vide.name, "Monde");

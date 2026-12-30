@@ -18,7 +18,9 @@ aucune fusion vers `main`.
 - P3.1-H0 : `a289fc43ffe5ef24c65f2f620b3e0be708fc295b` (`etapes`, `icones`, troc).
 - P3.1-H2 : `3b6968ec910d55d84b7e0a25a4645da7f170cc02` (`fanal-client`, serveur sans
   dépendances graphiques).
-- Commit de documentation/outillage suivant : voir `git log -1 --oneline`.
+- Fusion `origin/main` (v1.6.0 + README) : `af529c4`.
+- Préparation release v1.7.0 (version, notes, build.rs icône) : voir `git log -1 --oneline`.
+- Publication : branche poussée ; fusion `main`, tag `v1.7.0` et workflow `Paquets` en cours.
 
 ## 3. État de l'arbre de travail
 
@@ -39,9 +41,10 @@ doivent apparaître dans `git status --short`.
 
 ## 5. Lot en cours
 
-Aucun. Prochain lot : **Phase F1 — audit réseau réel** (multijoueur robuste), puis F2
-(validation des entrées / autorité serveur). Alternative indépendante : **G1 — audit des
-sauvegardes et politique de version**.
+**Publication de la release v1.7.0** (demandée par l'utilisateur) : push de la branche et de
+`main`, tag `v1.7.0`, workflow `Paquets` (construit Windows, publie la release et met à
+jour `versions.json`). Vérifier ensuite la release et les exécutions Actions via GitHub.
+Lot technique suivant : **Phase F1 — audit réseau réel**, puis F2.
 
 ## 6. Objectif exact du prochain lot (F1)
 

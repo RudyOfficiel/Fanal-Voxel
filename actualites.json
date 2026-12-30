@@ -2,6 +2,13 @@
   "schema": 1,
   "entrees": [
     {
+      "id": "v1.7.0-serveur-independant",
+      "date": "2026-12-30",
+      "titre": "FANAL v1.7.0 : serveur dédié indépendant",
+      "version": "1.7.0",
+      "texte": "Une version technique. Aucune règle de jeu, aucun contrôle et aucun format de sauvegarde ne changent.\n\nLe serveur dédié fanal-server devient indépendant des bibliothèques graphiques et audio : plus de wgpu, winit, cpal ni fanal-render dans son graphe. Le client graphique vit dans sa propre crate, le rendu GPU dans fanal-render.\n\nLe launcher reste en 0.3.1 et la 1.6.0 reste incluse."
+    },
+    {
       "id": "v1.6.0-boussole-carte",
       "date": "2026-12-28",
       "titre": "FANAL v1.6.0 : boussole redessinée et grande carte",

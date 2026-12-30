@@ -344,3 +344,12 @@ Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'a
 - **Launcher** : inchangé (0.3.1) ; ses actualités annoncent la 1.6.0.
 - **Limites connues** : mêmes limites multijoueur que la 1.4.5/1.4.6 ; les essais de rendu restent sous Vulkan logiciel llvmpipe (pas de vrai GPU Windows).
 - **Vérifications** : formatage, Clippy (jeu, robot, launcher), 44 tests du jeu et 23 tests du launcher, vérification du site, compilations release (jeu, robot, launcher) et captures hors écran de la boussole (normale, flèche de bord, sous F3) et de la grande carte.
+
+## v1.7.0 — Version technique : serveur dédié indépendant
+
+- **Date** : 30 décembre 2026 (hors défi)
+- **Jeu 1.7.0** : aucune règle, aucun contrôle, aucun format de sauvegarde et aucun shader ne change ; le gameplay reste celui de la 1.6.0 (boussole redessinée, grande carte, page Graphismes, etc.).
+- **Serveur dédié indépendant** : `fanal-server` (release Linux 2 566 128 octets) ne dépend plus de `wgpu`, `winit`, `cpal`, `png`, `pollster` ni de `fanal-render`. Le graphe Cargo est vérifié (`cargo tree -p fanal -i wgpu`, `winit`, `cpal`, `alsa-sys`, `fanal-render` sans résultat), `ldd` ne liste que `libgcc_s`, `libm`, `libc` (et les bibliothèques système standard), et `nm`/`strings` ne trouvent aucun symbole graphique ou audio.
+- **Client séparé** : la fenêtre, les entrées, l'interface, l'audio réel, les réglages et les outils robot vivent dans la crate `fanal-client` (binaire `fanal`) ; le rendu GPU dans `fanal-render` ; la simulation, le monde et le protocole restent dans `fanal`. Le launcher reste en 0.3.1.
+- **Limites connues** : mêmes limites multijoueur que la 1.4.5/1.4.6/1.6.0 ; le client n'a pas été exécuté graphiquement dans l'environnement de développement (pas de GPU, d'écran ni de carte son) et Windows n'a pas été testé localement.
+- **Vérifications** : formatage, Clippy (workspace, standard et robot), 250 tests workspace verts (standard et robot, 5 ignorés), création et rechargement headless réels du serveur (3 s chacun, 119,7 ticks/s, 0 tick sauté, compteurs graphiques 0/0/0), vérification du site (127 glyphes).

@@ -1,5 +1,5 @@
 //! Caractérisation P3.1-F3 : création d'un monde réel, écriture de `monde.json`,
-//! version 1.6.0 et rechargement/sauvegarde sans changement.
+//! version 1.7.0 et rechargement/sauvegarde sans changement.
 //!
 //! Un seul test dans ce fichier : la variable `FANAL_MONDES` est propre au
 //! processus de ce binaire de test et n'interfère pas avec les autres tests.
@@ -42,7 +42,7 @@ fn creation_reelle_version_1_6_0_relecture_et_sauvegarde() {
         1,
         OptionsMonde::default(),
     );
-    assert_eq!(g.meta.version, "1.6.0", "version du monde créé");
+    assert_eq!(g.meta.version, "1.7.0", "version du monde créé");
     assert_eq!(g.meta.version, env!("CARGO_PKG_VERSION"));
     assert_eq!(g.meta.name, "Version P31F3");
     assert!(g.meta.pvp, "pvp activé par défaut à la création");
@@ -61,20 +61,20 @@ fn creation_reelle_version_1_6_0_relecture_et_sauvegarde() {
 
     let v1 = lire_json(&fichier);
     assert_eq!(v1.as_object().unwrap().len(), 52, "52 clés dans monde.json");
-    assert_eq!(v1["version"], "1.6.0");
+    assert_eq!(v1["version"], "1.7.0");
     assert_eq!(v1["pvp"], true);
     assert_eq!(v1["name"], "Version P31F3");
     assert_eq!(v1["seed"], g.meta.seed);
     let meta: Meta = serde_json::from_slice(&std::fs::read(&fichier).unwrap()).unwrap();
     let graine = meta.seed;
     assert_eq!(graine, g.meta.seed);
-    assert_eq!(meta.version, "1.6.0");
+    assert_eq!(meta.version, "1.7.0");
     drop(g);
 
     // Rechargement du même monde, modification d'un champ conservé, sauvegarde.
     let mut g2 = Game::open(Some(dir.clone()), meta, 1);
     assert_eq!(
-        g2.meta.version, "1.6.0",
+        g2.meta.version, "1.7.0",
         "version conservée au rechargement"
     );
     g2.meta.name = "Version P31F3 bis".into();
@@ -83,7 +83,7 @@ fn creation_reelle_version_1_6_0_relecture_et_sauvegarde() {
 
     let v2 = lire_json(&fichier);
     assert_eq!(v2.as_object().unwrap().len(), 52);
-    assert_eq!(v2["version"], "1.6.0", "version conservée après sauvegarde");
+    assert_eq!(v2["version"], "1.7.0", "version conservée après sauvegarde");
     assert_eq!(v2["name"], "Version P31F3 bis");
     assert_eq!(v2["pvp"], true);
     assert_eq!(v2["seed"], graine);
@@ -91,7 +91,7 @@ fn creation_reelle_version_1_6_0_relecture_et_sauvegarde() {
     assert!(bak.is_file(), "ancienne sauvegarde conservée");
     let vb = lire_json(&bak);
     assert_eq!(vb.as_object().unwrap().len(), 52);
-    assert_eq!(vb["version"], "1.6.0");
+    assert_eq!(vb["version"], "1.7.0");
     assert_eq!(vb["name"], "Version P31F3");
 
     // Le monde apparaît dans la liste avec la bonne version.
@@ -100,13 +100,13 @@ fn creation_reelle_version_1_6_0_relecture_et_sauvegarde() {
         .iter()
         .find(|(p, _)| p == &dir)
         .expect("monde listé par list_worlds");
-    assert_eq!(m.version, "1.6.0");
+    assert_eq!(m.version, "1.7.0");
     assert_eq!(m.name, "Version P31F3 bis");
     assert!(m.pvp);
 
     // Relecture finale identique.
     let meta3: Meta = serde_json::from_slice(&std::fs::read(&fichier).unwrap()).unwrap();
-    assert_eq!(meta3.version, "1.6.0");
+    assert_eq!(meta3.version, "1.7.0");
     assert_eq!(meta3.name, "Version P31F3 bis");
     assert_eq!(meta3.seed, graine);
 }
