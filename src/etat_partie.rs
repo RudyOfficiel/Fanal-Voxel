@@ -509,4 +509,289 @@ mod tests {
         assert_eq!(borne, COOK);
         assert_eq!(crate::survie::COOK, 6.0);
     }
+
+    const TYPES_META: [(&str, &str); 52] = [
+        ("name", "string"),
+        ("seed", "number"),
+        ("creative", "bool"),
+        ("time", "number"),
+        ("pos", "array"),
+        ("yaw", "number"),
+        ("pitch", "number"),
+        ("inv", "array"),
+        ("sel", "number"),
+        ("spawn", "array"),
+        ("fresh", "bool"),
+        ("version", "string"),
+        ("played", "number"),
+        ("hp", "number"),
+        ("food", "number"),
+        ("equipped", "array"),
+        ("drops", "array"),
+        ("chests", "array"),
+        ("furnaces", "array"),
+        ("dusk_day", "number"),
+        ("deaths", "number"),
+        ("lit", "bool"),
+        ("mobs", "array"),
+        ("phares", "array"),
+        ("seen", "array"),
+        ("tips", "number"),
+        ("nefs", "array"),
+        ("goals", "number"),
+        ("flags", "number"),
+        ("lieux", "array"),
+        ("vu", "array"),
+        ("levi", "array"),
+        ("aubes", "array"),
+        ("habites", "array"),
+        ("celestes", "array"),
+        ("chantiers", "array"),
+        ("troc", "array"),
+        ("barques", "array"),
+        ("optiques", "array"),
+        ("equerres", "array"),
+        ("braises", "array"),
+        ("balises", "array"),
+        ("cadres", "array"),
+        ("melodie", "array"),
+        ("timbre_melodie", "number"),
+        ("paisible", "bool"),
+        ("difficile", "bool"),
+        ("encre", "number"),
+        ("jour_court", "bool"),
+        ("mort_definitive", "bool"),
+        ("sans_ruines", "bool"),
+        ("pvp", "bool"),
+    ];
+
+    /// Verrouille les valeurs Rust de `Meta::default()` et la version exacte 1.6.0.
+    #[test]
+    fn meta_valeurs_par_defaut_exactes() {
+        let m = Meta::default();
+        assert_eq!(m.name, "Monde");
+        assert_eq!(m.seed, 1);
+        assert!(!m.creative);
+        assert_eq!(m.time, env::DAY * 0.285);
+        assert_eq!(m.pos, [0.0, 120.0, 0.0]);
+        assert_eq!((m.yaw, m.pitch), (0.0, 0.0));
+        assert!(m.inv.is_empty());
+        assert_eq!(m.sel, 0);
+        assert_eq!(m.spawn, [0.0; 3]);
+        assert!(m.fresh);
+        assert_eq!(m.version, "1.6.0", "version par défaut de Meta");
+        assert_eq!(m.version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(m.played, 0.0);
+        assert_eq!((m.hp, m.food), (20.0, 20.0));
+        assert_eq!(m.equipped, [Stack::default(); 2]);
+        assert!(m.drops.is_empty() && m.chests.is_empty() && m.furnaces.is_empty());
+        assert_eq!((m.dusk_day, m.deaths), (0, 0));
+        assert!(m.lit);
+        assert!(m.mobs.is_empty());
+        assert!(m.phares.is_empty() && m.seen.is_empty() && m.lieux.is_empty());
+        assert_eq!((m.tips, m.goals, m.flags), (0, 0, 0));
+        assert!(m.nefs.is_empty() && m.vu.is_empty());
+        assert_eq!(m.levi, [0.0; 5]);
+        assert!(m.aubes.is_empty());
+        assert!(m.habites.is_empty() && m.celestes.is_empty() && m.chantiers.is_empty());
+        assert!(m.troc.is_empty() && m.barques.is_empty() && m.optiques.is_empty());
+        assert!(m.equerres.is_empty() && m.braises.is_empty());
+        assert!(m.balises.is_empty() && m.cadres.is_empty() && m.melodie.is_empty());
+        assert_eq!(m.timbre_melodie, 0);
+        assert!(!m.paisible && !m.difficile && !m.jour_court);
+        assert!(!m.mort_definitive && !m.sans_ruines);
+        assert_eq!(m.encre, 0);
+        assert!(m.pvp, "pvp vaut true dans Meta::default()");
+    }
+
+    /// Vérifie l'ordre exact des 52 clés sérialisées et le type JSON de chacune.
+    #[test]
+    fn meta_json_ordre_des_cles_et_types() {
+        let json = serde_json::to_string(&Meta::default()).unwrap();
+        let mut depart = 0;
+        for cle in CLES_META {
+            let aiguille = format!("\"{cle}\":");
+            let trouve = json[depart..]
+                .find(&aiguille)
+                .unwrap_or_else(|| panic!("clé {cle} absente ou hors ordre dans {json}"))
+                + depart;
+            assert!(trouve >= depart, "la clé {cle} doit suivre la précédente");
+            depart = trouve + aiguille.len();
+        }
+        assert_eq!(
+            &json[depart..],
+            "true}",
+            "pvp est la dernière clé sérialisée"
+        );
+
+        let v = serde_json::to_value(Meta::default()).unwrap();
+        let obj = v.as_object().unwrap();
+        assert_eq!(obj.len(), 52);
+        for (cle, genre) in TYPES_META {
+            let reel = match &obj[cle] {
+                serde_json::Value::String(_) => "string",
+                serde_json::Value::Number(_) => "number",
+                serde_json::Value::Bool(_) => "bool",
+                serde_json::Value::Array(_) => "array",
+                serde_json::Value::Object(_) => "object",
+                serde_json::Value::Null => "null",
+            };
+            assert_eq!(reel, genre, "type JSON de {cle}");
+        }
+        assert_eq!(
+            obj["equipped"],
+            serde_json::json!([
+                {"id": 0, "n": 0, "d": 0},
+                {"id": 0, "n": 0, "d": 0}
+            ])
+        );
+        assert_eq!(obj["levi"], serde_json::json!([0.0, 0.0, 0.0, 0.0, 0.0]));
+    }
+
+    /// Comportement serde de `Meta` : défauts du conteneur contre défauts de champ,
+    /// champs inconnus acceptés, valeurs nulles ou incorrectes refusées.
+    #[test]
+    fn meta_champs_manquants_inconnus_et_invalides() {
+        // Conteneur `#[serde(default)]` : les champs sans attribut viennent de
+        // `Meta::default()`, les champs `#[serde(default)]` du défaut de leur type.
+        let defaut = serde_json::to_value(Meta::default()).unwrap();
+        let mut attendu_vide = defaut.clone();
+        attendu_vide["pvp"] = serde_json::json!(false);
+        let vide: Meta = serde_json::from_str("{}").unwrap();
+        assert_eq!(
+            vide.version, "1.6.0",
+            "version absente : défaut du conteneur"
+        );
+        assert_eq!(vide.name, "Monde");
+        assert_eq!((vide.hp, vide.food), (20.0, 20.0));
+        assert!(vide.lit && vide.fresh);
+        assert!(!vide.pvp, "pvp absent : défaut de champ false");
+        assert_eq!(serde_json::to_value(&vide).unwrap(), attendu_vide);
+
+        // Chaque clé retirée une à une : le JSON relu reste égal au défaut,
+        // sauf `pvp` qui retombe alors à false.
+        let base = defaut.as_object().unwrap().clone();
+        for cle in CLES_META {
+            let mut o = base.clone();
+            o.remove(cle);
+            let relu: Meta = serde_json::from_value(serde_json::Value::Object(o))
+                .unwrap_or_else(|e| panic!("champ {cle} absent refusé : {e}"));
+            let mut attendu = defaut.clone();
+            if cle == "pvp" {
+                attendu["pvp"] = serde_json::json!(false);
+            }
+            assert_eq!(
+                serde_json::to_value(&relu).unwrap(),
+                attendu,
+                "défaut après absence de {cle}"
+            );
+        }
+
+        // Champ inconnu accepté et ignoré, y compris de type quelconque.
+        let mut o = base.clone();
+        o.insert("champ_inconnu".into(), serde_json::json!({"a": [1, 2]}));
+        let relu: Meta = serde_json::from_value(serde_json::Value::Object(o)).unwrap();
+        assert_eq!(serde_json::to_value(&relu).unwrap(), defaut);
+
+        // Valeurs nulles ou de mauvais type : refusées par serde.
+        for (texte, raison) in [
+            (r#"{"name":null}"#, "null pour String"),
+            (r#"{"seed":null}"#, "null pour u32"),
+            (r#"{"seed":"1"}"#, "texte pour u32"),
+            (r#"{"seed":-1}"#, "négatif pour u32"),
+            (r#"{"pos":[1.0,2.0]}"#, "tableau trop court"),
+            (r#"{"pvp":1}"#, "nombre pour bool"),
+            (r#"{"hp":null}"#, "null pour f32"),
+            (r#"{"vu":"pas un ensemble"}"#, "texte pour FxHashSet"),
+        ] {
+            assert!(
+                serde_json::from_str::<Meta>(texte).is_err(),
+                "{raison} doit être refusé : {texte}"
+            );
+        }
+    }
+
+    /// JSON exact de `Drop`, `Beast`, `Stack` et `Celeste` (champs persistants,
+    /// `v` ignoré des deux côtés, tuples et valeurs par défaut).
+    #[test]
+    fn drop_beast_stack_et_celeste_json_exact() {
+        let d = Drop {
+            p: [1.25, -2.5, 3.0],
+            v: Vec3::new(7.0, 8.0, 9.0),
+            s: Stack::new(12, 3),
+            age: 2.5,
+        };
+        let attendu = r#"{"p":[1.25,-2.5,3.0],"s":{"id":12,"n":3,"d":0},"age":2.5}"#;
+        assert_eq!(serde_json::to_string(&d).unwrap(), attendu);
+        assert!(!serde_json::to_string(&d).unwrap().contains("\"v\":"));
+        let relu: Drop = serde_json::from_str(attendu).unwrap();
+        assert_eq!(relu.v, Vec3::ZERO, "v reconstruit à zéro");
+        assert_eq!((relu.p, relu.s, relu.age), (d.p, d.s, d.age));
+        assert_eq!(serde_json::to_string(&relu).unwrap(), attendu);
+        // v présent dans le JSON, même de type inattendu : ignoré à la lecture.
+        let avec_v: Drop = serde_json::from_str(
+            r#"{"p":[0.0,0.0,0.0],"v":"n'importe quoi","s":{"id":5,"n":2,"d":0},"age":1.0}"#,
+        )
+        .unwrap();
+        assert_eq!(avec_v.v, Vec3::ZERO);
+        assert_eq!(avec_v.s, Stack::new(5, 2));
+        // Drop n'a pas de défaut serde : un champ persistant manquant est refusé.
+        assert!(
+            serde_json::from_str::<Drop>(r#"{"p":[0.0,0.0,0.0],"s":{"id":0,"n":0,"d":0}}"#)
+                .is_err()
+        );
+        assert!(serde_json::from_str::<Drop>(r#"{"p":[0.0,0.0,0.0],"age":0.0}"#).is_err());
+
+        // Stack : ordre id, n, d ; d absente vaut 0 (défaut de champ).
+        assert_eq!(
+            serde_json::to_string(&Stack::new(5, 64)).unwrap(),
+            r#"{"id":5,"n":64,"d":0}"#
+        );
+        let s_relu: Stack = serde_json::from_str(r#"{"id":5,"n":64}"#).unwrap();
+        assert_eq!(s_relu, Stack::new(5, 64));
+
+        // Beast : ordre exact, aller-retour, aucun défaut de champ.
+        let b = Beast {
+            k: 2,
+            var: 1,
+            p: [1.5, 2.5, 3.5],
+            hp: 7.25,
+            tame: true,
+            seed: 0.5,
+        };
+        let b_json = r#"{"k":2,"var":1,"p":[1.5,2.5,3.5],"hp":7.25,"tame":true,"seed":0.5}"#;
+        assert_eq!(serde_json::to_string(&b).unwrap(), b_json);
+        let b_relu: Beast = serde_json::from_str(b_json).unwrap();
+        assert_eq!(
+            (
+                b_relu.k,
+                b_relu.var,
+                b_relu.p,
+                b_relu.hp,
+                b_relu.tame,
+                b_relu.seed
+            ),
+            (b.k, b.var, b.p, b.hp, b.tame, b.seed)
+        );
+        assert!(
+            serde_json::from_str::<Beast>(r#"{"k":2}"#).is_err(),
+            "Beast exige tous ses champs"
+        );
+        let b_extra: Beast = serde_json::from_str(
+            r#"{"k":2,"var":1,"p":[1.5,2.5,3.5],"hp":7.25,"tame":true,"seed":0.5,"extra":9}"#,
+        )
+        .unwrap();
+        assert_eq!(b_extra.k, 2);
+
+        // Celeste : alias de tuple, sérialisé comme couple position/heure/hauteur.
+        let mut m = Meta::default();
+        m.celestes.push(([1.0, 2.0, 3.0], 10.5, 4.25));
+        let v = serde_json::to_value(&m).unwrap();
+        assert_eq!(
+            v["celestes"],
+            serde_json::json!([[[1.0, 2.0, 3.0], 10.5, 4.25]])
+        );
+        let m_relu: Meta = serde_json::from_value(v).unwrap();
+        assert_eq!(m_relu.celestes, vec![([1.0, 2.0, 3.0], 10.5, 4.25)]);
+    }
 }
