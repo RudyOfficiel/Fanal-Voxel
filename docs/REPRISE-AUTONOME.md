@@ -1,73 +1,83 @@
 # Fiche de reprise autonome — FANAL
 
-Mise à jour après P3.1-H0/H1/H2 et P3.2-A/B/C (30 décembre 2026). À lire en premier si
-la session est interrompue.
+Mise à jour après les lots F1 (audit réseau) et F2 (validations réseau) —
+30 décembre 2026. À lire en premier si la session est interrompue.
 
 ## 1. Branche
 
-`freebuff/0ceeca78f8d957b64a5c1200` (worktree de `/workspace/repo.git`). Aucun push,
-aucune fusion vers `main`.
+`freebuff/0ceeca78f8d957b64a5c1200` (worktree de `/workspace/repo.git`). Les commits
+F1/F2 sont poussés sur cette branche. `main` et le tag `v1.7.0` restent à `1ffa072`
+pour laisser le workflow `Paquets` fast-forwarder `versions.json` s'il démarre.
 
-## 2. HEAD
+## 2. HEAD et release
 
-- P3.1-F4 : `d693c6a` (docs uniquement).
-- P3.1-F5 : `fed59848c0d0144b4c27a0d62e609cf46050e77a` (compteurs neutres).
-- P3.1-F6 : `58939cce79529a0b573295465d285c910bc707bd` (module `vue`).
-- P3.1-G1/G2 : `855425e6e9d1fffc0dd9dba0dedd928313ca9694` (`fanal-render`).
-- P3.1-G3 : `43286187909ccad73635e44b4b4359f8d6990c5d` (tests CPU rendu + doc).
-- P3.1-H0 : `a289fc43ffe5ef24c65f2f620b3e0be708fc295b` (`etapes`, `icones`, troc).
-- P3.1-H2 : `3b6968ec910d55d84b7e0a25a4645da7f170cc02` (`fanal-client`, serveur sans
-  dépendances graphiques).
-- Fusion `origin/main` (v1.6.0 + README) : `af529c4`.
-- Préparation release v1.7.0 (version, notes, build.rs icône) : voir `git log -1 --oneline`.
-- Publication : branche poussée ; fusion `main`, tag `v1.7.0` et workflow `Paquets` en cours.
+- Base release : `1ffa072` (« Corrige le nom d'étape YAML de la CI et documente la
+  release v1.7.0 ») ; `main` et tag `v1.7.0` alignés dessus.
+- Lots F1/F2 : commit sur la branche au-dessus de `1ffa072` (voir `git log -3`).
+- Release **v1.7.0** publiée manuellement via GitHub (id `504260036`,
+  https://github.com/RudyOfficiel/Fanal-Voxel/releases/tag/v1.7.0, non brouillon,
+  dernière release) mais **sans asset** : les runs GitHub Actions `Paquets`
+  (tag, `52800597607`), `Paquets` (dispatch `v1.7.0`, `52804243811`) et `Contrôles`
+  (`main`, `52800596346`) sont restés `queued` sans runner (vérifié à 17:52 UTC).
+  `versions.json` sur `main` est encore en 1.6.0.
+- Windows, GPU, écran, audio absents de la VM : les assets Windows/ZIP ne peuvent pas
+  être construits localement.
 
 ## 3. État de l'arbre de travail
 
-Propre après le commit des documents/outillage. Seules les modifications du prochain lot
-doivent apparaître dans `git status --short`.
+Propre après le commit F1/F2 (hors ce suivi). Aucun fichier ne doit traîner dans
+`git status --short` avant le lot suivant.
 
 ## 4. Dernier lot terminé / validé
 
-- **P3.1-H2 + P3.2-A/B/C** — extraction de `fanal-client` et serveur indépendant :
-  `cargo tree -p fanal -i wgpu|winit|cpal|alsa-sys|fanal-render` → code 101 ;
-  `fanal-server` release construit sans ALSA (17,35 s), 2 566 128 octets, `ldd` sans
-  Vulkan/X11/ALSA, `nm`/`strings` sans symbole graphique, création et rechargement
-  headless réels code 0 (359 ticks / 3,00 s, 119,7 TPS, compteurs graphiques 0/0/0).
-  Validé : fmt/check/clippy (std + robot) 0, tests workspace std et robot **250 passés,
-  0 échec, 5 ignorés**, site OK (127 glyphes), release par défaut (client `fanal`
-  14 563 664 o + serveur) 91 s.
-- Précédent : P3.1-H0 (`a289fc4`), P3.1-G3 (`4328618`), G1/G2 (`855425e`), F6 (`58939cc`).
+- **F1 — Audit réseau réel** (`docs/AUDIT-RESEAU-F1.md`) : inventaire classé de tous
+  les éléments réseau, sans changement de protocole V2, de trame, de JSON, de
+  sauvegarde, de shader, de contrôle ni de gameplay.
+- **F2 — Autorité serveur et validation des entrées** :
+  - `src/game.rs` : `appliquer_etat_local` (séquence strictement plus récente
+    circulaire, sac ≤ 36 piles refusé au-delà, panneau coffre/fourneau sans conteneur
+    contrôlé contre bloc réel + portée ≤ 8) ; `appliquer_etat` (temps fini,
+    `ack_local` circulaire, joueurs filtrés/bornés/assainis, id ≥ 16 ignoré sans
+    mutation partielle, conteneurs via `assainir_conteneur`, néfs et sons finis,
+    métadonnées bornées/assainies) ; `recevoir_bloc` (hauteur `0..H`, identifiant
+    `<= CADRE`).
+  - `src/reseau.rs` : 8 connexions en attente maximum, délai `Bonjour` 2 s, tampon
+    d'accueil 64 Kio, limiteur de 600 entrées/s/client partagé UDP et repli TCP.
+  - **7 nouveaux tests** : `etat_local_borne_taille_sequence_et_panneau`,
+    `instantane_borne_et_filtre_les_donnees_invalides`,
+    `instantane_ack_local_circulaire`,
+    `recevoir_bloc_refuse_coordonnees_ou_etat_inconnus`,
+    `limiteur_entrees_borne_la_frequence`,
+    `connexions_en_attente_bornees_et_delai_bonjour`,
+    `bonjour_trop_volumineux_ferme_la_session`.
+  - **Validé** : fmt 0 ; tests workspace std et `--features robot` **257 passés,
+    0 échec, 5 ignorés** ; clippy workspace std et robot `-D warnings` 0 ;
+    `outils/verifier-serveur.py` 0 ; `outils/site/verifier.py` 0 (127 glyphes).
+  - **Limites assumées** : listes client restantes (`phares`, `chantiers`, `habites`,
+    `troc`, `optiques`, `aubes`, `lieux`), plafond `buf_out` TCP et délai
+    d'inactivité des clients accueillis, identité persistante/reconnexion, tests réels
+    UPnP/deux machines/Windows/charge non faits (F3/F6/I1/I2/hors VM).
 
 ## 5. Lot en cours
 
-**Publication de la release v1.7.0** (demandée par l'utilisateur) : push de la branche et de
-`main`, tag `v1.7.0`, workflow `Paquets` (construit Windows, publie la release et met à
-jour `versions.json`). Vérifier ensuite la release et les exécutions Actions via GitHub.
-Lot technique suivant : **Phase F1 — audit réseau réel**, puis F2.
+Aucun. Prochain lot : **F3 — identité joueur et données persistantes séparées**.
 
-## 6. Objectif exact du prochain lot (F1)
+## 6. Objectif exact du prochain lot (F3)
 
-Lire le code réel du réseau et dresser un inventaire factuel (sans modification de
-protocole) : `src/reseau.rs`, `src/session.rs`, `src/upnp.rs`, `src/serveur.rs`,
-`src/stats.rs`, `crates/fanal-protocol/src/*.rs`, `tests/serveur_dedie.rs`,
-`tests/protocole.rs`, `docs/PROTOCOLE-RESEAU.md`. Pour chaque élément (handshake, version,
-identité joueur, TCP/UDP, framing 16 Mio, séquences/ticks, snapshots, entrées, blocs,
-conteneurs, entités, timeouts, déconnexion, reconnexion, erreurs, taille des messages),
-classer : existe / fonctionne réellement / partiel / manque / à tester. Repérer les
-validations d'entrées manquantes (NaN, infini, coordonnées hors limites, actions
-impossibles, identifiants inconnus, fréquence excessive) et les cas limites à couvrir en
-F2. Écrire le résultat dans `docs/PROGRESSION-AUTONOME.md` et un document dédié si utile,
-puis enchaîner F2 sans attendre.
+Lire `src/etat_partie.rs` (`Meta`), `src/save.rs`, `src/session.rs`, `src/serveur.rs`,
+`RAPPORT-MULTIJOUEUR.md` §10–11 et `docs/AUDIT-RESEAU-F1.md` §3. Constater que seul le
+joueur 0 est sauvegardé dans `Meta` et que les invités n'ont pas d'identité persistante.
+Définir une identité stable et un stockage séparé des données d'invités sans casser les
+formats existants (tests de compatibilité et de non-régression des sauvegardes), sans
+toucher au protocole V2, aux shaders, aux contrôles ni au gameplay. Documenter la
+décision et les tests dans `docs/PROGRESSION-AUTONOME.md`, `ROADMAP` et `REPRISE`.
 
 ## 7. Fichiers actuellement modifiés
 
-- Aucun code en cours. Le commit documentaire/outillage en attente couvre :
-  `docs/P31-H1-H2-FANAL-CLIENT.md`, `docs/PROGRESSION-AUTONOME.md`,
-  `docs/ROADMAP-AUTONOME.md`, `docs/REPRISE-AUTONOME.md`, `docs/ARCHITECTURE.md`,
-  `docs/SERVEUR-DEDIE.md`, `src/lib.rs` (doc), `Cargo.toml` (`default-members`),
-  `outils/site/police.py`, `outils/site/verifier.py`, `outils/paquets/icone_fenetre.rs`,
-  `outils/verifier-serveur.py` et `.github/workflows/ci.yml` (étape graphe serveur).
+- Aucun après le commit F1/F2. Fichiers touchés par le lot : `src/game.rs`,
+  `src/reseau.rs`, `docs/AUDIT-RESEAU-F1.md` (nouveau),
+  `docs/PROGRESSION-AUTONOME.md`, `docs/ROADMAP-AUTONOME.md`,
+  `docs/REPRISE-AUTONOME.md`, `RAPPORT-MULTIJOUEUR.md`.
 
 ## 8. Tests à relancer
 
@@ -83,68 +93,41 @@ cargo test --workspace --locked --features robot
 cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo clippy --workspace --locked --all-targets --features robot -- -D warnings
 cargo test --locked --test serveur_dedie
-cargo tree -p fanal --locked -i wgpu    # doit renvoyer 101
+python3 outils/verifier-serveur.py
 python3 outils/site/verifier.py
-python3 outils/verifier-serveur.py     # doit renvoyer 0 (graphe fanal sans graphismes)
 ```
+
+Attendu : 257 tests actifs, 0 échec, 5 ignorés (std et robot) ; scripts code 0.
 
 ## 9. Problèmes connus
 
+- GitHub Actions : runners non attribués aux runs `Paquets` et `Contrôles` en attente ;
+  release v1.7.0 sans assets et `versions.json` encore en 1.6.0. Ne pas avancer `main`
+  ni le tag `v1.7.0` tant que ce point n'est pas résolu ou décidé explicitement.
 - Pas de GPU, pas d'affichage, pas d'audio, pas de Windows : validation visuelle/GPU et
-  Windows impossibles localement. Client compilé et testé CPU seulement.
+  Windows impossibles localement.
 - ALSA système absente : le client Linux exige l'ALSA locale ; le serveur s'en passe.
-- `fanal` garde `models`, `sculpt`, `*_geo` (géométrie CPU sans dépendance graphique) et
-  les méthodes `*_geo` : nettoyage ultérieur possible, pas bloquant.
-- Le launcher inclut `crates/fanal-client/src/font.rs` par `#[path]` (même police) ;
-  `lancement.rs` inclut `outils/paquets/icone_fenetre.rs` par `include!`.
-- Les shims de compatibilité de `fanal-core` dans `fanal` ne réexportent plus
-  `render`/`audio`/`lancement` (ces chemins vivent dans `fanal-render`/`fanal-client`).
 - `target/` n'est pas conservé entre sessions : recompiler après restauration.
-- `outils/site/police.py` lit désormais `crates/fanal-client/src/font.rs`.
+- Limites réseau restantes détaillées dans `docs/AUDIT-RESEAU-F1.md` §3.
 
 ## 10. Décisions déjà prises
 
-- Stratégie D (F4) : F5 → F6 → G1-G3 → H1-H3 → P3.2-A/B/C ; P3.2-A/B/C atteint.
-- H0 : progression du carnet dans `fanal::etapes` ; `icones` client ; `troc` dans `inv`.
-- H2 : client entier dans `fanal-client` (`[[bin]] fanal`) ; `fanal` = simulation + monde +
-  protocole + serveur ; `models`/`sculpt` CPU restent dans `fanal` ; `default-members =
-  [".", "crates/fanal-client"]` pour préserver `cargo build --release`.
-- Ne pas modifier `Meta`/`Beast`/`Drop`, protocole V2, sauvegardes, shaders, contrôles,
-  gameplay. Aucun `git add .`, aucun reset destructif, aucun push.
+- F1/F2 : protocole V2, JSON, trames, sauvegardes, shaders, contrôles et gameplay
+  inchangés ; chaque validation F2 a un test local dédié.
+- `main` et tag `v1.7.0` laissés à `1ffa072` (base de la release) ; les lots F1/F2
+  vivent sur la branche en attendant la publication des assets par le workflow.
+- Ne pas modifier `Meta`/`Beast`/`Drop` sans politique de version (F3/G1) ; pas de
+  `git add .`, pas de reset destructif.
 
 ## 11. Prochaine commande utile
 
-`git log -6 --oneline && git status --short`, puis lire `docs/ROADMAP-AUTONOME.md`
-section 8 et ouvrir `src/reseau.rs`, `src/session.rs`, `tests/serveur_dedie.rs`.
+`git log -6 --oneline && git status --short`, puis lire `docs/AUDIT-RESEAU-F1.md` §3,
+`docs/ROADMAP-AUTONOME.md` §8 et ouvrir `src/etat_partie.rs`, `src/save.rs`.
 
-## 12. Prochaine modification prévue
+## 12. Prochaine étape après F3
 
-F1 : document d'audit réseau (aucun code de production modifié pendant l'audit). F2 :
-ajouter dans `src/reseau.rs` / `src/serveur.rs` / `src/session.rs` les validations
-d'entrées manquantes (positions finies, coordonnées bornées, identifiants connus,
-actions impossibles, messages trop volumineux, séquences/ticks obsolètes) avec tests
-locaux ciblés, sans changer le protocole V2 ni le JSON existant. Valider par
-`cargo test --locked --test serveur_dedie`, `cargo test --workspace --locked` et clippy.
-
-## 13. Conditions de réussite de F2
-
-- Chaque validation ajoutée a un test local qui échoue sans elle et passe avec.
-- Protocole V2 et formats JSON inchangés ; tests `fanal-protocol`, `protocole`,
-  `serveur_dedie` et workspace verts ; fmt/check/clippy (std + robot) propres.
-- Aucun test désactivé, aucune erreur masquée par une valeur par défaut silencieuse.
-
-## 14. Travaux interdits ou reportés
-
-- Push, fusion, publication, tag, reset destructif, suppression non vérifiée.
-- Déplacement de `Meta`/`Beast`/`Drop` sans politique de version.
-- Changement du protocole V2, des formats de sauvegarde, des shaders, des contrôles par
-  défaut ou du gameplay sans décision documentée.
-- Tests de charge réseau non locaux / outils de nuisance.
-
-## 15. Prochaine étape après F2
-
-F3 (identité joueur et données persistantes séparées), F4 (chargement des chunks autour de
-plusieurs joueurs), F5 (synchronisation des chunks/snapshots mesurée), F6 (déconnexion /
-reconnexion / robustesse), puis G1–G3 (sauvegardes, fixtures, écriture robuste), H/I
-(benchmarks, charge), J/K/L (qualité, config, CI/distribution), M1 (validation finale et
-rapport honnête).
+F4 (chargement des chunks autour de plusieurs joueurs), F5 (synchronisation des
+chunks/snapshots mesurée), F6 (déconnexion / reconnexion / robustesse, plafond
+`buf_out` et inactivité), puis G1–G3 (sauvegardes, fixtures, écriture robuste),
+H/I (benchmarks, charge), J/K/L (qualité, config, CI/distribution), M1 (validation
+finale et rapport honnête).

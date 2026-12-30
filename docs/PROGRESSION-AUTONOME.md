@@ -231,3 +231,84 @@ export PATH="$HOME/.cargo/bin:$PATH" \
   `ci.yml#L78` rendait le workflow invalide (échec au démarrage, 0 job) ; nom quoté et
   workflows validés avec PyYAML. Les runs CI des 16:53 et 17:00 sur la branche/tag
   restent des échecs de démarrage sans effet sur la release.
+- **État réel de la publication (30 décembre 2026, vérifié via GitHub à 17:52 UTC)** :
+  commit `1ffa072` poussé sur la branche, `main` et le tag `v1.7.0` (synchronisés par
+  l'API GitHub) ; release **v1.7.0** publiée manuellement (id `504260036`, URL
+  `https://github.com/RudyOfficiel/Fanal-Voxel/releases/tag/v1.7.0`, non brouillon,
+  `make_latest=true`, notes de `outils/paquets/notes.md`) mais **sans asset**
+  (`assets: []`) : les exécutions `Paquets` du tag (run `52800597607`), le dispatch sur
+  `v1.7.0` (run `52804243811`) et `Contrôles` sur `main` (run `52800596346`) sont
+  toutes restées en file d'attente, sans runner attribué. Le workflow n'a donc pas
+  encore construit les binaires Windows/ZIP ni mis à jour `versions.json` (encore
+  1.6.0 sur `main`) ; `main` et le tag sont laissés à `1ffa072` pour permettre un
+  fast-forward du workflow s'il démarre. Windows n'étant pas disponible dans la VM,
+  les assets ne peuvent pas être fabriqués localement.
+
+## F1 — Audit réseau réel — VALIDE (30 décembre 2026)
+
+- **Périmètre** : lecture complète de `src/reseau.rs`, `src/session.rs`, `src/serveur.rs`,
+  `src/upnp.rs`, `src/stats.rs`, `crates/fanal-protocol/src/*.rs`, `tests/protocole.rs`,
+  `tests/serveur_dedie.rs`, des méthodes réseau de `src/game.rs` et de
+  `docs/PROTOCOLE-RESEAU.md` ; aucun changement de code pendant l'audit.
+- **Livrable** : `docs/AUDIT-RESEAU-F1.md` — inventaire classé (existe / fonctionne /
+  partiel / manque / à tester) pour accueil TCP, version, identité, TCP/UDP, framing
+  16 Mio, séquences/ticks, snapshots, entrées, blocs, conteneurs, entités, timeouts,
+  déconnexion/reconnexion, erreurs, tailles, UPnP/découverte et limites de conception.
+- **Manques prioritaires identifiés pour F2** : plafond et délai des connexions en
+  attente, limiteur de fréquence des entrées, doublon d'état local accepté, sac > 36
+  tronqué, panneau coffre/fourneau sans conteneur non contrôlé, validation partielle de
+  l'instantané côté invité (joueurs, néfs, conteneurs, métadonnées, `ack_local`),
+  `recevoir_bloc` acceptant hauteur hors monde et identifiants réservés.
+- **Hors protocole V2** : aucun type, champ, ordre JSON, trame, sauvegarde, shader,
+  contrôle ou gameplay modifié.
+
+## F2 — Autorité serveur et validation des entrées — VALIDE (30 décembre 2026)
+
+- **Fichiers modifiés** : `src/reseau.rs`, `src/game.rs` (+ ce journal, l'audit F1,
+  `ROADMAP`, `REPRISE` et `RAPPORT-MULTIJOUEUR.md` §10).
+- **Hôte (`game.rs::appliquer_etat_local`)** : séquence strictement plus récente en
+  comparaison circulaire (`wrapping_sub as i32 <= 0` refusé, passage
+  `u32::MAX` → `0` accepté, doublon refusé même à contenu différent) ; sac > 36 piles
+  refusé au lieu d'être tronqué ; panneau `Coffre`/`Fourneau` sans conteneur validé
+  contre le bloc réel et la portée ≤ 8 blocs.
+- **Invité (`game.rs::appliquer_etat`, `recevoir_bloc`)** : temps fini ; `ack_local`
+  circulaire ; joueurs : id ≥ 16 ignoré sans mutation partielle, position/prev finies
+  (joueur ignoré sinon), coordonnées bornées, angles et jauges finis/bornés, `tenue`
+  connue, `bord` borné aux barques, sac via `assainir_pile` (36 cases), équipement
+  manteau/fanal conforme ; conteneurs via `assainir_conteneur` ; néfs finies et bornées ;
+  sons à position finie ; métadonnées `levi_vies`, `celestes`, `cadres`, `equerres`,
+  `braises` assainies/bornées ; blocs : hauteur `0..H` et identifiant `<= CADRE`
+  exigés (refus des identifiants réservés 97–255, qui retombaient sur des entrées `Air`
+  par défaut de la table de 256, pas de panique).
+- **Transport (`reseau.rs`)** : `MAX_CONNEXIONS_EN_ATTENTE = 8` (9e connexion fermée),
+  `DELAI_BONJOUR = 2 s` (client muet fermé), `TAILLE_MAX_BONJOUR = 64 Kio`,
+  `LimiteurEntrees` à fenêtre fixe d'une seconde : 600 entrées/s/client maximum,
+  partagé UDP et repli TCP (excédent ignoré, séquence toujours suivie).
+- **Nouveaux tests (7)** : `game::tests::etat_local_borne_taille_sequence_et_panneau`,
+  `game::tests::instantane_borne_et_filtre_les_donnees_invalides`,
+  `game::tests::instantane_ack_local_circulaire`,
+  `game::tests::recevoir_bloc_refuse_coordonnees_ou_etat_inconnus`,
+  `reseau::tests::limiteur_entrees_borne_la_frequence`,
+  `reseau::tests::connexions_en_attente_bornees_et_delai_bonjour`,
+  `reseau::tests::bonjour_trop_volumineux_ferme_la_session`. Les tests
+  existants `etat_local_invite_est_valide_par_l_hote`, `instantane_synchronise_tout_le_monde`
+  et `udp_hote_refuse_une_autre_source_ou_un_autre_numero` restent verts.
+- **Validation finale (VM Linux, 30 décembre 2026)** :
+  - `cargo fmt --all -- --check` : code 0.
+  - `cargo test --workspace --locked` : **257 passés, 0 échec, 5 ignorés** (98 lib
+    `fanal` dont 7 nouveaux, 19 `fanal-core`, 53 `fanal-protocol`, 23 launcher,
+    22 client, 13 `fanal-world`, 5 `fanal-render`, 4 `serveur_dedie`, 11
+    `monde_p31c4`, 6 `protocole`, 1 `meta_p31f3`, 1+2 ignorés `sauvegarde_p31c3`,
+    1+2 ignorés `sauvegarde_p31c4`, 1 ignoré `bench_monde`) ;
+  - `cargo test --workspace --locked --features robot` : même résultat (257 passés,
+    0 échec, 5 ignorés).
+  - `cargo clippy --workspace --locked --all-targets --quiet -- -D warnings` : code 0 ;
+    idem avec `--features robot` : code 0.
+  - `python3 outils/verifier-serveur.py` : code 0 (25 paquets, interdits absents) ;
+    `python3 outils/site/verifier.py` : code 0 (127 glyphes, 5 boutons, 10 images,
+    9 questions FAQ, 2100 Ko).
+- **Limites / suite** : protocole V2 et JSON inchangés ; les listes client restantes
+  (`phares`, `chantiers`, `habites`, `troc`, `optiques`, `aubes`, `lieux`), le plafond
+  `buf_out` TCP, le délai d'inactivité des clients accueillis, l'identité persistante,
+  la reconnexion et les essais réels (UPnP, deux machines, Windows, charge) restent
+  ouverts (F3, F6, I1/I2, hors VM). Détail : `docs/AUDIT-RESEAU-F1.md` §3.

@@ -82,8 +82,8 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 
 | Lot | Contenu | Statut | Preuve / remarque |
 |---|---|---|---|
-| F1 | Audit réseau réel (protocole V2, identité, autorité, timeouts) | TODO | |
-| F2 | Autorité serveur et validation des entrées (tests cas limites) | TODO | |
+| F1 | Audit réseau réel (protocole V2, identité, autorité, timeouts) | VALIDE | `docs/AUDIT-RESEAU-F1.md` ; inventaire classé, aucun changement du protocole V2 |
+| F2 | Autorité serveur et validation des entrées (tests cas limites) | VALIDE | `docs/AUDIT-RESEAU-F1.md` §2 ; 7 tests ajoutés (game 4, reseau 3) ; 257 tests std/robot verts, fmt/check/clippy 0 |
 | F3 | Identité joueur et données persistantes séparées | TODO | |
 | F4 | Chargement des chunks autour de plusieurs joueurs | TODO | |
 | F5 | Synchronisation des chunks et snapshots (mesurée) | TODO | |
@@ -167,11 +167,12 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 
 ## 8. Prochaine action exacte
 
-Phase F1 — audit réseau réel : lire `src/reseau.rs`, `src/session.rs`, `src/upnp.rs`,
-`src/serveur.rs`, `src/stats.rs`, `crates/fanal-protocol/src/*.rs`, `tests/serveur_dedie.rs`,
-`tests/protocole.rs` et `docs/PROTOCOLE-RESEAU.md` ; classer chaque élément (handshake,
-version, identité, TCP/UDP, framing, séquences/ticks, snapshots, entrées, blocs,
-conteneurs, entités, timeouts, déconnexion/reconnexion, erreurs, tailles) en existe /
-fonctionne / partiel / manque / à tester ; identifier les validations d'entrées absentes
-(NaN, infini, coordonnées hors limites, actions impossibles, identifiants inconnus,
-fréquence excessive) pour F2. Aucun changement de protocole V2 pendant l'audit.
+Phase F3 — identité joueur et données persistantes séparées. Lire `src/etat_partie.rs`,
+`src/save.rs`, `src/session.rs`, `src/serveur.rs`, `RAPPORT-MULTIJOUEUR.md` §10–11 et
+`docs/AUDIT-RESEAU-F1.md` §3. Constater d'abord comment `Meta` et les sauvegardes ne
+conservent que le joueur 0 ; définir une identité stable et un stockage séparé des
+données d'invités sans casser les formats existants, avec tests de compatibilité et de
+non-régression des sauvegardes. Ne pas toucher au protocole V2, aux shaders, aux contrôles
+ni au gameplay. La release v1.7.0 reste publiée sans assets tant que GitHub Actions ne
+sort pas de la file d'attente (voir `docs/PROGRESSION-AUTONOME.md` et
+`docs/REPRISE-AUTONOME.md`).

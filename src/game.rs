@@ -1704,14 +1704,19 @@ impl Game {
             return;
         }
         self.seqs_invites.resize(self.joueurs.len(), 0);
-        if etat.seq < self.seqs_invites[id] {
+        // séquence strictement plus récente (comparaison circulaire) : un doublon ou
+        // un ancien état est ignoré, même si son contenu diffère.
+        if (etat.seq.wrapping_sub(self.seqs_invites[id]) as i32) <= 0 {
             return;
         }
-        // 1) sac et équipement : piles connues et bornées, accessoires conformes à l'interface
+        // 1) sac et équipement : 36 piles au plus, piles connues et bornées,
+        // accessoires conformes à l'interface
+        if etat.inv.len() > 36 {
+            return;
+        }
         let Some(inv) = etat
             .inv
             .iter()
-            .take(36)
             .map(items::assainir_pile)
             .collect::<Option<Vec<_>>>()
         else {
@@ -1734,6 +1739,24 @@ impl Game {
             return;
         }
         let open = crate::reseau::panneau_vers_open(etat.open);
+        // un panneau de coffre ou de fourneau doit désigner un bloc réel et proche,
+        // même quand l'invité n'envoie pas de conteneur (simple ouverture ou fermeture).
+        if let Some(panneau) = &open {
+            let cible = match panneau {
+                Open::Chest(p) => Some((*p, COFFRE)),
+                Open::Furnace(p) => Some((*p, FOURNEAU)),
+                _ => None,
+            };
+            if let Some((p, attendu)) = cible {
+                if crate::blocks::id(self.world.get(p.x, p.y, p.z)) != attendu {
+                    return;
+                }
+                let centre = p.as_dvec3() + DVec3::splat(0.5);
+                if (self.joueurs[id].pl.pos + DVec3::Y * 0.9 - centre).length() > 8.0 {
+                    return;
+                }
+            }
+        }
         // 2) conteneur : seulement celui que l'hôte a ouvert pour ce joueur, proche et réel
         let conteneur = if let Some(c) = &etat.conteneur {
             let Some(c) = crate::reseau::assainir_conteneur(c) else {
@@ -1800,6 +1823,10 @@ impl Game {
 
     /// Accumule les blocs reçus tant que leur colonne n'est pas chargée.
     pub fn recevoir_bloc(&mut self, b: BlocReseau) {
+        // bloc hors de la hauteur du monde ou identifiant de bloc inconnu : ignoré
+        if !(0..H).contains(&b.y) || (b.s & 255) > u16::from(CADRE) {
+            return;
+        }
         let pret = self
             .world
             .cols
@@ -2048,7 +2075,9 @@ impl Game {
 
     /// Applique un instantané de l'hôte (côté invité).
     pub fn appliquer_etat(&mut self, e: &EtatReseau) {
-        self.time = e.temps;
+        if e.temps.is_finite() {
+            self.time = e.temps.max(0.0);
+        }
         self.meta.phares = e.phares.clone();
         self.meta.chantiers = e.chantiers.clone();
         self.meta.habites = e.habites.clone();
@@ -2065,9 +2094,13 @@ impl Game {
             .iter()
             .find(|j| j.id as usize == self.local)
             .map_or(0, |j| j.seq_invite);
-        let local_ok = ack_local >= self.seq_invite_local;
+        let local_ok = (ack_local.wrapping_sub(self.seq_invite_local) as i32) >= 0;
         let open_avant = self.open;
         for c in &e.conteneurs {
+            // conteneur venu de l'hôte : un seul type, piles et minuteries assainies
+            let Some(c) = crate::reseau::assainir_conteneur(c) else {
+                continue;
+            };
             let p = IVec3::from(c.pos);
             let en_cours = match open_avant {
                 Some(Open::Chest(q)) if c.coffre.is_some() => q == p,
@@ -2085,12 +2118,43 @@ impl Game {
             }
         }
         // --- tout le reste de l'état du monde vient de l'hôte
-        self.meta.celestes = e.celestes.clone();
-        self.meta.cadres = e.cadres.clone();
-        self.meta.equerres = e.equerres.clone();
-        self.meta.braises = e.braises.clone();
+        self.meta.celestes = e
+            .celestes
+            .iter()
+            .filter(|(p, t, h)| p.iter().all(|v| v.is_finite()) && t.is_finite() && h.is_finite())
+            .take(128)
+            .cloned()
+            .collect();
+        self.meta.cadres = e
+            .cadres
+            .iter()
+            .take(128)
+            .map(|(p, nom)| {
+                (
+                    *p,
+                    nom.chars()
+                        .filter(|c| !c.is_control())
+                        .take(256)
+                        .collect::<String>(),
+                )
+            })
+            .collect();
+        self.meta.equerres = e.equerres.iter().take(128).copied().collect();
+        self.meta.braises = e
+            .braises
+            .iter()
+            .filter(|(_, v)| v.is_finite())
+            .take(128)
+            .map(|(p, v)| (*p, v.clamp(0.0, 600.0)))
+            .collect();
         self.meta.lieux = e.lieux.clone();
-        self.meta.levi = e.levi_vies;
+        self.meta.levi = e.levi_vies.map(|v| {
+            if v.is_finite() {
+                v.clamp(0.0, 100.0)
+            } else {
+                0.0
+            }
+        });
         self.drops = e
             .drops
             .iter()
@@ -2142,7 +2206,8 @@ impl Game {
             })
             .collect();
         for (f, at, v) in &e.sons {
-            if self.evenements.len() < 64 && v.is_finite() {
+            let position_ok = at.is_none_or(|p| p.iter().all(|c| c.is_finite()));
+            if self.evenements.len() < 64 && v.is_finite() && position_ok {
                 self.evenements.push(EvenementSimulation::son(
                     *f,
                     at.map(DVec3::from),
@@ -2163,22 +2228,38 @@ impl Game {
         }
         self.mobs = nouveaux;
         for (i, nr) in e.nefs.iter().enumerate() {
+            let valide = nr.pos.iter().all(|v| v.is_finite())
+                && nr.prev.iter().all(|v| v.is_finite())
+                && nr.turn.is_finite();
+            if !valide {
+                continue;
+            }
             if let Some(n) = self.nefs.get_mut(i) {
+                let borne = |v: f64| v.clamp(-1.0e7, 1.0e7);
                 n.prev = n.pos;
-                n.pos = DVec3::from(nr.pos);
-                n.turn = nr.turn;
+                n.pos = DVec3::new(borne(nr.pos[0]), borne(nr.pos[1]), borne(nr.pos[2]));
+                n.turn = nr.turn.clamp(-100.0, 100.0);
             }
         }
-        let besoin = e
-            .joueurs
+        const MAX_JOUEURS_ETAT: usize = 16;
+        let mut joueurs_valides: Vec<&EtatJoueur> = Vec::new();
+        for ej in &e.joueurs {
+            let i = ej.id as usize;
+            if i >= MAX_JOUEURS_ETAT {
+                continue;
+            }
+            // une position non finie invalide tout le joueur : on garde son état précédent
+            if !ej.pos.iter().all(|v| v.is_finite()) || !ej.prev.iter().all(|v| v.is_finite()) {
+                continue;
+            }
+            joueurs_valides.push(ej);
+        }
+        let besoin = joueurs_valides
             .iter()
             .map(|j| j.id as usize + 1)
             .max()
             .unwrap_or(1)
             .max(1);
-        if besoin > 16 {
-            return;
-        }
         while self.joueurs.len() < besoin {
             let k = self.joueurs.len();
             let base = self
@@ -2195,8 +2276,9 @@ impl Game {
         if self.absents.len() < self.joueurs.len() {
             self.absents.resize(self.joueurs.len(), true);
         }
+        let nb_barques = self.barques.len();
         let mut presents = vec![false; self.joueurs.len()];
-        for ej in &e.joueurs {
+        for ej in joueurs_valides {
             let i = ej.id as usize;
             if i >= self.joueurs.len() {
                 continue;
@@ -2205,18 +2287,35 @@ impl Game {
             let est_local = i == self.local;
             let recevoir_local = !est_local || local_ok;
             let j = &mut self.joueurs[i];
-            j.pl.pos = DVec3::from(ej.pos);
-            j.pl.prev = DVec3::from(ej.prev);
-            j.pl.yaw = ej.yaw;
-            j.pl.pitch = ej.pitch;
-            j.pl.sneak = ej.sneak;
-            j.hp = ej.hp;
-            j.food = ej.food;
-            j.air = ej.air;
+            let borne = |v: f64| v.clamp(-1.0e7, 1.0e7);
+            j.pl.pos = DVec3::new(borne(ej.pos[0]), borne(ej.pos[1]), borne(ej.pos[2]));
+            j.pl.prev = DVec3::new(borne(ej.prev[0]), borne(ej.prev[1]), borne(ej.prev[2]));
+            if ej.yaw.is_finite() {
+                j.pl.yaw = ej.yaw.rem_euclid(std::f32::consts::TAU);
+            }
+            if ej.pitch.is_finite() {
+                j.pl.pitch = ej.pitch.clamp(-1.553, 1.553);
+            }
+            if ej.sneak.is_finite() {
+                j.pl.sneak = ej.sneak.clamp(0.0, 1.0);
+            }
+            if ej.hp.is_finite() {
+                j.hp = ej.hp.clamp(0.0, 20.0);
+            }
+            if ej.food.is_finite() {
+                j.food = ej.food.clamp(0.0, 20.0);
+            }
+            if ej.air.is_finite() {
+                j.air = ej.air.clamp(0.0, 12.0);
+            }
+            if ej.swing.is_finite() {
+                j.swing = ej.swing.clamp(0.0, 1.0);
+            }
             j.lit = ej.lit;
-            j.swing = ej.swing;
-            j.last_item = ej.tenue;
-            j.bord = ej.bord.map(|b| b as usize);
+            if ej.tenue == 0 || items::valide(ej.tenue) {
+                j.last_item = ej.tenue;
+            }
+            j.bord = ej.bord.map(|b| b as usize).filter(|&b| b < nb_barques);
             j.death = ej
                 .mort
                 .chars()
@@ -2225,9 +2324,28 @@ impl Game {
                 .collect();
             if recevoir_local {
                 j.sel = (ej.sel as usize).min(8);
-                j.inv = ej.inv.clone();
+                j.inv = ej
+                    .inv
+                    .iter()
+                    .take(36)
+                    .map(|s| items::assainir_pile(s).unwrap_or_default())
+                    .collect();
                 j.inv.resize(36, Stack::default());
-                j.equipped = ej.equipped;
+                let mut equipped = [Stack::default(); 2];
+                for (k, s) in ej.equipped.iter().enumerate().take(2) {
+                    let Some(s) = items::assainir_pile(s) else {
+                        continue;
+                    };
+                    let conforme = if k == 0 {
+                        s.empty() || (items::MANTEAU_F..=items::MANTEAU_R).contains(&s.id)
+                    } else {
+                        s.empty() || matches!(s.id, items::FANAL | items::GRAND_FANAL)
+                    };
+                    if conforme {
+                        equipped[k] = s;
+                    }
+                }
+                j.equipped = equipped;
                 j.open = crate::reseau::panneau_vers_open(ej.open);
             }
         }
@@ -2846,6 +2964,326 @@ mod tests {
             Stack::new(items::L_CUIVRE, 65);
         g.appliquer_etat_local(1, &bad);
         assert_eq!(g.seqs_invites[1], 3, "pile de sortie invalide refusée");
+    }
+
+    #[test]
+    fn etat_local_borne_taille_sequence_et_panneau() {
+        let d = Dossier::neuf("reseau-bornes");
+        let mut g = partie_essai(&d, "monde");
+        attendre_colonne(&mut g, 8, 8);
+        g.assurer_joueur(1);
+        g.joueurs[1].pl.pos = DVec3::new(8.5, 100.0, 10.5);
+        let base = EtatLocalInvite {
+            seq: 1,
+            inv: vec![Stack::new(items::BAIES, 2)],
+            equipped: Default::default(),
+            open: PanneauReseau::Aucun,
+            conteneur: None,
+        };
+        g.appliquer_etat_local(1, &base);
+        assert_eq!(g.seqs_invites[1], 1);
+        // doublon : refusé même avec un contenu différent
+        let mut doublon = base.clone();
+        doublon.inv = vec![Stack::new(items::BAIES, 9)];
+        g.appliquer_etat_local(1, &doublon);
+        assert_eq!(g.seqs_invites[1], 1);
+        assert_eq!(g.joueurs[1].inv[0], Stack::new(items::BAIES, 2));
+        // plus de 36 piles : refusé
+        let mut trop = base.clone();
+        trop.seq = 2;
+        trop.inv = vec![Stack::default(); 37];
+        g.appliquer_etat_local(1, &trop);
+        assert_eq!(g.seqs_invites[1], 1, "sac de plus de 36 cases refusé");
+        // panneau de coffre sans bloc réel ni conteneur : refusé
+        let mut mauvais = base.clone();
+        mauvais.seq = 2;
+        mauvais.open = PanneauReseau::Coffre([40, 100, 40]);
+        g.appliquer_etat_local(1, &mauvais);
+        assert_eq!(g.seqs_invites[1], 1, "panneau sans bloc refusé");
+        assert!(g.joueurs[1].open.is_none());
+        // coffre réel mais hors de portée, sans conteneur : refusé
+        let pcloin = IVec3::new(8, 100, 20);
+        g.world.set(pcloin.x, pcloin.y, pcloin.z, COFFRE as u16);
+        let mut loin = base.clone();
+        loin.seq = 2;
+        loin.open = PanneauReseau::Coffre(pcloin.into());
+        g.appliquer_etat_local(1, &loin);
+        assert_eq!(g.seqs_invites[1], 1, "panneau hors portée refusé");
+        assert!(g.joueurs[1].open.is_none());
+        // coffre réel et proche, sans conteneur : ouverture acceptée
+        let pc = IVec3::new(8, 100, 8);
+        g.world.set(pc.x, pc.y, pc.z, COFFRE as u16);
+        let mut bon = base.clone();
+        bon.seq = 2;
+        bon.open = PanneauReseau::Coffre(pc.into());
+        g.appliquer_etat_local(1, &bon);
+        assert_eq!(g.seqs_invites[1], 2);
+        assert!(matches!(g.joueurs[1].open, Some(Open::Chest(p)) if p == pc));
+        // fermeture
+        let mut ferme = base.clone();
+        ferme.seq = 3;
+        ferme.inv = vec![];
+        g.appliquer_etat_local(1, &ferme);
+        assert!(g.joueurs[1].open.is_none());
+        // passage u32::MAX -> 0 accepté, ancien numéro refusé ensuite
+        g.seqs_invites[1] = u32::MAX;
+        let mut suite = base.clone();
+        suite.seq = 0;
+        suite.inv = vec![Stack::new(items::BAIES, 3)];
+        g.appliquer_etat_local(1, &suite);
+        assert_eq!(g.seqs_invites[1], 0);
+        assert_eq!(g.joueurs[1].inv[0], Stack::new(items::BAIES, 3));
+        let mut ancien = suite.clone();
+        ancien.seq = u32::MAX;
+        ancien.inv = vec![Stack::new(items::BAIES, 7)];
+        g.appliquer_etat_local(1, &ancien);
+        assert_eq!(g.seqs_invites[1], 0);
+        assert_eq!(g.joueurs[1].inv[0], Stack::new(items::BAIES, 3));
+    }
+
+    #[test]
+    fn instantane_borne_et_filtre_les_donnees_invalides() {
+        let d = Dossier::neuf("sync-bornes");
+        let mut g = partie_essai(&d, "hote");
+        g.role = RoleJeu::Invite;
+        g.local = 1;
+        g.assurer_joueur(1);
+        g.assurer_joueur(2);
+        g.assurer_joueur(3);
+        g.joueurs[1].pl.pos = DVec3::new(1.0, 2.0, 3.0);
+        g.joueurs[1].pl.yaw = 0.25;
+        g.joueurs[1].hp = 20.0;
+        g.joueurs[2].pl.pos = DVec3::new(4.0, 5.0, 6.0);
+        g.time = 12.0;
+        g.evenements.clear();
+        for _ in 0..3 {
+            g.nefs.push(crate::nef::Nef::load(&Default::default()));
+        }
+        let nef0_avant = g.nefs[0].pos;
+        let nef2_avant = g.nefs[2].pos;
+        let joueur = |id: u8, pos: [f64; 3]| EtatJoueur {
+            open: PanneauReseau::Aucun,
+            seq_invite: 0,
+            id,
+            pos,
+            prev: pos,
+            yaw: 0.0,
+            pitch: 0.0,
+            sel: 0,
+            hp: 20.0,
+            food: 20.0,
+            air: 10.0,
+            lit: true,
+            inv: vec![],
+            equipped: [Stack::default(); 2],
+            swing: 0.0,
+            sneak: 0.0,
+            tenue: 0,
+            bord: None,
+            mort: String::new(),
+        };
+        let mut local = joueur(1, [1.5, 2.0, 3.5]);
+        local.yaw = f32::INFINITY;
+        local.pitch = 99.0;
+        local.sel = 200;
+        local.hp = f32::NAN;
+        local.food = f32::INFINITY;
+        local.air = -5.0;
+        local.swing = f32::NAN;
+        local.sneak = 7.0;
+        local.tenue = 5000;
+        local.inv = vec![Stack::new(999, 1), Stack::new(items::BAIES, 2)];
+        local.equipped = [Stack::new(items::MANTEAU_F, 1), Stack::new(999, 1)];
+        local.bord = Some(99);
+        local.mort = "x\u{0007}".into();
+        let mut mauvais = joueur(2, [f64::NAN, 0.0, 0.0]);
+        mauvais.hp = 1.0;
+        let mut borne = joueur(3, [1.0e9, -1.0e9, 0.0]);
+        borne.yaw = 9.0;
+        let etat = EtatReseau {
+            temps: f64::NAN,
+            joueurs: vec![local, mauvais, borne, joueur(200, [1.0, 2.0, 3.0])],
+            levi_vies: [f32::NAN, -5.0, 99.0, f32::INFINITY, 3.0],
+            conteneurs: vec![
+                ConteneurReseau {
+                    pos: [8, 100, 8],
+                    coffre: Some(vec![Stack::new(999, 1)]),
+                    fourneau: None,
+                },
+                ConteneurReseau {
+                    pos: [8, 100, 9],
+                    coffre: Some(vec![Stack::new(items::BAIES, 4)]),
+                    fourneau: None,
+                },
+            ],
+            nefs: vec![
+                NefReseau {
+                    pos: [f64::NAN, 0.0, 0.0],
+                    prev: [0.0; 3],
+                    turn: 0.0,
+                },
+                NefReseau {
+                    pos: [5.0, 6.0, 7.0],
+                    prev: [4.0, 5.0, 6.0],
+                    turn: 12.0,
+                },
+                NefReseau {
+                    pos: [8.0, 9.0, 10.0],
+                    prev: [7.0, 8.0, 9.0],
+                    turn: f32::INFINITY,
+                },
+            ],
+            celestes: vec![
+                ([f64::NAN, 0.0, 0.0], 0.0, 1.0),
+                ([1.0, 2.0, 3.0], f64::INFINITY, 1.0),
+                ([4.0, 5.0, 6.0], 7.0, 8.0),
+            ],
+            cadres: vec![
+                ([1, 2, 3], "ok\u{0007}.png".into()),
+                ([1, 2, 3], "x".repeat(300)),
+            ],
+            equerres: vec![[7, 8, 9]; 200],
+            braises: vec![([1, 2, 3], f32::NAN), ([1, 2, 3], 700.0), ([1, 2, 4], 5.0)],
+            sons: vec![
+                (Sfx::Lamp, Some([f64::NAN, 0.0, 0.0]), 1.0),
+                (Sfx::Lamp, None, 1.0),
+            ],
+            ..Default::default()
+        };
+        g.appliquer_etat(&etat);
+        assert_eq!(g.time, 12.0, "temps non fini ignoré");
+        assert_eq!(g.meta.levi, [0.0, 0.0, 99.0, 0.0, 3.0]);
+        assert!(g.joueurs.len() <= 16, "identifiants hors table ignorés");
+        let j = &g.joueurs[1];
+        assert_eq!(j.pl.pos, DVec3::new(1.5, 2.0, 3.5));
+        assert_eq!(j.pl.yaw, 0.25, "angle non fini : ancienne valeur gardée");
+        assert_eq!(j.pl.pitch, 1.553);
+        assert_eq!(j.sel, 8);
+        assert_eq!(j.hp, 20.0);
+        assert_eq!(j.food, 20.0);
+        assert_eq!(j.air, 0.0);
+        assert_eq!(j.swing, 0.0);
+        assert_eq!(j.pl.sneak, 1.0);
+        assert_eq!(j.last_item, 0);
+        assert_eq!(j.inv[0], Stack::default());
+        assert_eq!(j.inv[1], Stack::new(items::BAIES, 2));
+        assert_eq!(j.equipped[0], Stack::new(items::MANTEAU_F, 1));
+        assert_eq!(j.equipped[1], Stack::default());
+        assert_eq!(j.bord, None);
+        assert_eq!(j.death, "x");
+        let j2 = &g.joueurs[2];
+        assert_eq!(j2.pl.pos, DVec3::new(4.0, 5.0, 6.0));
+        assert_eq!(j2.hp, 20.0);
+        let j3 = &g.joueurs[3];
+        assert_eq!(j3.pl.pos, DVec3::new(1.0e7, -1.0e7, 0.0));
+        assert!(j3.pl.yaw >= 0.0 && j3.pl.yaw < std::f32::consts::TAU);
+        assert_eq!(g.chests.len(), 1, "conteneur invalide ignoré");
+        assert_eq!(g.chests.get(&key(IVec3::new(8, 100, 9))).unwrap().len(), 27);
+        assert_eq!(g.evenements.len(), 1, "son sans position valide ignoré");
+        assert_eq!(
+            g.nefs[0].pos, nef0_avant,
+            "néf à position non finie ignorée"
+        );
+        assert!((g.nefs[1].pos - DVec3::new(5.0, 6.0, 7.0)).length() < 0.01);
+        assert_eq!(g.nefs[1].turn, 12.0);
+        assert_eq!(
+            g.nefs[2].pos, nef2_avant,
+            "néf à rotation non finie ignorée"
+        );
+        assert_eq!(g.meta.celestes, vec![([4.0, 5.0, 6.0], 7.0, 8.0)]);
+        assert_eq!(g.meta.cadres.len(), 2);
+        assert_eq!(g.meta.cadres[0].1, "ok.png");
+        assert_eq!(g.meta.cadres[1].1.len(), 256);
+        assert_eq!(g.meta.equerres.len(), 128);
+        assert_eq!(g.meta.braises, vec![([1, 2, 3], 600.0), ([1, 2, 4], 5.0)]);
+    }
+
+    #[test]
+    fn instantane_ack_local_circulaire() {
+        let d = Dossier::neuf("ack-circulaire");
+        let mut g = partie_essai(&d, "hote");
+        g.role = RoleJeu::Invite;
+        g.local = 1;
+        g.assurer_joueur(1);
+        g.joueurs[1].sel = 0;
+        g.joueurs[1].inv = vec![Stack::default(); 36];
+        g.seq_invite_local = u32::MAX;
+        let mut ej = EtatJoueur {
+            open: PanneauReseau::Aucun,
+            seq_invite: 0,
+            id: 1,
+            pos: [8.0, 100.0, 8.0],
+            prev: [8.0, 100.0, 8.0],
+            yaw: 0.0,
+            pitch: 0.0,
+            sel: 5,
+            hp: 20.0,
+            food: 20.0,
+            air: 10.0,
+            lit: true,
+            inv: vec![Stack::new(items::BAIES, 4)],
+            equipped: [Stack::default(); 2],
+            swing: 0.0,
+            sneak: 0.0,
+            tenue: 0,
+            bord: None,
+            mort: String::new(),
+        };
+        let etat = EtatReseau {
+            joueurs: vec![ej.clone()],
+            ..Default::default()
+        };
+        g.appliquer_etat(&etat);
+        assert_eq!(g.joueurs[1].sel, 5, "ack 0 après u32::MAX accepté");
+        assert_eq!(g.joueurs[1].inv[0], Stack::new(items::BAIES, 4));
+        // ack plus ancien que le dernier envoi local (u32::MAX - 1) : ignoré
+        ej.seq_invite = u32::MAX - 1;
+        ej.sel = 7;
+        ej.inv = vec![Stack::new(items::BAIES, 9)];
+        g.appliquer_etat(&EtatReseau {
+            joueurs: vec![ej],
+            ..Default::default()
+        });
+        assert_eq!(g.joueurs[1].sel, 5, "ack ancien refusé");
+        assert_eq!(g.joueurs[1].inv[0], Stack::new(items::BAIES, 4));
+    }
+
+    #[test]
+    fn recevoir_bloc_refuse_coordonnees_ou_etat_inconnus() {
+        let d = Dossier::neuf("blocs-bornes");
+        let mut g = partie_essai(&d, "monde");
+        g.recevoir_bloc(BlocReseau {
+            x: 1000,
+            y: -1,
+            z: 1000,
+            s: ROCHE as u16,
+        });
+        g.recevoir_bloc(BlocReseau {
+            x: 1000,
+            y: H,
+            z: 1000,
+            s: ROCHE as u16,
+        });
+        g.recevoir_bloc(BlocReseau {
+            x: 1000,
+            y: 100,
+            z: 1000,
+            s: 250,
+        });
+        g.recevoir_bloc(BlocReseau {
+            x: 1000,
+            y: 100,
+            z: 1000,
+            s: 0x80FA,
+        });
+        assert!(g.blocs_attente.is_empty(), "blocs invalides ignorés");
+        g.recevoir_bloc(BlocReseau {
+            x: 1000,
+            y: 100,
+            z: 1000,
+            s: ROCHE as u16,
+        });
+        assert_eq!(g.blocs_attente.len(), 1, "bloc valide mis en attente");
     }
 
     #[test]

@@ -441,6 +441,39 @@ fn lier(port: u16) -> std::io::Result<(TcpListener, UdpSocket, u16)> {
     ))
 }
 
+/// Nombre maximal de connexions TCP acceptées sans `Bonjour` valide en même temps.
+const MAX_CONNEXIONS_EN_ATTENTE: usize = 8;
+/// Délai laissé à un nouveau client TCP pour envoyer son `Bonjour`.
+const DELAI_BONJOUR: Duration = Duration::from_secs(2);
+/// Taille maximale du tampon d'un client avant l'accueil (un `Bonjour` tient en quelques octets).
+const TAILLE_MAX_BONJOUR: usize = 64 * 1024;
+/// Nombre maximal d'entrées appliquées par seconde et par invité (très au-dessus de 120 Hz).
+const ENTREES_MAX_PAR_SECONDE: u32 = 600;
+
+/// Limiteur à fenêtre fixe d'une seconde pour les entrées d'un invité.
+struct LimiteurEntrees {
+    debut: Instant,
+    compte: u32,
+}
+
+impl LimiteurEntrees {
+    fn new(debut: Instant) -> LimiteurEntrees {
+        LimiteurEntrees { debut, compte: 0 }
+    }
+
+    fn autorise(&mut self, maintenant: Instant) -> bool {
+        if maintenant.saturating_duration_since(self.debut) >= Duration::from_secs(1) {
+            self.debut = maintenant;
+            self.compte = 0;
+        }
+        if self.compte >= ENTREES_MAX_PAR_SECONDE {
+            return false;
+        }
+        self.compte += 1;
+        true
+    }
+}
+
 struct FluxClient {
     tcp: TcpStream,
     buf_in: Vec<u8>,
@@ -452,6 +485,10 @@ struct FluxClient {
     tcp_etat: bool,
     /// numéro de la dernière entrée appliquée (UDP et repli TCP confondus)
     dernier_seq: Option<u32>,
+    /// instant d'acceptation TCP (limite le délai d'accueil)
+    depuis: Instant,
+    /// limite de fréquence des entrées reçues de ce client
+    limiteur: LimiteurEntrees,
 }
 
 /// Vrai si `seq` est plus récent que la dernière entrée appliquée de ce client.
@@ -549,6 +586,14 @@ fn serveur(
         loop {
             match tcp.accept() {
                 Ok((s, addr)) => {
+                    if clients.iter().filter(|f| f.id.is_none()).count()
+                        >= MAX_CONNEXIONS_EN_ATTENTE
+                    {
+                        // trop de connexions non accueillies : on ferme tout de suite
+                        occupe = true;
+                        continue;
+                    }
+                    let maintenant = Instant::now();
                     let _ = s.set_nonblocking(true);
                     let _ = s.set_nodelay(true);
                     clients.push(FluxClient {
@@ -562,6 +607,8 @@ fn serveur(
                         udp: Some(SocketAddr::new(addr.ip(), 0)),
                         tcp_etat: false,
                         dernier_seq: None,
+                        depuis: maintenant,
+                        limiteur: LimiteurEntrees::new(maintenant),
                     });
                     occupe = true;
                 }
@@ -572,6 +619,11 @@ fn serveur(
         // --- lecture, écriture, connexions
         let mut a_retirer: Vec<usize> = vec![];
         for (idx, f) in clients.iter_mut().enumerate() {
+            if f.id.is_none() && f.depuis.elapsed() > DELAI_BONJOUR {
+                a_retirer.push(idx);
+                occupe = true;
+                continue;
+            }
             let mut t = [0u8; 4096];
             let mut erreur = false;
             loop {
@@ -584,6 +636,10 @@ fn serveur(
                         f.buf_in.extend_from_slice(&t[..n]);
                         stats.tcp_recu(n);
                         occupe = true;
+                        if f.id.is_none() && f.buf_in.len() > TAILLE_MAX_BONJOUR {
+                            erreur = true;
+                            break;
+                        }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                     Err(_) => {
@@ -647,7 +703,10 @@ fn serveur(
                                 if let MessageInvite::Entree(e) = m {
                                     // repli TCP de l'entrée : l'UDP de cet invité ne passe pas
                                     let (eid, eseq) = (e.id(), e.seq());
-                                    if eid == id && entree_plus_recente(f, eseq) {
+                                    if eid == id
+                                        && entree_plus_recente(f, eseq)
+                                        && f.limiteur.autorise(Instant::now())
+                                    {
                                         if !f.tcp_etat {
                                             stats.repli_tcp();
                                         }
@@ -742,7 +801,8 @@ fn serveur(
                                 if legitime {
                                     // l'UDP passe : on reprend les instantanés par UDP
                                     f.tcp_etat = false;
-                                    acceptee = entree_plus_recente(f, mseq);
+                                    acceptee = entree_plus_recente(f, mseq)
+                                        && f.limiteur.autorise(Instant::now());
                                 }
                             }
                         }
@@ -1248,6 +1308,129 @@ mod tests {
         });
         assert_eq!(e.regard, [0.0, 0.0]);
         assert_eq!(e.molette, 0.0);
+    }
+
+    #[test]
+    fn limiteur_entrees_borne_la_frequence() {
+        let t0 = Instant::now();
+        let mut l = LimiteurEntrees::new(t0);
+        for _ in 0..ENTREES_MAX_PAR_SECONDE {
+            assert!(l.autorise(t0));
+        }
+        assert!(!l.autorise(t0), "au-delà du plafond, refusé");
+        let t1 = t0 + Duration::from_secs(1);
+        assert!(l.autorise(t1), "nouvelle fenêtre après une seconde");
+        for _ in 1..ENTREES_MAX_PAR_SECONDE {
+            assert!(l.autorise(t1));
+        }
+        assert!(!l.autorise(t1));
+        assert!(!l.autorise(t1 + Duration::from_millis(999)));
+        assert!(l.autorise(t1 + Duration::from_millis(1000)));
+    }
+
+    #[test]
+    fn connexions_en_attente_bornees_et_delai_bonjour() {
+        let hote = Hote::demarrer_nomme(0, "Essai").unwrap();
+        let port = hote.port;
+        let mut attente = Vec::new();
+        for _ in 0..MAX_CONNEXIONS_EN_ATTENTE {
+            let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            s.set_nonblocking(true).unwrap();
+            attente.push(s);
+        }
+        // laisser le serveur accepter les huit connexions silencieuses
+        std::thread::sleep(Duration::from_millis(150));
+        // la neuvième, sans Bonjour, doit être fermée tout de suite
+        let neuvieme = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        neuvieme.set_nonblocking(true).unwrap();
+        let mut ferme = false;
+        let fin = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < fin && !ferme {
+            let mut b = [0u8; 8];
+            match (&neuvieme).read(&mut b) {
+                Ok(0) => ferme = true,
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => ferme = true,
+            }
+        }
+        assert!(ferme, "neuvième connexion en attente refusée");
+        // les huit connexions muettes expirent après le délai de Bonjour
+        let fin = Instant::now() + DELAI_BONJOUR + Duration::from_secs(2);
+        loop {
+            let toutes_fermees = attente.iter().all(|s| {
+                let mut b = [0u8; 1];
+                match s.peek(&mut b) {
+                    Ok(0) => true,
+                    Ok(_) => false,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => false,
+                    Err(_) => true,
+                }
+            });
+            if toutes_fermees {
+                break;
+            }
+            assert!(
+                Instant::now() < fin,
+                "connexions sans Bonjour non fermées après le délai"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(attente);
+        // le serveur accueille toujours normalement un invité
+        let mut tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let t = trame(&Bonjour {
+            nom: "Invite".into(),
+            udp: 40000,
+            proto: VERSION_PROTOCOLE,
+        })
+        .unwrap();
+        tcp.write_all(&t).unwrap();
+        let id = loop {
+            match attendre(&hote.evts, Duration::from_secs(3)) {
+                Some(EvtHote::Connexion { id, .. }) => break id,
+                Some(_) => continue,
+                None => panic!("connexion valide non reçue après les refus"),
+            }
+        };
+        assert!(id >= 1);
+    }
+
+    #[test]
+    fn bonjour_trop_volumineux_ferme_la_session() {
+        let hote = Hote::demarrer_nomme(0, "Essai").unwrap();
+        let port = hote.port;
+        let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        tcp.set_nonblocking(true).unwrap();
+        let bourrage = vec![b'A'; TAILLE_MAX_BONJOUR + 4096];
+        let mut ecrit = 0;
+        let fin_ecriture = Instant::now() + Duration::from_secs(1);
+        while ecrit < bourrage.len() && Instant::now() < fin_ecriture {
+            match (&tcp).write(&bourrage[ecrit..]) {
+                Ok(n) => ecrit += n,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                Err(_) => break,
+            }
+        }
+        // la session doit être fermée dès le dépassement des 64 Kio, avant le délai de 2 s
+        let mut ferme = false;
+        let fin = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < fin && !ferme {
+            let mut b = [0u8; 64];
+            match (&tcp).read(&mut b) {
+                Ok(0) => ferme = true,
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => ferme = true,
+            }
+        }
+        assert!(ferme, "tampon d'accueil au-delà de 64 Kio : session fermée");
     }
 
     #[test]
