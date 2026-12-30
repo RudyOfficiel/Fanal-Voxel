@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Génère la police pixel du site (site/assets/fanal-pixel.ttf) depuis src/font.rs.
+"""Génère la police pixel du site (site/assets/fanal-pixel.ttf) depuis crates/fanal-client/src/font.rs.
 
 La police reprend les glyphes du jeu : capitales de 7 px sur une cellule de
 13 px, accents composés, mêmes largeurs que l'interface du launcher. Un pixel
@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[2]
-SOURCE = RACINE / "src" / "font.rs"
+SOURCE = RACINE / "crates" / "fanal-client" / "src" / "font.rs"
 SORTIE = RACINE / "site" / "assets" / "fanal-pixel.ttf"
 
 CELL_H = 13
@@ -30,7 +30,7 @@ HORODATAGE = 3878409600
 
 
 # --------------------------------------------------------------------------
-# Lecture de src/font.rs
+# Lecture de crates/fanal-client/src/font.rs
 # --------------------------------------------------------------------------
 
 
@@ -46,7 +46,7 @@ def bloc(source: str, debut: str) -> str:
 
 
 def lire_glyphes(source: str) -> dict[str, str]:
-    """{caractère: dessin} pour la table G de src/font.rs."""
+    """{caractère: dessin} pour la table G de crates/fanal-client/src/font.rs."""
     glyphes: dict[str, str] = {}
     motif = re.compile(r"\(\s*'((?:\\.|[^'\\])*)'\s*,\s*\"((?:\\.|[^\"\\])*)\"\s*,?\s*\)", re.S)
     for m in motif.finditer(bloc(source, "const G: &[(char, &str)] = &[")):
@@ -55,7 +55,7 @@ def lire_glyphes(source: str) -> dict[str, str]:
 
 
 def lire_accents(source: str) -> dict[str, tuple[str, str]]:
-    """{caractère accentué: (base, accent)} pour la table ACC de src/font.rs."""
+    """{caractère accentué: (base, accent)} pour la table ACC de crates/fanal-client/src/font.rs."""
     accents: dict[str, tuple[str, str]] = {}
     motif = re.compile(
         r"\(\s*'((?:\\.|[^'\\])*)'\s*,\s*'((?:\\.|[^'\\])*)'\s*,\s*'((?:\\.|[^'\\])*)'\s*\)", re.S
@@ -416,7 +416,7 @@ def construire(source: str) -> tuple[bytes, int, int]:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="Génère la police pixel du site depuis src/font.rs.")
+    p = argparse.ArgumentParser(description="Génère la police pixel du site depuis crates/fanal-client/src/font.rs.")
     p.add_argument("--source", type=Path, default=SOURCE)
     p.add_argument("--sortie", type=Path, default=SORTIE)
     args = p.parse_args()

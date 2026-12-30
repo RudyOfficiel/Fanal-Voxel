@@ -9,7 +9,7 @@ Contrôles :
 - FAQ : au moins six questions dépliables (details.faq__item) ;
 - bouton « Installer le launcher » : lien vers la dernière release GitHub ;
 - aucune police, feuille de style ou script externe (le site reste autonome) ;
-- la police pixel correspond toujours à src/font.rs (relancer outils/site/police.py).
+- la police pixel correspond toujours à crates/fanal-client/src/font.rs (relancer outils/site/police.py).
 
 Usage : python3 outils/site/verifier.py
 """
@@ -198,16 +198,18 @@ def main() -> int:
         if "prefers-reduced-motion" not in js:
             erreurs.append("site.js ne respecte pas prefers-reduced-motion")
 
-    # La police pixel doit rester le reflet exact de src/font.rs.
+    # La police pixel doit rester le reflet exact de crates/fanal-client/src/font.rs.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         import police  # type: ignore
-        source = (RACINE / "src" / "font.rs").read_text(encoding="utf-8")
+        source = (RACINE / "crates" / "fanal-client" / "src" / "font.rs").read_text(
+            encoding="utf-8"
+        )
         attendu, nb_glyphes, _ = police.construire(source)
         police_site = SITE / "assets" / "fanal-pixel.ttf"
         if not police_site.is_file() or police_site.read_bytes() != attendu:
             erreurs.append(
-                "site/assets/fanal-pixel.ttf ne correspond plus à src/font.rs : relancer python3 outils/site/police.py"
+                "site/assets/fanal-pixel.ttf ne correspond plus à crates/fanal-client/src/font.rs : relancer python3 outils/site/police.py"
             )
     except Exception as erreur:  # noqa: BLE001 - le message suffit pour corriger
         erreurs.append(f"vérification de la police impossible : {erreur}")

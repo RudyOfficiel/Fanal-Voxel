@@ -8,7 +8,7 @@
 // attendre le fil. L'icône vient de la ressource `RT_GROUP_ICON` numéro 1 du
 // programme (`icone.ico` intégrée par `build.rs`), chargée aux tailles système.
 //
-// Inclus par `src/main.rs` (jeu) et `launcher/src/main.rs` (launcher).
+// Inclus par `crates/fanal-client/src/lancement.rs` (jeu) et `launcher/src/main.rs` (launcher).
 
 use std::ffi::c_void;
 use winit::raw_window_handle::HasWindowHandle;

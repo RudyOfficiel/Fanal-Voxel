@@ -19,6 +19,9 @@ members = [
     "crates/fanal-render",
     "crates/fanal-client",
 ]
+# `cargo build --release --locked` (CI, paquets) construit le client et le serveur,
+# comme avant l'extraction de `fanal-client` (lot P3.1-H2).
+default-members = [".", "crates/fanal-client"]
 
 [[bin]]
 name = "fanal-server"

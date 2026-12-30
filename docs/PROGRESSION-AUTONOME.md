@@ -89,3 +89,123 @@ export PATH="$HOME/.cargo/bin:$PATH" \
   de Game vers le module vue (P3.1-F6) », 7 fichiers, 525 insertions, 460 suppressions.
   Aucun push.
 - **Prochain lot** : P3.1-G1.
+
+## P3.1-G1/G2 — Extraction de `fanal-render` — VALIDE
+
+- **Objectif** : créer la crate de rendu sans dépendance vers `fanal`, avec
+  réexports de compatibilité.
+- **Inventaire G1** : `src/render.rs` et `src/textures.rs` ne dépendent que de
+  `fanal-world` (`blocks`, `gen`, `mesh`, `world`, `noise`), `fanal-core`
+  (`geometrie_types`, `env`, `compteurs`), `wgpu`, `glam`, `bytemuck`, `rustc-hash`,
+  `png`, `pollster` ; 8 shaders WGSL embarqués ; aucun test avant G3.
+- **Changements** : `crates/fanal-render/{Cargo.toml, src/lib.rs, src/render.rs,
+  src/textures.rs, src/shaders/*.wgsl}` ; `Cargo.toml` racine (membre + dépendance +
+  feature `robot` déléguée) ; `Cargo.lock` (+15 lignes uniquement) ; `src/render.rs` et
+  `src/textures.rs` deviennent des réexports de compatibilité. Shaders déplacés à
+  contenu identique (SHA-256 avant/après égaux). Feature `robot` propre à
+  `fanal-render`, lints Clippy `too_many_arguments = "allow"` repris.
+- **Commandes et résultats** :
+  - `cargo check -p fanal-render --locked` : code 0.
+  - `cargo check --workspace --locked --all-targets` (std et `robot`) : code 0.
+  - `cargo clippy --workspace --locked --all-targets -- -D warnings` (std et `robot`) :
+    code 0.
+  - `cargo test --workspace --locked` (std et `robot`) : 245 actifs, 0 échec, 5 ignorés.
+  - `cargo tree -p fanal-render --locked` : aucun `fanal`, `winit`, `cpal`, `alsa-sys`.
+- **Limites** : aucun rendu réel (pas de GPU) ; `fanal-server` reste lié via `fanal`.
+- **Commit local** : `855425e6e9d1fffc0dd9dba0dedd928313ca9694` — « Extrait le rendu
+  dans la crate fanal-render (P3.1-G1/G2) », 19 fichiers, 4916 insertions,
+  4756 suppressions. Aucun push.
+- **Prochain lot** : P3.1-G3.
+
+## P3.1-G3 — Tests CPU du rendu extrait et validation graphique — VALIDE
+
+- **Tests ajoutés** dans `crates/fanal-render` : `camera_dir_et_vue_deterministes`,
+  `globals_layout_gpu` (960 o, alignement 16, décalages `offset_of!`), `png_aller_retour_et_reduction`,
+  `mips_deterministes_et_dimensions`, `texel_borne_et_periodique`.
+- **Document** : `docs/VALIDATION-GRAPHIQUE.md` (prérequis, commandes, 15 scénarios
+  client, scénarios robot CI, protocole de mesure, cases NON EXÉCUTÉ).
+- **Commandes et résultats** : `cargo test -p fanal-render --locked` 5 passés (0,26 s) ;
+  `cargo fmt --all -- --check`, check workspace (std/robot), clippy workspace
+  (std/robot) : code 0 ; `cargo test --workspace --locked` et `--features robot` :
+  250 actifs, 0 échec, 5 ignorés.
+- **Limites** : aucun test GPU/visuel/Windows ; document de validation fourni.
+- **Commit local** : `43286187909ccad73635e44b4b4359f8d6990c5d` — « Ajoute les tests CPU
+  du rendu extrait et la validation graphique (P3.1-G3) », 5 fichiers. Aucun push.
+- **Prochain lot** : P3.1-H1.
+
+## P3.1-H0 — Progression du carnet et géométrie CPU découplée — VALIDE
+
+- **Objectif** : retirer les dépendances de la simulation vers le carnet UI et les
+  textures avant l'extraction du client.
+- **Changements** : `src/etapes.rs` (`CASE`, `PAS`, `ORDRE`, drapeaux, `Game::{flag, done,
+  pas_actif, goal, carnet_step, reveal}` + test `carnet_sans_ruines_masque_les_etapes_
+  impossibles`) ; `carnet` réexporte les constantes et ne garde que le panneau ;
+  `hameaux::troc` (`impl BagUi`) déplacé dans `inv.rs` avec `VOIR_PHARE`, `VOIR_EPAVE`,
+  `paroles` rendus publics ; `src/icones.rs` reçoit `models::{icon, iso}` ; `models`
+  n'importe plus `textures` ; modules de simulation passés à `crate::etapes::<drapeau>`.
+- **Validation** : `cargo fmt --all -- --check` 0 ; check workspace (std + robot) 0 ;
+  clippy workspace (std + robot) 0 ; tests workspace std et robot : 250 passés,
+  0 échec, 5 ignorés.
+- **Limite** : `models`/`sculpt` restent dans `fanal` (CPU) ; aucun test visuel.
+- **Commit local** : `a289fc43ffe5ef24c65f2f620b3e0be708fc295b` — « Isole la progression et
+  découple la géométrie des textures (P3.1-H0) », 15 fichiers. Aucun push.
+
+## P3.1-H1/H2 — Préparation et extraction de `fanal-client` — VALIDE
+
+- **H1 (inventaire)** : frontière client = `app`, `audio`, `carnet` (panneau), `carte`,
+  `chargement`, `credits`, `font`, `icones`, `input`, `inv`, `lancement`, `touches`, `ui`,
+  `vue`, `main.rs`, `tests`/`tools` (`robot`) ; `models`/`sculpt` et méthodes `*_geo`
+  restent dans `fanal` (CPU sans dépendance graphique). Décisions et matrice complète :
+  `docs/P31-H1-H2-FANAL-CLIENT.md`.
+- **H2 (mise en œuvre)** : crate `crates/fanal-client` (lib + `[[bin]] fanal`), 16 modules
+  déplacés par `git mv`, 462 chemins `crate::…` réécrits, `src/render.rs` et
+  `src/textures.rs` (réexports) supprimés, visibilités élargies (`Game::{libelles,
+  journaliser, part_geo, select_geo}`, `Nef::{dirty, mesh}`), shims `fanal-core` limités à
+  `fanal`/`fanal-core`, test `tests_compat` dans `fanal-client`, `Cargo.toml` racine
+  (membre client, `default-members = [".", "crates/fanal-client"]`, retrait de
+  `fanal-render`, `wgpu`, `winit`, `cpal`, `pollster`, `png`, `flate2`), `Cargo.lock`
+  (+paquet `fanal-client`, dépendances de `fanal` réduites, aucune version tierce
+  changée). Outillage : `launcher/src/ui.rs` → `crates/fanal-client/src/font.rs`,
+  `include!` d'`icone_fenetre.rs` ajusté, `outils/site/{police,verifier}.py` mis à jour.
+- **Validation** : fmt 0 ; check workspace std + robot 0 ; clippy workspace std + robot
+  0 ; tests workspace std et robot 250 passés, 0 échec, 5 ignorés ; `cargo tree -p fanal
+  --locked --depth 1` = `bytemuck`, `fanal-core`, `fanal-protocol`, `fanal-world`, `glam`,
+  `rustc-hash`, `serde`, `serde_json` ; `cargo tree -p fanal -i wgpu|winit|cpal|alsa-sys|
+  fanal-render` → code 101 ; site : 127 glyphes, OK.
+- **Commit local** : `3b6968ec910d55d84b7e0a25a4645da7f170cc02` — « Extrait le client
+  graphique dans la crate fanal-client (P3.1-H2) », 32 fichiers. Aucun push.
+- **Limites** : client non exécuté (pas de GPU/écran/audio) ; Windows non testé.
+
+## P3.2-A/B/C — Serveur indépendant : graphe, binaire, exécution headless — VALIDE
+
+- **P3.2-A (graphe)** : `cargo tree -p fanal --locked -i wgpu|winit|cpal|alsa-sys|
+  fanal-render` → code 101 ; le paquet `fanal` (simulation + monde + protocole +
+  serveur) n'a plus aucune dépendance graphique ni audio réelle.
+- **P3.2-B (binaire)** : `env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH cargo build
+  --release --locked --bin fanal-server` → code 0 en 17,35 s sans ALSA ; binaire
+  **2 566 128 octets** ; `ldd` : `linux-vdso`, `libgcc_s`, `libm`, `libc`, `ld-linux`
+  seulement ; `nm -C` : 0 symbole `wgpu|winit|cpal|alsa` ; `strings` : 0 ligne ; build
+  release par défaut (client + serveur via `default-members`) : code 0 en 91 s, `fanal`
+  = **14 563 664 octets**.
+- **P3.2-C (exécution)** : création headless réelle (`--creer --graine h2 --port 0
+  --sans-upnp --duree 3`, sans `DISPLAY`/`WAYLAND_DISPLAY`/ALSA) → code 0, 359 ticks en
+  3,00 s (119,7 TPS, 0 sauté), sauvegarde 172,9 ms, 577 colonnes, 0 maillée, compteurs
+  `Renderer 0/0, audio 0, fenêtre 0`, RSS max 259,2 Mio ; rechargement 3 s → code 0,
+  359 ticks (119,7 TPS), sauvegarde 178,3 ms, RSS max 258,5 Mio ; `--aide` OK ; tests
+  `serveur_dedie` 4 passés dans la suite workspace.
+- **Limites** : `models`/`sculpt`/`*_geo` restent compilés dans `fanal` (CPU) ; client
+  non exécuté graphiquement ; Windows non testé ; mesures sur VM 4 vCPU chargée.
+- **Prochain lot** : Phase F1 — audit réseau réel, puis F2.
+
+## L1a — Verrou automatique du graphe serveur — VALIDE (partiel L1)
+
+- **Objectif** : empêcher le retour accidentel de `wgpu`, `winit`, `cpal`, `alsa-sys`,
+  `fanal-render`, `png` ou `pollster` dans le graphe de `fanal`.
+- **Changements** : `outils/verifier-serveur.py` interroge `cargo tree -p fanal --locked
+  --prefix none` (graphe Cargo réel, pas une recherche textuelle) et échoue si une caisse
+  interdite est présente ; étape « Serveur sans dépendance graphique » ajoutée au job
+  `qualite` de `.github/workflows/ci.yml`.
+- **Validation locale** : `python3 outils/verifier-serveur.py` → code 0 (25 paquets,
+  interdits absents). `outils/site/verifier.py` → code 0 (127 glyphes). Exécution distante de la
+  CI non vérifiée (pas d'accès GitHub).
+- **Reste L1** : scripts de build/paquets et validation YAML complète des workflows.

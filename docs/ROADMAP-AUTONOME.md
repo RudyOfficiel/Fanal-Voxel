@@ -41,7 +41,7 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 |---|---|---|---|
 | A0 | Inspection réelle, plan maître, journal, reprise | VALIDE | ce document, `PROGRESSION-AUTONOME.md`, `REPRISE-AUTONOME.md` |
 | A1 | Checkpoint F4 (docs) | VALIDE | commit local `d693c6a` |
-| A2 | Baseline technique (compile, tests, tailles, dépendances) | PARTIEL | check 18,33 s, 245 tests actifs / 5 ignorés après F6 ; mesures release et tailles à compléter |
+| A2 | Baseline technique (compile, tests, tailles, dépendances) | PARTIEL | check initial 18,33 s ; 250 tests actifs / 5 ignorés après H2 ; release serveur 2 566 128 o (17,35 s sans ALSA), client 14 563 664 o (build par défaut 91 s) ; FPS/CPU/GPU client non mesurables ici |
 | A3 | Bloqueurs client/serveur | VALIDE | `docs/P31-F4-SEPARATION-CLIENT-SERVEUR.md` |
 
 ### Phase B — Moteur partagé et frontière de présentation
@@ -50,6 +50,7 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 |---|---|---|---|
 | P3.1-F5 | Compteurs neutres dans `fanal-core::compteurs` ; `serveur.rs` n'importe plus `audio`, `render`, `lancement` | VALIDE | voir progression (tests `serveur_dedie`, `fanal-core`, `compteurs`) |
 | P3.1-F6 | Sortir `camera`, `frame`, `drop_geo`, `hand`, `nef_geo`, `album_preparer` de `game.rs`/`nef.rs`/`carnet.rs` vers `vue` | VALIDE | commit `58939cc` ; imports `render` 8 → 5 ; tests workspace et robot verts |
+| P3.1-H0 | Sortir la progression du carnet vers `etapes`, le troc vers `inv`, les icônes vers `icones` ; `models` sans `textures` | VALIDE | commit `a289fc4` ; 250 tests std/robot verts |
 | P3.1-F7 | (si nécessaire) autres frontières de `Game` : champs G, notifications, entrées ; décidé après F6 | TODO | dépend de F6 |
 | B2 | Réduction de la grande SCC de 22 modules | TODO | mesurer avant/après chaque lot |
 
@@ -65,17 +66,17 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 
 | Lot | Contenu | Statut | Preuve / remarque |
 |---|---|---|---|
-| P3.1-H1 | Préparation de `fanal-client` (périmètre, réexports, format `reglages.json`) | TODO | après G3 |
-| P3.1-H2 | Créer `crates/fanal-client`, y déplacer fenêtre, boucle, entrées, UI, audio réel, réglages, captures ; binaire `fanal` | TODO | après H1 |
-| P3.1-H3 | Neutraliser les entrées restantes ; audio logique séparé de l'audio réel | TODO | après H2 |
+| P3.1-H1 | Préparation de `fanal-client` (périmètre, réexports, format `reglages.json`) | VALIDE | inventaire et décisions dans `docs/P31-H1-H2-FANAL-CLIENT.md` §1 |
+| P3.1-H2 | Créer `crates/fanal-client`, y déplacer fenêtre, boucle, entrées, UI, audio réel, réglages, captures ; binaire `fanal` | VALIDE | commit `3b6968e` ; 16 modules + `main.rs`, 462 chemins réécrits, lock minimal ; tests 250/0/5 ; client non exécuté visuellement |
+| P3.1-H3 | Neutraliser les entrées restantes ; audio logique séparé de l'audio réel | PARTIEL | entrées neutres (`EntreeSimulation`) et audio logique (`Sfx`/`Mood`) déjà séparés ; `Input` winit reste côté `fanal-client` (voulu) ; aucun reliquat côté serveur |
 
 ### Phase E — Serveur indépendant
 
 | Lot | Contenu | Statut | Preuve / remarque |
 |---|---|---|---|
-| P3.2-A | Compilation indépendante du serveur sans `wgpu`/`winit`/`cpal`/`png`/`pollster` | TODO | après H2 |
-| P3.2-B | Nettoyage des résidus (graphe, `ldd`, `nm`, `strings`, `flate2` direct) | TODO | après P3.2-A |
-| P3.2-C | Validation serveur indépendant (création/rechargement, tests, sans ALSA) | TODO | après P3.2-B |
+| P3.2-A | Compilation indépendante du serveur sans `wgpu`/`winit`/`cpal`/`png`/`pollster` | VALIDE | `cargo tree -p fanal -i wgpu|winit|cpal|alsa-sys|fanal-render` → 101 ; `fanal` sans ces dépendances |
+| P3.2-B | Nettoyage des résidus (graphe, `ldd`, `nm`, `strings`, `flate2` direct) | VALIDE | release serveur sans ALSA 17,35 s, 2 566 128 o ; `ldd` sans Vulkan/X11/ALSA ; `nm`/`strings` : 0 ; `flate2` retiré de `fanal` |
+| P3.2-C | Validation serveur indépendant (création/rechargement, tests, sans ALSA) | VALIDE | création/rechargement headless réels code 0 (359 ticks/3,00 s, 119,7 TPS, compteurs 0/0/0) ; `serveur_dedie` 4/4 ; résidus CPU `models`/`sculpt` sans dépendance graphique |
 
 ### Phases F à L — Multijoueur, sauvegardes, performances, charge, qualité, config, CI/distribution
 
@@ -98,7 +99,7 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 | J1 | Chasse aux bugs et gestion des erreurs | TODO | |
 | J2 | Audit des tests ignorés et documentation Rust des interfaces | TODO | |
 | K1 | Diagnostics accessibles et configuration persistante | TODO | |
-| L1 | CI locale vérifiée, contrôle automatique du graphe serveur, scripts de build | TODO | |
+| L1 | CI locale vérifiée, contrôle automatique du graphe serveur, scripts de build | PARTIEL | `outils/verifier-serveur.py` + étape CI `qualite` (code 0 local) ; reste scripts de build/paquets et CI distante |
 | L2 | Packaging préparé (Linux/Windows, client/serveur/launcher), sans publication | TODO | |
 | M1 | Validation finale complète et rapport honnête | TODO | |
 
@@ -152,11 +153,25 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
   `game.rs`, `nef.rs`, `carnet.rs` n'importent plus `render`. `nef::Nef.dirty`,
   `game::{journaliser, part_geo, select_geo}` élargis à `pub(crate)` ; aucun autre
   élargissement.
+- G2/G3 : `fanal-render` autonome (sans `fanal`/`winit`/`cpal`), 8 shaders inchangés,
+  5 tests CPU ; validation GPU/Windows laissée à `docs/VALIDATION-GRAPHIQUE.md`.
+- H0 : progression du carnet dans `fanal::etapes` (réexport temporaire par `carnet`) ;
+  `icones` (icônes logicielles) dans le client ; `hameaux::troc` dans `inv` ; `models` et
+  `sculpt` restent dans `fanal` comme géométrie CPU sans dépendance graphique.
+- H2 : client entier dans `crates/fanal-client` (`[[bin]] fanal`), simulation + monde +
+  protocole + serveur dans `fanal` (`[[bin]] fanal-server`) ; `default-members = [".",
+  "crates/fanal-client"]` pour que `cargo build --release` construise les deux binaires ;
+  les réexports `fanal::render`/`fanal::textures` disparaissent (le client importe
+  `fanal_render::render`/`textures`) ; le launcher inclut la police du client par
+  `#[path]`.
 
 ## 8. Prochaine action exacte
 
-P3.1-G1 : inventaire final de `render` et de ses dépendances réelles (`textures`,
-`models`, `sculpt`, `*_geo`, shaders, PNG) en lisant le code ; décider du périmètre
-minimal extractible dans `fanal-render` (couche GPU : `render.rs`, shaders, PNG,
-`Globals`, `Camera`, `Frame`, `Renderer`) sans dépendance vers `fanal`, puis préparer
-P3.1-G2.
+Phase F1 — audit réseau réel : lire `src/reseau.rs`, `src/session.rs`, `src/upnp.rs`,
+`src/serveur.rs`, `src/stats.rs`, `crates/fanal-protocol/src/*.rs`, `tests/serveur_dedie.rs`,
+`tests/protocole.rs` et `docs/PROTOCOLE-RESEAU.md` ; classer chaque élément (handshake,
+version, identité, TCP/UDP, framing, séquences/ticks, snapshots, entrées, blocs,
+conteneurs, entités, timeouts, déconnexion/reconnexion, erreurs, tailles) en existe /
+fonctionne / partiel / manque / à tester ; identifier les validations d'entrées absentes
+(NaN, infini, coordonnées hors limites, actions impossibles, identifiants inconnus,
+fréquence excessive) pour F2. Aucun changement de protocole V2 pendant l'audit.

@@ -8,9 +8,11 @@ n'a été créé pour ce lot.
 Ce qu'il fait réellement : ouvrir ou créer un monde, l'écouter sur un port (protocole 2),
 simuler les joueurs à 120 ticks/s avec une horloge monotone, envoyer les instantanés à
 30 Hz, accepter les invités du client FANAL, enregistrer les modifications de blocs,
-sauvegarder, s'arrêter proprement (Ctrl-C, SIGTERM ou durée). Ce qu'il ne fait pas encore :
-tourner sans que `wgpu`, `winit` et `cpal` soient compilés, se configurer par fichier,
-offrir une console d'administration, authentifier ou chiffrer (inchangé depuis P1).
+sauvegarder, s'arrêter proprement (Ctrl-C, SIGTERM ou durée). Depuis P3.1-H2 et P3.2
+(30 décembre 2026), il ne dépend plus de `wgpu`, `winit`, `cpal`, `png`, `pollster` ni de
+`fanal-render` : voir §2 et `docs/P31-H1-H2-FANAL-CLIENT.md`. Ce qu'il ne fait pas
+encore : se configurer par fichier, offrir une console d'administration, authentifier
+ou chiffrer (inchangé depuis P1).
 
 Depuis le lot P3.1-A, la simulation et `SessionHote` ne dépendent plus du type `Input`
 de winit : l'entrée locale est une `EntreeSimulation` neutre (`src/entree_simulation.rs`),
@@ -32,18 +34,23 @@ Préparer la séparation entre le client graphique (`fanal`) et la simulation :
 
 | Élément | Compilé dans le paquet | Initialisé par `fanal-server` | Preuve |
 |---|---|---|---|
-| Fenêtre (`winit`) | oui (module `lancement`, client graphique) | **non** | bilan : `fenêtre 0 boucle(s)` ; variable `DISPLAY` absente des essais |
-| Rendu (`wgpu`, `Renderer`, shaders) | oui (`render`, `mesh`, `textures`, `models`…) | **non** (0 instance, 0 moteur) | bilan : `Renderer 0 instance(s), 0 moteur(s)` ; aucun `Renderer::instance()` dans le chemin serveur |
-| Audio (`cpal`) | oui (`audio.rs`) | **non** | bilan : `audio 0 sortie(s)` (compteur incrémenté dans `Audio::open`) |
-| Maillage des sections | oui | **non** (désactivé) | `World::desactiver_maillage()` ; bilan : `0 colonne(s) maillée(s)` |
+| Fenêtre (`winit`) | non dans `fanal` ; oui dans `fanal-client` (P3.1-H2) | **non** | `cargo tree -p fanal -i winit` → 101 ; bilan : `fenêtre 0 boucle(s)` |
+| Rendu (`wgpu`, `Renderer`, shaders) | non dans `fanal` ; `fanal-render` + `fanal-client` (`models`/`sculpt` CPU restent dans `fanal`, P3.1-H2) | **non** (0 instance, 0 moteur) | `cargo tree -p fanal -i wgpu` → 101 ; bilan : `Renderer 0 instance(s), 0 moteur(s)` |
+| Audio (`cpal`) | non dans `fanal` ; oui dans `fanal-client` (`audio.rs`) | **non** | `cargo tree -p fanal -i cpal` → 101 ; bilan : `audio 0 sortie(s)` |
+| Maillage des sections | oui (`fanal-world`) | **non** (désactivé) | `World::desactiver_maillage()` ; bilan : `0 colonne(s) maillée(s)` |
 | Génération, lumière, simulation, sauvegarde, réseau | oui | oui | monde chargé, ticks, sauvegarde et accueil vérifiés (voir §10) |
 
-- **Compilé ≠ exécuté.** Les caisses `wgpu`, `winit` et `cpal` font partie de la
-  bibliothèque `fanal` : elles sont donc compilées et liées dans le binaire
-  `fanal-server` (3 214 392 octets en release Linux, contre 14 352 720 pour `fanal` sans
-  `robot`, mesurés sur la même VM après P3.1-C2). En revanche, le serveur n'appelle jamais
-  leur initialisation. Le type d'entrée de la simulation n'est plus `Input` (winit) : voir
-  §12 pour les références restantes.
+- **Mise à jour P3.1-H2/P3.2 (30 décembre 2026).** Les caisses `wgpu`, `winit`, `cpal`,
+  `png`, `pollster` et `fanal-render` ne font plus partie du graphe de `fanal`
+  (`cargo tree -p fanal -i <caisse>` → code 101). Le binaire `fanal-server` (release
+  Linux, construit sans ALSA en 17,35 s) fait **2 566 128 octets** ; `ldd` ne liste que
+  `linux-vdso`, `libgcc_s`, `libm`, `libc` et `ld-linux` ; `nm`/`strings` ne trouvent aucun
+  symbole `wgpu`/`winit`/`cpal`/`alsa`. Création et rechargement headless réels (3 s
+  chacun, sans `DISPLAY` ni ALSA) : code 0, 359 ticks (119,7 TPS, 0 sauté), compteurs
+  `Renderer 0/0, audio 0, fenêtre 0`, 577 colonnes, 0 maillée. Détail :
+  `docs/P31-H1-H2-FANAL-CLIENT.md`. Les mesures historiques ci-dessous (P3.1-C2 : serveur
+  3 214 392 o, client 14 352 720 o, caisses compilées dans le paquet) décrivent l'état
+  antérieur à H2 et ne s'appliquent plus au binaire actuel.
 - **Bibliothèques système.** `ldd target/release/fanal-server` (Linux) ne liste que
   `linux-vdso`, `libgcc_s`, `libm`, `libc` et `ld-linux` : ni Vulkan, ni X11/Wayland, ni
   ALSA. Ce n'est pas une preuve suffisante à elle seule (`wgpu` charge Vulkan
@@ -56,13 +63,11 @@ Préparer la séparation entre le client graphique (`fanal`) et la simulation :
   vérifications de jeu) et elle n'a pas été retirée sans preuve. La génération, les
   collisions, les entités, les blocs, le journal, les sauvegardes et le réseau sont
   inchangés.
-- **Ce qui reste à faire pour retirer les caisses graphiques de la compilation** : créer
-  les crates `fanal-world`, `fanal-core` puis `fanal-client` / `fanal-render` ; le noyau
-  `fanal-protocol` existe depuis P3.1-C1/C2 (constantes, `BlocReseau`, entrées, panneaux,
-  entités, instantanés, trames) mais le transport et les messages complexes restent dans
-  `fanal`. Tant que ce n'est pas fait,
-  `fanal-server` n'est **pas** indépendant du moteur graphique à la compilation ; il
-  l'est à l'exécution.
+- **Résidus.** L'extraction `fanal-world`, `fanal-core`, `fanal-protocol`, `fanal-render`
+  et `fanal-client` est faite : `fanal-server` est indépendant du moteur graphique à la
+  compilation et à l'exécution. `models`, `sculpt`, `meteo_geo`, `mobs_geo`, `nef_geo` et
+  les méthodes `*_geo` restent dans `fanal` comme géométrie CPU sans dépendance
+  graphique ; leur déplacement éventuel vers `fanal-client` est un nettoyage ultérieur.
 
 ## 3. Compilation
 

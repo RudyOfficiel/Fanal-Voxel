@@ -25,6 +25,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Formatage
         run: cargo fmt --all -- --check
+      - name: Serveur sans dépendance graphique
+        run: python3 outils/verifier-serveur.py
       - name: Vérification, workspace livré
         run: cargo check --workspace --locked --all-targets
       - name: Vérification, workspace avec le robot
