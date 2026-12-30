@@ -1,12 +1,12 @@
 //! Mode sans fenêtre : captures reproductibles et scénarios de test.
 use crate::app::{App, Screen};
-use crate::blocks::*;
-use crate::env;
-use crate::game::{Game, Meta};
-use crate::gen::{seed_from, Biome, Gen, SEA};
 use crate::input::Input;
-use crate::render::{save_png, Renderer};
-use crate::survie::Open;
+use fanal::blocks::*;
+use fanal::env;
+use fanal::game::{Game, Meta};
+use fanal::gen::{seed_from, Biome, Gen, SEA};
+use fanal::survie::Open;
+use fanal_render::render::{save_png, Renderer};
 use glam::{DVec3, IVec3};
 use std::path::Path;
 use std::time::Instant;
@@ -62,7 +62,7 @@ pub fn run(args: &[String]) -> i32 {
     let o = Opt(args);
     // bancs de performance P2 : aucun moteur de rendu, aucun GPU
     if o.has("--bench") {
-        return crate::bench::run(args);
+        return fanal::bench::run(args);
     }
     let size = o.nums("--size").unwrap_or(vec![1920.0, 1080.0]);
     let (w, h) = (size[0] as u32, size[1] as u32);
@@ -88,9 +88,9 @@ pub fn run(args: &[String]) -> i32 {
         return 0;
     }
     if let Some(p) = o.get("--sons") {
-        use crate::ambiance_simulation::Mood;
         use crate::audio::render;
-        use crate::survie::Sfx;
+        use fanal::ambiance_simulation::Mood;
+        use fanal::survie::Sfx;
         let day = Mood {
             day: 1.0,
             wind: 0.25,
@@ -193,11 +193,11 @@ pub fn run(args: &[String]) -> i32 {
             sans_ruines: false,
         };
         println!("départ {:?}", g.spawn());
-        println!("premier phare {:?}", crate::ruins::first(&g));
-        for p in crate::ruins::phares(&g, 0, 0, 1200) {
-            println!("phare {:?} {}", p, crate::ruins::nom(p));
+        println!("premier phare {:?}", fanal::ruins::first(&g));
+        for p in fanal::ruins::phares(&g, 0, 0, 1200) {
+            println!("phare {:?} {}", p, fanal::ruins::nom(p));
         }
-        for p in crate::ruins::liste(&g, 0, 0) {
+        for p in fanal::ruins::liste(&g, 0, 0) {
             println!("{p}");
         }
         return 0;
@@ -377,7 +377,7 @@ pub fn run(args: &[String]) -> i32 {
         }
         g.pl.fly = !o.has("--survie");
         if let Some(n) = o.nums("--temple") {
-            let mut l = crate::ruins::temples(&g.world.gen, 0, 0, 6);
+            let mut l = fanal::ruins::temples(&g.world.gen, 0, 0, 6);
             l.sort_by_key(|c| c[0].abs() + c[2].abs());
             println!("temples : {:?}", &l[..l.len().min(6)]);
             let c = l[(n[0] as usize).min(l.len() - 1)];
@@ -420,7 +420,7 @@ pub fn run(args: &[String]) -> i32 {
         let mut inp = inp;
         if let Some(g) = &mut a.game {
             if o.has("--objets") {
-                use crate::items::{self as it, Stack};
+                use fanal::items::{self as it, Stack};
                 let l = [
                     it::tool_id(1, 0),
                     it::tool_id(2, 1),
@@ -483,19 +483,19 @@ pub fn run(args: &[String]) -> i32 {
             }
             // barque à flot sous le joueur
             if o.has("--barque") {
-                let p = DVec3::new(g.pl.pos.x, crate::gen::SEA as f64 + 0.9, g.pl.pos.z);
-                g.barques.push(crate::barque::Barque::new(p, g.pl.yaw));
+                let p = DVec3::new(g.pl.pos.x, fanal::gen::SEA as f64 + 0.9, g.pl.pos.z);
+                g.barques.push(fanal::barque::Barque::new(p, g.pl.yaw));
                 g.bord = Some(g.barques.len() - 1);
                 g.pl.fly = false;
             }
             // rallume les lampadaires du hameau voisin
             if o.has("--allumer") {
                 let (x, z) = (g.pl.pos.x as i32, g.pl.pos.z as i32);
-                for (c, k) in crate::ruins::lieux(&g.world.gen, x, z) {
-                    if k != crate::ruins::Lieu::Hameau {
+                for (c, k) in fanal::ruins::lieux(&g.world.gen, x, z) {
+                    if k != fanal::ruins::Lieu::Hameau {
                         continue;
                     }
-                    for q in crate::hameaux::lampadaires(&g.world.gen, c) {
+                    for q in fanal::hameaux::lampadaires(&g.world.gen, c) {
                         if id(g.world.get(q.x, q.y - 1, q.z)) == PL_SAULE {
                             g.put(q, LANTERNE as u16);
                         }
@@ -638,7 +638,7 @@ pub fn run(args: &[String]) -> i32 {
                 g.no_spawn = true;
                 g.mobs.clear();
                 let k: Vec<u8> = k.iter().map(|v| *v as u8).collect();
-                crate::mobs::parade(g, &k, o.nums("--allure").map_or(0.0, |a| a[0] as f32));
+                fanal::mobs::parade(g, &k, o.nums("--allure").map_or(0.0, |a| a[0] as f32));
                 if !o.has("--vivant") {
                     g.mob_acc = -1e9;
                 }
@@ -676,7 +676,7 @@ pub fn run(args: &[String]) -> i32 {
                 let (px, pz) = (g.pl.pos.x as i32, g.pl.pos.z as i32);
                 let w = &g.world;
                 let free = |x: i32, y: i32, z: i32| {
-                    !crate::blocks::def(w.get(x, y, z)).solid && w.sky_light(x, y, z) < 2
+                    !fanal::blocks::def(w.get(x, y, z)).solid && w.sky_light(x, y, z) < 2
                 };
                 let mut v: Vec<(i32, IVec3, f32)> = vec![];
                 for x in (px - 90..px + 90).step_by(4) {
@@ -686,7 +686,7 @@ pub fn run(args: &[String]) -> i32 {
                                 || !free(x, y, z)
                                 || !free(x, y + 1, z)
                                 || free(x, y - 1, z)
-                                || crate::blocks::id(w.get(x, y, z)) == crate::blocks::EAU
+                                || fanal::blocks::id(w.get(x, y, z)) == fanal::blocks::EAU
                             {
                                 continue;
                             }
@@ -753,21 +753,21 @@ pub fn run(args: &[String]) -> i32 {
             }
             if o.has("--rebati") {
                 let p = g.pl.pos;
-                let mut l: Vec<_> = crate::ruins::lieux(&g.world.gen, p.x as i32, p.z as i32)
+                let mut l: Vec<_> = fanal::ruins::lieux(&g.world.gen, p.x as i32, p.z as i32)
                     .into_iter()
-                    .filter(|l| l.1 == crate::ruins::Lieu::Hameau)
+                    .filter(|l| l.1 == fanal::ruins::Lieu::Hameau)
                     .map(|l| l.0)
                     .collect();
                 l.sort_by_key(|c| {
                     ((c[0] as f64 - p.x).powi(2) + (c[2] as f64 - p.z).powi(2)) as i64
                 });
                 if let Some(c) = l.first() {
-                    let v = crate::ruins::chantier(&g.world.gen, *c);
+                    let v = fanal::ruins::chantier(&g.world.gen, *c);
                     println!("chantier : {} cases", v.len());
                     for (q, _, s) in v {
                         g.put(q, s);
                     }
-                    for q in crate::hameaux::lampadaires(&g.world.gen, *c) {
+                    for q in fanal::hameaux::lampadaires(&g.world.gen, *c) {
                         if id(g.world.get(q.x, q.y, q.z)) == LANTERNE {
                             g.put(q, LANTERNE as u16);
                         }
@@ -781,7 +781,7 @@ pub fn run(args: &[String]) -> i32 {
                 // Léviathan : secondes déjà passées, lumières restantes
                 g.meta.levi = std::array::from_fn(|i| {
                     if (i as f64) < k.get(1).copied().unwrap_or(5.0) {
-                        crate::leviathan::VIE
+                        fanal::leviathan::VIE
                     } else {
                         0.0
                     }
@@ -801,7 +801,7 @@ pub fn run(args: &[String]) -> i32 {
             }
             if o.has("--phare") {
                 // premier phare, allumé
-                let f = crate::ruins::first(&g.world.gen);
+                let f = fanal::ruins::first(&g.world.gen);
                 g.meta.phares.push(f);
                 g.phares_step();
             }
@@ -817,9 +817,9 @@ pub fn run(args: &[String]) -> i32 {
                 }
                 Some("troc") => {
                     let m = o.get("--metier").and_then(|m| m.parse().ok()).unwrap_or(0);
-                    crate::items::give(
+                    fanal::items::give(
                         &mut g.inv,
-                        crate::items::Stack::new(crate::items::ECLAT, 7),
+                        fanal::items::Stack::new(fanal::items::ECLAT, 7),
                     );
                     g.open = Some(Open::Troc([-46, 78, -52], m));
                 }
@@ -827,15 +827,15 @@ pub fn run(args: &[String]) -> i32 {
                 Some("coffre") => {
                     g.chests.insert(
                         (0, 0, 0),
-                        vec![crate::items::Stack::new(crate::items::ECLAT, 3); 27],
+                        vec![fanal::items::Stack::new(fanal::items::ECLAT, 3); 27],
                     );
                     g.open = Some(Open::Chest(p));
                 }
                 Some("four") => {
-                    use crate::items::{self as it, Stack};
+                    use fanal::items::{self as it, Stack};
                     g.furnaces.insert(
                         (0, 0, 0),
-                        crate::survie::Furnace {
+                        fanal::survie::Furnace {
                             s: [
                                 Stack::new(it::FER_BRUT, 9),
                                 Stack::new(it::HOUILLE, 4),

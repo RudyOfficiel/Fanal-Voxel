@@ -95,7 +95,7 @@ pub struct Game {
     pub autosave: f32,
     pub toast: Vec<(String, f32)>,
     /// libellés des touches des commandes de jeu, injectés par le client (défauts C, V, L)
-    pub(crate) libelles: LibellesCommandes,
+    pub libelles: LibellesCommandes,
     /// la vue suit le pas et les chocs
     pub balance: bool,
     /// qualité des particules : 0 minimal, 1 réduits, 2 toutes
@@ -179,7 +179,7 @@ fn journaliser_dans(dossier: &std::path::Path, msg: &str) {
     }
 }
 /// Trace une erreur de sauvegarde ou de chargement : console et journal à côté des mondes.
-pub(crate) fn journaliser(msg: &str) {
+pub fn journaliser(msg: &str) {
     journaliser_dans(&root(), msg);
 }
 fn lire_meta(p: &std::path::Path) -> Option<Meta> {
@@ -1353,7 +1353,7 @@ impl Game {
         });
         self.parts = ps;
     }
-    pub(crate) fn part_geo(&self, cam: DVec3, out: &mut Vec<EV>) {
+    pub fn part_geo(&self, cam: DVec3, out: &mut Vec<EV>) {
         let d = self.oeil.map_or(self.pl.dir(), |(_, y, p)| {
             Vec3::new(-y.sin() * p.cos(), p.sin(), -y.cos() * p.cos())
         });
@@ -1377,7 +1377,7 @@ impl Game {
         }
     }
     /// Contour du bloc visé et fissures.
-    pub(crate) fn select_geo(&self, cam: DVec3, out: &mut Vec<EV>) {
+    pub fn select_geo(&self, cam: DVec3, out: &mut Vec<EV>) {
         let Some(h) = &self.aim else { return };
         let o = (h.pos.as_dvec3() - cam).as_vec3();
         if blocks::def(h.s).kind == Kind::Cross {

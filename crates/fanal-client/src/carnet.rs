@@ -1,16 +1,16 @@
 //! Carnet du veilleur : panneau (étapes, carte, album, chant).
 //!
-//! La progression (étapes, drapeaux) vit dans `crate::etapes` (lot P3.1-H0) ;
+//! La progression (étapes, drapeaux) vit dans `fanal::etapes` (lot P3.1-H0) ;
 //! ses constantes restent réexportées ici pour les appelants existants.
-use crate::game::Game;
-use crate::gen::{Gen, SEA};
 use crate::input::Input;
 use crate::inv::BagUi;
-use crate::ruins::{self, Lieu};
 use crate::ui::*;
+use fanal::game::Game;
+use fanal::gen::{Gen, SEA};
+use fanal::ruins::{self, Lieu};
 use winit::keyboard::KeyCode as K;
 
-pub use crate::etapes::{AUBE, CASE, CAVEAU, CHANT, ILE, MER, ORDRE, PAS, PORTE_AZUR, REFLET, VOL};
+pub use fanal::etapes::{AUBE, CASE, CAVEAU, CHANT, ILE, MER, ORDRE, PAS, PORTE_AZUR, REFLET, VOL};
 
 fn clip(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
@@ -66,7 +66,7 @@ impl BagUi {
         }
     }
     fn album_page(&mut self, ui: &mut Ui, g: &mut Game, x0: f32, y0: f32, pw: f32, ph: f32) {
-        let list = crate::album::liste();
+        let list = fanal::album::liste();
         if list.is_empty() {
             ui.center(
                 x0 + pw / 2.0,
@@ -120,10 +120,10 @@ impl BagUi {
             };
         }
         if ui.button(x0 + 164.0, y0 + 178.0, 76.0, 16.0, "Supprimer", true) {
-            if crate::album::supprimer(&p) {
+            if fanal::album::supprimer(&p) {
                 self.carnet_msg = "Photo supprimée.".into();
                 self.album_vu = None;
-                let n = crate::album::liste().len();
+                let n = fanal::album::liste().len();
                 if n == 0 {
                     self.album_i = 0;
                 } else {
@@ -162,7 +162,7 @@ impl BagUi {
     ) {
         g.melodie_init();
         let court = |n: u8| -> String {
-            if n >= crate::chant::NOTES {
+            if n >= fanal::chant::NOTES {
                 "·".into()
             } else {
                 format!("{}", n + 1)
@@ -174,8 +174,8 @@ impl BagUi {
             "Seize temps · un clic : note suivante, clic droit : silence",
             DIM,
         );
-        self.chant_sel = self.chant_sel.min(crate::chant::MELODIE_PAS - 1);
-        for i in 0..crate::chant::MELODIE_PAS {
+        self.chant_sel = self.chant_sel.min(fanal::chant::MELODIE_PAS - 1);
+        for i in 0..fanal::chant::MELODIE_PAS {
             let x = x0 + 12.0 + i as f32 * 21.0;
             let y = y0 + 44.0;
             let n = g
@@ -183,7 +183,7 @@ impl BagUi {
                 .melodie
                 .get(i)
                 .copied()
-                .unwrap_or(crate::chant::MELODIE_SILENCE);
+                .unwrap_or(fanal::chant::MELODIE_SILENCE);
             let hov = ui.over(x, y, 19.0, 19.0);
             ui.rect(
                 x,
@@ -192,7 +192,7 @@ impl BagUi {
                 19.0,
                 if hov {
                     hex(0x3b4a6e, 0.98)
-                } else if n < crate::chant::NOTES {
+                } else if n < fanal::chant::NOTES {
                     hex(0x33415f, 0.95)
                 } else {
                     hex(0x1f2840, 0.85)
@@ -209,10 +209,10 @@ impl BagUi {
                 x + 9.5,
                 y + 6.0,
                 &court(n),
-                if n < crate::chant::NOTES { CREAM } else { DIM },
+                if n < fanal::chant::NOTES { CREAM } else { DIM },
             );
             if hov && (ui.click || ui.rclick) {
-                let v = if n >= crate::chant::NOTES {
+                let v = if n >= fanal::chant::NOTES {
                     15
                 } else {
                     n as usize
@@ -223,7 +223,7 @@ impl BagUi {
                     (v + 15) % 16
                 };
                 g.meta.melodie[i] = if nv == 15 {
-                    crate::chant::MELODIE_SILENCE
+                    fanal::chant::MELODIE_SILENCE
                 } else {
                     nv as u8
                 };
@@ -231,8 +231,8 @@ impl BagUi {
             }
         }
         let sel = g.meta.melodie[self.chant_sel];
-        let sel_txt = if sel < crate::chant::NOTES {
-            crate::chant::nom(sel)
+        let sel_txt = if sel < fanal::chant::NOTES {
+            fanal::chant::nom(sel)
         } else {
             "silence".into()
         };

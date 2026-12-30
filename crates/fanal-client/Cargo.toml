@@ -1,0 +1,33 @@
+[package]
+name = "fanal-client"
+version = "1.6.0"
+edition = "2021"
+description = "Client graphique de FANAL : fenêtre, interface, audio réel et binaire fanal"
+license = "MIT"
+authors = ["Rudy Gimenez <rudy.gimenez.perso@gmail.com>"]
+repository = "https://github.com/RudyOfficiel/Fanal-Voxel"
+autobins = false
+
+[[bin]]
+name = "fanal"
+path = "src/main.rs"
+
+[features]
+# essais automatiques : jamais dans le jeu distribué
+robot = ["fanal/robot", "fanal-render/robot"]
+
+[dependencies]
+fanal = { path = "../.." }
+fanal-render = { path = "../fanal-render" }
+wgpu = "24"
+winit = { version = "0.30", features = ["serde"] }
+cpal = "0.15"
+glam = { version = "0.29", features = ["bytemuck"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rustc-hash = "2"
+
+[lints.clippy]
+# Même règle que le paquet racine : les fonctions de jeu et d'interface reçoivent beaucoup
+# de paramètres liés (positions, tailles, drapeaux) ; les regrouper n'aide pas la lecture.
+too_many_arguments = "allow"

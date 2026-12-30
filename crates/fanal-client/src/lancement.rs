@@ -5,7 +5,7 @@
 //! ni `Renderer`, ni sortie audio.
 use crate::app::App;
 use crate::input::Input;
-use crate::render::{save_png, Renderer};
+use fanal_render::render::{save_png, Renderer};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
@@ -19,12 +19,12 @@ use winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowId};
 /// Icône de la barre des tâches sous Windows (voir `outils/paquets/icone_fenetre.rs`).
 #[cfg_attr(not(windows), allow(dead_code))]
 mod icone_fenetre {
-    include!("../outils/paquets/icone_fenetre.rs");
+    include!("../../../outils/paquets/icone_fenetre.rs");
 }
 
 // Compteur neutre (lot P3.1-F5) : défini dans `fanal-core::compteurs`, réexporté ici
 // à l'ancien chemin ; 0 pour un processus sans fenêtre (`fanal-server`).
-pub use crate::compteurs::fenetres_creees;
+pub use fanal::compteurs::fenetres_creees;
 
 struct Win {
     win: Arc<Window>,
@@ -241,7 +241,7 @@ impl ApplicationHandler for Main {
                     *t += dt;
                     let at = |x: f32| t0 < x && t0 + dt >= x;
                     if at(2.0) {
-                        let g = crate::game::Game::create(
+                        let g = fanal::game::Game::create(
                             "Essai fenetre",
                             "fanal",
                             false,
@@ -316,7 +316,7 @@ impl ApplicationHandler for Main {
                     let n = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(0, |d| d.as_millis());
-                    let p = crate::save::root().join(format!("photos/fanal_{n}.png"));
+                    let p = fanal::save::root().join(format!("photos/fanal_{n}.png"));
                     let ok = save_png(&p, a, b, &d).is_ok();
                     if let Some(g) = &mut w.app.game {
                         g.say(if ok {
@@ -383,7 +383,7 @@ impl ApplicationHandler for Main {
 }
 /// Le fanal en `n` x `n` pixels, bords nets.
 fn icon_px(n: usize) -> Option<Vec<u8>> {
-    let px = crate::items::pixel(crate::items::FANAL)?;
+    let px = fanal::items::pixel(fanal::items::FANAL)?;
     let mut d = vec![0u8; n * n * 4];
     for (i, o) in d.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         if let Some(c) = px((i % n * 16 / n) as i32, (i / n * 16 / n) as i32) {
@@ -424,8 +424,8 @@ pub fn lancer() {
     std::panic::set_hook(Box::new(|i| {
         let t = format!("{i}\n{}", std::backtrace::Backtrace::force_capture());
         eprintln!("{t}");
-        let _ = std::fs::create_dir_all(crate::save::root());
-        let _ = std::fs::write(crate::save::root().join("plantage.log"), &t);
+        let _ = std::fs::create_dir_all(fanal::save::root());
+        let _ = std::fs::write(fanal::save::root().join("plantage.log"), &t);
     }));
     #[cfg(feature = "robot")]
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -448,7 +448,7 @@ pub fn lancer() {
         std::process::exit(crate::tools::run(&args));
     }
     let el = EventLoop::new().expect("boucle d'événements");
-    crate::compteurs::fenetre_creee();
+    fanal::compteurs::fenetre_creee();
     el.set_control_flow(ControlFlow::Poll);
     let mut m = Main {
         inst: Renderer::instance(),
@@ -465,8 +465,8 @@ pub fn lancer() {
     };
     let _ = el.run_app(&mut m);
     if let Some(e) = m.err {
-        let _ = std::fs::create_dir_all(crate::save::root());
-        let _ = std::fs::write(crate::save::root().join("plantage.log"), &e);
+        let _ = std::fs::create_dir_all(fanal::save::root());
+        let _ = std::fs::write(fanal::save::root().join("plantage.log"), &e);
         eprintln!("{e}");
         montrer_erreur(&e);
         std::process::exit(1);

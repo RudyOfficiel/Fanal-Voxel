@@ -1,9 +1,9 @@
 //! Son entièrement synthétisé : bruitages préparés au lancement, ambiances et musique composées en direct.
-use crate::blocks::Snd;
-use crate::mobs::{ARGENTINE, CARAPIER, ECHASSIER, LAMPYRE, MOUTELLE, RODEUR, SOUFFLEUR, VEILLEUR};
-use crate::noise::Rng;
-use crate::survie::Sfx;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use fanal::blocks::Snd;
+use fanal::mobs::{ARGENTINE, CARAPIER, ECHASSIER, LAMPYRE, MOUTELLE, RODEUR, SOUFFLEUR, VEILLEUR};
+use fanal::noise::Rng;
+use fanal::survie::Sfx;
 use rustc_hash::FxHashMap;
 use std::f32::consts::TAU;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -15,7 +15,7 @@ type Buf = Arc<Vec<f32>>;
 /// Réexport de compatibilité publique (P3.1-E3-C2/C3) : le type neutre vit dans
 /// `ambiance_simulation` ; l'adaptateur audio et les chemins historiques
 /// `fanal::audio::Mood` restent valables ; `tools.rs` importe désormais le type neutre.
-pub use crate::ambiance_simulation::Mood;
+pub use fanal::ambiance_simulation::Mood;
 pub enum Cmd {
     Play {
         buf: Buf,
@@ -172,7 +172,7 @@ fn mat(s: Snd) -> (f32, f32, f32, f32, f32, f32) {
 /// Vitesse de lecture qui amène le registre enregistré à la note voulue.
 fn hauteur(n: u8) -> f32 {
     let n = n.min(14) as usize;
-    let g = crate::chant::GAMME;
+    let g = fanal::chant::GAMME;
     2f32.powf((g[n] - g[(n / 5).min(2) * 5 + 2]) as f32 / 12.0)
 }
 /// Clé de banque d'un bruitage.
@@ -594,7 +594,7 @@ pub fn bank() -> Bank {
     );
     // carillons : quatre timbres, trois registres chacun
     for reg in 0..3u32 {
-        let f = midi(62.0 + crate::chant::GAMME[reg as usize * 5 + 2] as f32);
+        let f = midi(62.0 + fanal::chant::GAMME[reg as usize * 5 + 2] as f32);
         put(
             400 + reg,
             vec![bell(
@@ -1721,7 +1721,7 @@ impl Mixer {
 
 // Compteur neutre (lot P3.1-F5) : défini dans `fanal-core::compteurs`, réexporté ici
 // à l'ancien chemin ; 0 pour un serveur headless.
-pub use crate::compteurs::sorties_ouvertes;
+pub use fanal::compteurs::sorties_ouvertes;
 
 impl Audio {
     /// Coquille silencieuse : la banque sera installée plus tard (écran de chargement).
@@ -1785,7 +1785,7 @@ impl Audio {
             f => return Err(format!("format {f:?}").into()),
         };
         st.play()?;
-        crate::compteurs::sortie_ouverte();
+        fanal::compteurs::sortie_ouverte();
         self.tx = Some(tx);
         self._stream = Some(st);
         Ok(())
@@ -1903,19 +1903,19 @@ pub fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gobe::GOBE;
-    use crate::mobs::{MEDUSE, RAIE};
+    use fanal::gobe::GOBE;
+    use fanal::mobs::{MEDUSE, RAIE};
 
     /// Le réexport historique et le type neutre sont le même type ; aucun périphérique
     /// audio n'est ouvert par ce test.
     #[test]
     fn reexport_mood_est_le_type_neutre() {
-        let neutre = crate::ambiance_simulation::Mood {
+        let neutre = fanal::ambiance_simulation::Mood {
             day: 0.5,
             ..Default::default()
         };
         let historique: crate::audio::Mood = neutre;
-        let retour: crate::ambiance_simulation::Mood = historique;
+        let retour: fanal::ambiance_simulation::Mood = historique;
         assert_eq!(retour.day, 0.5);
         assert_eq!(historique.cave, 0.0);
     }

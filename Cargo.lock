@@ -515,15 +515,23 @@ name = "fanal"
 version = "1.6.0"
 dependencies = [
  "bytemuck",
- "cpal",
  "fanal-core",
  "fanal-protocol",
- "fanal-render",
  "fanal-world",
- "flate2",
  "glam",
- "png",
- "pollster",
+ "rustc-hash 2.1.5",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "fanal-client"
+version = "1.6.0"
+dependencies = [
+ "cpal",
+ "fanal",
+ "fanal-render",
+ "glam",
  "rustc-hash 2.1.5",
  "serde",
  "serde_json",

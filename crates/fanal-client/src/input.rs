@@ -3,7 +3,7 @@
 //! `Input` reste le type du client graphique (touches winit, texte, souris).
 //! `Input::commandes()` le traduit en `EntreeSimulation` neutre à la frontière
 //! client/simulation (lot P3.1-A) ; `Game` et `SessionHote` n'utilisent plus `Input`.
-use crate::entree_simulation::EntreeSimulation;
+use fanal::entree_simulation::EntreeSimulation;
 use std::collections::HashSet;
 use winit::keyboard::KeyCode;
 
@@ -210,9 +210,9 @@ mod tests {
     /// comportement que l'entrée neutre écrite à la main.
     #[test]
     fn entree_client_convertie_equivaut_a_l_entree_neutre() {
-        use crate::blocks::ROCHE;
-        use crate::game::{Game, Meta};
-        use crate::player::DT;
+        use fanal::blocks::ROCHE;
+        use fanal::game::{Game, Meta};
+        use fanal::player::DT;
         use glam::{DVec3, Vec3};
         fn partie_sur_plateforme() -> Game {
             let meta = Meta {

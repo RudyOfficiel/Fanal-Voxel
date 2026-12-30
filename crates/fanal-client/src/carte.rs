@@ -3,9 +3,9 @@
 //! Le relief vient de `Gen::far` (hauteur et couleur sRGB), stocké dans un cache de
 //! 64 × 64 cellules de 8 blocs (512 blocs de côté). La minimap montre les 32 cellules
 //! centrales (256 blocs), la grande carte les 64.
-use crate::game::Game;
-use crate::gen::{Gen, SEA};
 use crate::ui::*;
+use fanal::game::Game;
+use fanal::gen::{Gen, SEA};
 
 /// Cellules par côté du cache, et blocs couverts par une cellule.
 pub const COTE: usize = 64;
@@ -182,13 +182,13 @@ fn repere(ui: &mut Ui, g: &Game, carte: &Carte, x: f32, y: f32, taille: f32, cel
 
 /// Heure du monde en hh:mm (0 h = minuit).
 pub fn heure(g: &Game) -> String {
-    let td = crate::env::tod(g.time) * 24.0;
+    let td = fanal::env::tod(g.time) * 24.0;
     format!("{:02}:{:02}", td as i32, (td.fract() * 60.0) as i32)
 }
 
 /// Texte de l'heure sous la carte : jour et heure du monde.
 pub fn texte_heure(g: &Game) -> String {
-    format!("Jour {} · {}", crate::env::day(g.time), heure(g))
+    format!("Jour {} · {}", fanal::env::day(g.time), heure(g))
 }
 
 /// Minimap de 64 px en haut à droite (256 blocs), avec son cadre.
@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn l_heure_suit_le_cycle_du_jour() {
-        use crate::env;
+        use fanal::env;
         let mut g = Game::create("Heure", "heure", true, 5);
         g.time = 0.0;
         assert_eq!(heure(&g), "00:00");

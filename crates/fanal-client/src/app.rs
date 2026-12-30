@@ -1,14 +1,14 @@
 //! Application : menus, réglages, interface en jeu ; indépendante de la fenêtre.
-use crate::blocks::*;
 use crate::chargement::{But, Chargement, Phase};
-use crate::env;
-use crate::game::{list_worlds, Game, Meta};
-use crate::geometrie_types::EV;
 use crate::input::Input;
-use crate::items;
-use crate::models;
-use crate::render::{Frame, Renderer};
 use crate::ui::*;
+use fanal::blocks::*;
+use fanal::env;
+use fanal::game::{list_worlds, Game, Meta};
+use fanal::geometrie_types::EV;
+use fanal::items;
+use fanal::models;
+use fanal_render::render::{Frame, Renderer};
 use glam::{DVec3, Mat3, Vec3};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -95,7 +95,7 @@ fn slider_depuis_fps(f: u16) -> f32 {
 }
 impl Settings {
     fn path() -> PathBuf {
-        crate::save::root().join("reglages.json")
+        fanal::save::root().join("reglages.json")
     }
     /// Borne les réglages lus sur le disque : jamais de valeur non finie, hors plage
     /// ou de touche inconnue, fixe ou en double.
@@ -153,7 +153,7 @@ impl Settings {
         s
     }
     pub fn store(&self) {
-        let _ = std::fs::create_dir_all(crate::save::root());
+        let _ = std::fs::create_dir_all(fanal::save::root());
         let _ = std::fs::write(
             Self::path(),
             serde_json::to_vec_pretty(self).unwrap_or_default(),
@@ -187,8 +187,8 @@ pub enum Screen {
 /// Session réseau locale en cours : serveur (hôte) ou client (invité).
 /// L'hôte est une `SessionHote` (lot P3) : même orchestration que le serveur dédié.
 pub enum Session {
-    Hote(crate::session::SessionHote),
-    Invite(crate::reseau::Invite),
+    Hote(fanal::session::SessionHote),
+    Invite(fanal::reseau::Invite),
 }
 
 pub struct Photo {
@@ -252,7 +252,7 @@ pub struct App {
     pub apply: bool,
     pub bag: crate::inv::BagUi,
     pub audio: crate::audio::Audio,
-    mood: crate::ambiance_simulation::Mood,
+    mood: fanal::ambiance_simulation::Mood,
     mood_t: f32,
     /// écran de chargement en cours (lancement, création, ouverture)
     pub chargement: Option<Chargement>,
@@ -274,7 +274,7 @@ pub struct App {
     /// port à écouter après l'écran de chargement (hébergement depuis l'interface)
     heberger_apres: Option<u16>,
     /// dernière référence connue de l'état local de l'invité (reçue de l'hôte ou envoyée)
-    reference_invite: Option<crate::reseau::EtatLocalInvite>,
+    reference_invite: Option<fanal::reseau::EtatLocalInvite>,
     /// numéro croissant des états locaux de l'invité
     seq_envoi_invite: u32,
     /// option PVP cochée dans l'écran « Héberger » (activée par défaut)
@@ -337,8 +337,8 @@ impl App {
             son: false,
             reseau: None,
             choix_hote: 0,
-            adresse_invite: format!("127.0.0.1:{}", crate::reseau::PORT_DEFAUT),
-            port_hote: crate::reseau::PORT_DEFAUT,
+            adresse_invite: format!("127.0.0.1:{}", fanal::reseau::PORT_DEFAUT),
+            port_hote: fanal::reseau::PORT_DEFAUT,
             multi_msg: None,
             id_invite: 0,
             heberger_apres: None,
@@ -405,7 +405,7 @@ impl App {
             return;
         };
         let (w, h, px) = r.capture();
-        let mut v = crate::render::reduire(w, h, &px, VUE.0, VUE.1);
+        let mut v = fanal_render::render::reduire(w, h, &px, VUE.0, VUE.1);
         // une vue de nuit ou d'abri reste lisible en petit
         let mut l: Vec<u8> = v
             .as_chunks::<4>()
@@ -420,7 +420,7 @@ impl App {
                 *c = (*c as f32 * k).min(255.0) as u8;
             }
         }
-        let _ = crate::render::save_png(&d.join("vue.png"), VUE.0, VUE.1, &v);
+        let _ = fanal_render::render::save_png(&d.join("vue.png"), VUE.0, VUE.1, &v);
     }
     /// Charge les vignettes des mondes affichés.
     fn montrer_vues(&mut self, r: &Renderer) {
@@ -431,7 +431,7 @@ impl App {
             if self.vues[k].as_ref() == Some(p) {
                 continue;
             }
-            let px = match crate::render::load_png(&p.join("vue.png")) {
+            let px = match fanal_render::render::load_png(&p.join("vue.png")) {
                 Some((w, h, px)) if (w, h) == VUE => px,
                 _ => (0..VUE.1)
                     .flat_map(|y| {
@@ -461,7 +461,7 @@ impl App {
     }
     fn leave(&mut self) {
         if let Some(g) = &mut self.game {
-            if g.role != crate::reseau::RoleJeu::Invite {
+            if g.role != fanal::reseau::RoleJeu::Invite {
                 g.save();
             }
         }
@@ -481,35 +481,35 @@ impl App {
         self.adresse_publique = None;
         self.renaissance_invite = 0.0;
     }
-    fn etat_local_invite(g: &Game) -> crate::reseau::EtatLocalInvite {
+    fn etat_local_invite(g: &Game) -> fanal::reseau::EtatLocalInvite {
         let conteneur = match g.open {
-            Some(crate::survie::Open::Chest(p)) => Some(crate::reseau::ConteneurReseau {
+            Some(fanal::survie::Open::Chest(p)) => Some(fanal::reseau::ConteneurReseau {
                 pos: p.into(),
                 coffre: Some(
                     g.chests
-                        .get(&crate::survie::key(p))
+                        .get(&fanal::survie::key(p))
                         .cloned()
                         .unwrap_or_default(),
                 ),
                 fourneau: None,
             }),
-            Some(crate::survie::Open::Furnace(p)) => Some(crate::reseau::ConteneurReseau {
+            Some(fanal::survie::Open::Furnace(p)) => Some(fanal::reseau::ConteneurReseau {
                 pos: p.into(),
                 coffre: None,
                 fourneau: Some(
                     g.furnaces
-                        .get(&crate::survie::key(p))
+                        .get(&fanal::survie::key(p))
                         .cloned()
                         .unwrap_or_default(),
                 ),
             }),
             _ => None,
         };
-        crate::reseau::EtatLocalInvite {
+        fanal::reseau::EtatLocalInvite {
             seq: 0,
             inv: g.inv.clone(),
             equipped: g.equipped,
-            open: crate::reseau::panneau_depuis_open(g.open),
+            open: fanal::reseau::panneau_depuis_open(g.open),
             conteneur,
         }
     }
@@ -517,7 +517,7 @@ impl App {
     /// (sac, panneau, conteneur). Les changements venus de l'hôte ne sont pas renvoyés.
     fn synchroniser_invite(&mut self) {
         let Some(mut etat) = self.game.as_ref().and_then(|g| {
-            (g.role == crate::reseau::RoleJeu::Invite).then(|| Self::etat_local_invite(g))
+            (g.role == fanal::reseau::RoleJeu::Invite).then(|| Self::etat_local_invite(g))
         }) else {
             return;
         };
@@ -542,7 +542,7 @@ impl App {
             g.seq_invite_local = etat.seq;
         }
         if let Some(Session::Invite(inv)) = self.reseau.as_mut() {
-            inv.envoyer_local(&crate::reseau::MessageInvite::EtatLocal(etat.clone()));
+            inv.envoyer_local(&fanal::reseau::MessageInvite::EtatLocal(etat.clone()));
         }
         self.reference_invite = Some(etat);
     }
@@ -587,7 +587,7 @@ impl App {
             self.mood_t = 0.1;
             let mut m = self.game.as_ref().map_or(Default::default(), |g| g.mood());
             if menu {
-                m = crate::ambiance_simulation::Mood {
+                m = fanal::ambiance_simulation::Mood {
                     day: 0.7,
                     wind: 0.10,
                     menu: 1.0,
@@ -622,7 +622,7 @@ impl App {
             && self
                 .game
                 .as_ref()
-                .is_some_and(|g| g.open == Some(crate::survie::Open::Book))
+                .is_some_and(|g| g.open == Some(fanal::survie::Open::Book))
         {
             crate::vue::album_preparer(&mut self.bag, r);
         }
@@ -676,9 +676,9 @@ impl App {
                     self.bag.close(g);
                     toggled = true;
                 } else if g.ready && g.hp > 0.0 && g.sleeping.is_none() && inp.hit(K::KeyE) {
-                    g.open = Some(crate::survie::Open::Bag);
+                    g.open = Some(fanal::survie::Open::Bag);
                 } else if g.ready && g.hp > 0.0 && g.sleeping.is_none() && inp.hit(K::KeyJ) {
-                    g.open = Some(crate::survie::Open::Book);
+                    g.open = Some(fanal::survie::Open::Book);
                 }
             }
         }
@@ -692,7 +692,7 @@ impl App {
                         .as_ref()
                         .is_some_and(|g| g.ready && g.dir.is_some());
                     if let Some(g) = &mut self.game {
-                        if g.role != crate::reseau::RoleJeu::Invite {
+                        if g.role != fanal::reseau::RoleJeu::Invite {
                             g.save();
                         }
                     }
@@ -801,7 +801,7 @@ impl App {
         // image en intentions neutres (aucune allocation, pas de type winit côté Game).
         let cmd_jeu = inp_jeu.map(|i| i.commandes());
         match role {
-            crate::reseau::RoleJeu::Hote => {
+            fanal::reseau::RoleJeu::Hote => {
                 // l'hôte fait autorité : pas fixe, entrées des invités, puis envoi des changements.
                 // La même orchestration sert au client (SessionHote) et au serveur dédié.
                 if let Some(Session::Hote(s)) = sess.as_mut() {
@@ -811,20 +811,20 @@ impl App {
                     g.world.journal.clear();
                 }
             }
-            crate::reseau::RoleJeu::Invite => {
+            fanal::reseau::RoleJeu::Invite => {
                 // l'invité n'a pas d'autorité : il lit l'hôte et envoie ses entrées
                 g.update_invite(dt_jeu);
                 if let Some(Session::Invite(inv)) = sess.as_mut() {
                     let mut e = match &cmd_jeu {
-                        Some(c) => crate::reseau::entree_depuis_commandes(c),
-                        None => crate::reseau::EntreeJoueur::default(),
+                        Some(c) => fanal::reseau::entree_depuis_commandes(c),
+                        None => fanal::reseau::EntreeJoueur::default(),
                     };
                     e.renaitre = self.renaissance_invite > 0.0 && g.hp <= 0.0;
                     self.renaissance_invite = (self.renaissance_invite - dt).max(0.0);
                     inv.envoyer_entree(self.id_invite, &e);
                 }
             }
-            crate::reseau::RoleJeu::Solo => {
+            fanal::reseau::RoleJeu::Solo => {
                 g.update(cmd_jeu.as_ref(), dt_jeu, sens);
             }
         }
@@ -876,7 +876,7 @@ impl App {
                 if g.hp <= 0.0 && death(&mut ui, g) {
                     if g.meta.mort_definitive {
                         sortie_mort = true;
-                    } else if g.role == crate::reseau::RoleJeu::Invite {
+                    } else if g.role == fanal::reseau::RoleJeu::Invite {
                         // l'hôte seul fait renaître : on lui envoie la demande, répétée
                         // un court instant pour qu'un paquet UDP perdu ne bloque rien
                         self.renaissance_invite = 0.8;
@@ -931,7 +931,7 @@ impl App {
                 let eye = g.pl.eye(1.0);
                 // recule un peu pour voir le veilleur, si la place existe
                 let d = Vec3::new(s, 0.35, c).normalize();
-                let t = crate::player::raycast(
+                let t = fanal::player::raycast(
                     eye,
                     d,
                     3.6,
@@ -974,10 +974,10 @@ impl App {
         p.vel += (want - p.vel) * (dt * 5.0).min(1.0);
         // l'œil glisse contre la matière
         let lueur = g.glow();
-        let m = crate::player::sweep(
+        let m = fanal::player::sweep(
             &g.world,
             &[],
-            crate::player::Aabb::feet(p.pos - DVec3::Y * 0.18, 0.18, 0.36),
+            fanal::player::Aabb::feet(p.pos - DVec3::Y * 0.18, 0.18, 0.36),
             (p.vel * dt).as_dvec3(),
             0.0,
             &lueur,
@@ -1131,7 +1131,7 @@ impl App {
                     Some((i, false)) if self.confirm_del == Some(i) => {
                         // ne supprime que des dossiers de monde reconnus
                         let p = &self.worlds[i].0;
-                        if p.join("monde.json").exists() && p.parent() == Some(&crate::save::root())
+                        if p.join("monde.json").exists() && p.parent() == Some(&fanal::save::root())
                         {
                             let _ = std::fs::remove_dir_all(p);
                         }
@@ -1756,7 +1756,7 @@ impl App {
                     ui.text(
                         x + 19.0,
                         y + 45.0,
-                        &format!("127.0.0.1:{}{curseur}", crate::reseau::PORT_DEFAUT),
+                        &format!("127.0.0.1:{}{curseur}", fanal::reseau::PORT_DEFAUT),
                         [0.55, 0.60, 0.72, 0.65],
                     );
                 } else {
@@ -1778,7 +1778,7 @@ impl App {
                 }
                 let occupe = self.reseau.is_some();
                 if ui.button(x + 14.0, y + 100.0, 76.0, 20.0, "Chercher", !occupe) {
-                    let trouves = crate::reseau::chercher_hotes(crate::reseau::PORT_DEFAUT);
+                    let trouves = fanal::reseau::chercher_hotes(fanal::reseau::PORT_DEFAUT);
                     if let Some(h) = trouves.first() {
                         self.adresse_invite = h.adresse.clone();
                         self.multi_msg = Some(if trouves.len() > 1 {
@@ -1832,7 +1832,7 @@ impl App {
                 let invite = self
                     .game
                     .as_ref()
-                    .is_some_and(|g| g.role == crate::reseau::RoleJeu::Invite);
+                    .is_some_and(|g| g.role == fanal::reseau::RoleJeu::Invite);
                 if ui.button(
                     x + 12.0,
                     y + 124.0,
@@ -1851,7 +1851,7 @@ impl App {
                 if self
                     .game
                     .as_ref()
-                    .is_some_and(|g| g.role == crate::reseau::RoleJeu::Hote)
+                    .is_some_and(|g| g.role == fanal::reseau::RoleJeu::Hote)
                 {
                     let a = self.adresse_publique.clone().or_else(|| {
                         self.reseau.as_ref().and_then(|s| match s {
@@ -1880,8 +1880,8 @@ impl App {
         self.monde_mort_def = false;
         self.monde_sans_ruines = false;
     }
-    pub fn options_monde(&self) -> crate::game::OptionsMonde {
-        crate::game::OptionsMonde {
+    pub fn options_monde(&self) -> fanal::game::OptionsMonde {
+        fanal::game::OptionsMonde {
             paisible: self.monde_paisible,
             difficile: self.monde_difficile,
             encre: self.monde_encre,
@@ -1897,7 +1897,7 @@ impl App {
             .map_or(7, |d| {
                 d.subsec_millis() as i32 * 31 + d.as_secs() as i32 % 9973
             });
-        let lieu = crate::ruins::nom([k, 3, k / 7]);
+        let lieu = fanal::ruins::nom([k, 3, k / 7]);
         self.idee = format!(
             "{} {lieu}",
             [
@@ -1915,7 +1915,7 @@ impl App {
     }
     /// Ouvre l'écran de chargement d'un nouveau monde (bouton « Créer »).
     pub fn lancer_creation(&mut self, nom: &str, graine: &str, creatif: bool) {
-        let o = crate::game::OptionsMonde::default();
+        let o = fanal::game::OptionsMonde::default();
         self.lancer_creation_opts(nom, graine, creatif, o);
     }
     pub fn lancer_creation_opts(
@@ -1923,7 +1923,7 @@ impl App {
         nom: &str,
         graine: &str,
         creatif: bool,
-        o: crate::game::OptionsMonde,
+        o: fanal::game::OptionsMonde,
     ) {
         self.photo = None;
         self.vue = false;
@@ -1980,7 +1980,7 @@ impl App {
             if but == But::Demarrage {
                 g.pl.yaw = 0.6 + self.t * 0.012;
             }
-            if g.role == crate::reseau::RoleJeu::Invite {
+            if g.role == fanal::reseau::RoleJeu::Invite {
                 // l'invité charge le monde autour de sa position et reçoit les instantanés
                 g.update_invite(1.0 / 60.0);
             } else {
@@ -2082,7 +2082,7 @@ impl App {
     }
     pub fn finish(&mut self) {
         if let Some(g) = &mut self.game {
-            if g.dir.is_some() && g.role != crate::reseau::RoleJeu::Invite {
+            if g.dir.is_some() && g.role != fanal::reseau::RoleJeu::Invite {
                 g.save();
             }
         }
@@ -2098,7 +2098,7 @@ impl App {
         let nom = g.meta.name.clone();
         g.libelles = crate::touches::libelles_commandes();
         // démarrage et configuration de l'hôte : logique partagée avec `fanal-server`
-        let s = crate::session::SessionHote::demarrer(&mut g, port, &nom, self.pvp_hote)?;
+        let s = fanal::session::SessionHote::demarrer(&mut g, port, &nom, self.pvp_hote)?;
         let p = s.hote.port;
         self.adresse_publique = None;
         self.renaissance_invite = 0.0;
@@ -2145,7 +2145,7 @@ impl App {
         if self.reseau.is_some() {
             return;
         }
-        match crate::reseau::Invite::connecter(&self.adresse_invite, "Joueur") {
+        match fanal::reseau::Invite::connecter(&self.adresse_invite, "Joueur") {
             Ok(inv) => {
                 self.multi_msg = Some(format!("Connexion à {}…", inv.adresse));
                 self.reseau = Some(Session::Invite(inv));
@@ -2158,8 +2158,8 @@ impl App {
     fn demarrer_invite(
         &mut self,
         id: u8,
-        meta: crate::game::Meta,
-        modifs: Vec<crate::reseau::BlocReseau>,
+        meta: fanal::game::Meta,
+        modifs: Vec<fanal::reseau::BlocReseau>,
         temps: f64,
     ) {
         self.photo = None;
@@ -2167,7 +2167,7 @@ impl App {
         let nom = meta.name.clone();
         let mut g = Game::open(None, meta, self.set.radius);
         g.libelles = crate::touches::libelles_commandes();
-        g.role = crate::reseau::RoleJeu::Invite;
+        g.role = fanal::reseau::RoleJeu::Invite;
         g.local = id as usize;
         g.assurer_joueur(id as usize);
         for i in 0..=id as usize {
@@ -2207,7 +2207,7 @@ impl App {
             Session::Invite(inv) => {
                 while let Ok(evt) = inv.evts.try_recv() {
                     match evt {
-                        crate::reseau::EvtInvite::Bienvenue {
+                        fanal::reseau::EvtInvite::Bienvenue {
                             id,
                             meta,
                             modifs,
@@ -2215,26 +2215,26 @@ impl App {
                         } => {
                             self.demarrer_invite(id, *meta, modifs, temps);
                         }
-                        crate::reseau::EvtInvite::Bloc(b) => {
+                        fanal::reseau::EvtInvite::Bloc(b) => {
                             if let Some(g) = self.game.as_mut() {
                                 g.recevoir_bloc(b);
                             }
                         }
-                        crate::reseau::EvtInvite::Blocs(v) => {
+                        fanal::reseau::EvtInvite::Blocs(v) => {
                             if let Some(g) = self.game.as_mut() {
                                 for b in v {
                                     g.recevoir_bloc(b);
                                 }
                             }
                         }
-                        crate::reseau::EvtInvite::Nefs(v) => {
+                        fanal::reseau::EvtInvite::Nefs(v) => {
                             if let Some(g) = self.game.as_mut() {
                                 g.appliquer_nefs(&v);
                             }
                         }
-                        crate::reseau::EvtInvite::Etat(e) => {
+                        fanal::reseau::EvtInvite::Etat(e) => {
                             if let Some(g) = self.game.as_mut() {
-                                if g.role == crate::reseau::RoleJeu::Invite {
+                                if g.role == fanal::reseau::RoleJeu::Invite {
                                     g.appliquer_etat(&e);
                                     let apres = Self::etat_local_invite(g);
                                     // ne pas effacer un changement local pas encore envoyé
@@ -2250,7 +2250,7 @@ impl App {
                                 }
                             }
                         }
-                        crate::reseau::EvtInvite::Ferme(raison) => {
+                        fanal::reseau::EvtInvite::Ferme(raison) => {
                             self.multi_msg = Some(raison);
                             fermer = true;
                         }
@@ -2420,11 +2420,11 @@ fn hud(
     }
     if let Some(l) = &g.levi {
         // cinq lumières à délivrer
-        let on = (l.t * 6.0).sin() > 0.0 && l.st == crate::leviathan::Lv::Vise;
+        let on = (l.t * 6.0).sin() > 0.0 && l.st == fanal::leviathan::Lv::Vise;
         ui.center(cx, 31.0, "LÉVIATHAN D'ENCRE", if on { RED } else { CREAM });
         for k in 0..5 {
             let x = cx - 62.0 + k as f32 * 25.0;
-            let v = (g.meta.levi[k] / crate::leviathan::VIE).clamp(0.0, 1.0);
+            let v = (g.meta.levi[k] / fanal::leviathan::VIE).clamp(0.0, 1.0);
             ui.rect(x, 42.0, 24.0, 6.0, hex(0x141a2b, 0.85));
             ui.rect(
                 x + 1.0,
@@ -2515,7 +2515,7 @@ fn hud(
     if let Some(n) = g.helm.and_then(|i| g.nefs.get(i)) {
         let s = format!(
             "Altitude {:.0} · {:.0} blocs/s",
-            n.pos.y - crate::gen::SEA as f64,
+            n.pos.y - fanal::gen::SEA as f64,
             n.vel.length()
         );
         ui.center(cx, h - 74.0, &s, BRASS);
@@ -3056,7 +3056,7 @@ fn compass(ui: &mut Ui, g: &Game, decalage: f32) {
         ui.poly4(tri(0.0, 0.0), [col; 4]);
     }
     if g.levi.is_none() {
-        let nom = format!("Phare de {}", crate::ruins::nom(p));
+        let nom = format!("Phare de {}", fanal::ruins::nom(p));
         let loin = format!(" · {:.0} m", d);
         // étiquette : petite tour, nom du phare, distance en laiton
         let lw = 22.0 + ui.width(&nom) + ui.width(&loin);
@@ -3188,7 +3188,7 @@ fn build_items(r: &mut Renderer, a: &mut Atlas) {
                     };
                     let tint = def(s).tint;
                     let px = move |x: i32, y: i32| {
-                        let c = crate::textures::texel(t, x, y);
+                        let c = fanal_render::textures::texel(t, x, y);
                         let m = if tint { [0.62, 0.78, 0.40] } else { [1.0; 3] };
                         (c[3] > 0.5).then(|| {
                             [
@@ -3238,7 +3238,7 @@ fn build_items(r: &mut Renderer, a: &mut Atlas) {
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    let rigs = crate::sculpt::all();
+    let rigs = fanal::sculpt::all();
     r.rigs = rigs
         .into_iter()
         .map(|k| k.into_iter().map(|p| r.add_model(p)).collect())

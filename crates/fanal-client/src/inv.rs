@@ -1,12 +1,12 @@
 //! Écrans d'inventaire : sac, artisanat, coffre, fourneau, catalogue créatif.
 use crate::app::slot;
-use crate::blocks::*;
-use crate::game::Game;
-use crate::hameaux::{offres, paroles, METIERS, VOIR_EPAVE, VOIR_PHARE};
 use crate::input::Input;
-use crate::items::{self, Ing, Stack};
-use crate::survie::*;
 use crate::ui::*;
+use fanal::blocks::*;
+use fanal::game::Game;
+use fanal::hameaux::{offres, paroles, METIERS, VOIR_EPAVE, VOIR_PHARE};
+use fanal::items::{self, Ing, Stack};
+use fanal::survie::*;
 use std::path::PathBuf;
 use winit::keyboard::KeyCode as K;
 
@@ -450,11 +450,11 @@ impl BagUi {
         let (pw, ph) = (250.0, 190.0);
         let (x0, y0) = (((ui.w - pw) / 2.0).floor(), ((ui.h - ph) / 2.0).floor());
         ui.panel(x0, y0, pw, ph);
-        let here = [p.x, p.y - crate::ruins::HAUT - 1, p.z];
+        let here = [p.x, p.y - fanal::ruins::HAUT - 1, p.z];
         ui.text(
             x0 + 12.0,
             y0 + 10.0,
-            &format!("PHARE DE {}", crate::ruins::nom(here).to_uppercase()),
+            &format!("PHARE DE {}", fanal::ruins::nom(here).to_uppercase()),
             BRASS,
         );
         ui.text(
@@ -504,7 +504,7 @@ impl BagUi {
                 y0 + 42.0 + i as f32 * 19.0,
                 pw - 24.0,
                 16.0,
-                &format!("{} · {:.0} blocs, {dir}", crate::ruins::nom(*q), d),
+                &format!("{} · {:.0} blocs, {dir}", fanal::ruins::nom(*q), d),
                 true,
             ) {
                 g.travel(*q);
@@ -817,7 +817,7 @@ impl BagUi {
             &format!(
                 "{} DE {}",
                 METIERS[m as usize].to_uppercase(),
-                crate::ruins::nom(c).to_uppercase()
+                fanal::ruins::nom(c).to_uppercase()
             ),
             BRASS,
         );

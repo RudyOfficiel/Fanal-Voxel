@@ -5,14 +5,14 @@
 //! présentation qui vivaient dans `game.rs`, `nef.rs` et `carnet.rs` : ces modules
 //! n'importent plus `render`. Module temporaire de `fanal` ; il rejoindra la couche
 //! rendu/client lors de P3.1-G2/H2. Aucune formule ni aucun contrôle ne change.
-use crate::blocks::{self, wet, Kind};
-use crate::env;
-use crate::game::Game;
-use crate::gen::CS;
-use crate::geometrie_types::EInst;
 use crate::inv::BagUi;
-use crate::player::raycast;
-use crate::render::{Camera, Frame, Renderer};
+use fanal::blocks::{self, wet, Kind};
+use fanal::env;
+use fanal::game::Game;
+use fanal::gen::CS;
+use fanal::geometrie_types::EInst;
+use fanal::player::raycast;
+use fanal_render::render::{Camera, Frame, Renderer};
 use glam::{DVec3, Mat4, Vec3, Vec4};
 
 /// Caméra de la vue : œil photo, ou joueur avec balancement, recul et recul de bord.
@@ -97,7 +97,7 @@ pub fn frame(g: &mut Game, r: &mut Renderer, fov: f32, show_hand: bool) -> Frame
         r.upload_far(x, z, &v);
     }
     for e in r.prendre_incidents() {
-        crate::game::journaliser(&format!("rendu : {e}"));
+        fanal::game::journaliser(&format!("rendu : {e}"));
         g.say(format!("Rendu : {e}"));
     }
     let (fx, fz) = (
@@ -313,7 +313,7 @@ fn hand(g: &Game, r: &Renderer, cam: &Camera, out: &mut Vec<(usize, EInst)>) {
         -0.78 - arc * 0.24,
     );
     let view = cam.view().inverse();
-    let fore = r.rigs.get(crate::sculpt::GARDIEN).and_then(|g| g.get(5));
+    let fore = r.rigs.get(fanal::sculpt::GARDIEN).and_then(|g| g.get(5));
     if it.empty() {
         // mains nues : le poing part en avant, puis revient
         if let Some(&m) = fore {
@@ -431,7 +431,7 @@ pub fn nef_geo(g: &mut Game, r: &mut Renderer, cam: DVec3, out: &mut Vec<(usize,
 
 /// Charge la photo courante de l'album dans un coin libre de l'atlas (256x144).
 pub fn album_preparer(bag: &mut BagUi, r: &Renderer) {
-    let list = crate::album::liste();
+    let list = fanal::album::liste();
     if list.is_empty() {
         bag.album_vu = None;
         return;
@@ -441,8 +441,8 @@ pub fn album_preparer(bag: &mut BagUi, r: &Renderer) {
     if bag.album_vu.as_ref() == Some(p) {
         return;
     }
-    let px = match crate::render::load_png(p) {
-        Some((w, h, px)) if w > 0 && h > 0 => crate::render::reduire(w, h, &px, 256, 144),
+    let px = match fanal_render::render::load_png(p) {
+        Some((w, h, px)) if w > 0 && h > 0 => fanal_render::render::reduire(w, h, &px, 256, 144),
         _ => (0..144u32)
             .flat_map(|y| {
                 (0..256u32).flat_map(move |_| {
@@ -464,7 +464,7 @@ pub fn album_preparer(bag: &mut BagUi, r: &Renderer) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::etat_partie::Meta;
+    use fanal::etat_partie::Meta;
 
     fn partie() -> Game {
         let meta = Meta {

@@ -1,6 +1,6 @@
 //! Touches réassignables. Le jeu ne connaît que les touches d'origine ; la fenêtre traduit
 //! ce que la main presse avant de le lui donner.
-use crate::entree_simulation::LibellesCommandes;
+use fanal::entree_simulation::LibellesCommandes;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use winit::keyboard::{Key, KeyCode as K, NamedKey};
@@ -145,7 +145,7 @@ pub fn libelle(logique: &Key, code: K) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::entree_simulation::CommandeJeu;
+    use fanal::entree_simulation::CommandeJeu;
 
     #[test]
     fn libelles_des_commandes_suivent_les_touches_publiees() {

@@ -1,6 +1,6 @@
 //! Interface du launcher : même police, même palette que FANAL.
 //! Primitives sobres : surfaces plates, filets fins, boutons laiton ou contour.
-#[path = "../../src/font.rs"]
+#[path = "../../crates/fanal-client/src/font.rs"]
 mod font;
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;

@@ -44,38 +44,27 @@
 
 pub mod album;
 pub mod ambiance_simulation;
-pub mod app;
-pub mod audio;
 pub mod barque;
 #[cfg(feature = "robot")]
 pub mod bench;
 // Monde voxel extrait dans la crate `fanal-world` (lot P3.1-D) ; réexports des chemins existants.
 pub use fanal_world::{blocks, coque, gen, geometrie, mesh, noise, ruins, save, section, world};
 pub mod butin;
-pub mod carnet;
-pub mod carte;
 pub mod celeste;
 pub mod chant;
-pub mod chargement;
 pub mod compteurs;
-pub mod credits;
 pub mod entree_simulation;
 pub mod env;
 pub mod equerre;
 pub mod etapes;
 pub mod etat_partie;
 pub mod evenements_simulation;
-pub mod font;
 pub mod game;
 pub mod geometrie_types;
 pub mod gobe;
 pub mod hameaux;
-pub mod icones;
-pub mod input;
-pub mod inv;
 pub mod items;
 pub mod joueur;
-pub mod lancement;
 pub mod leviathan;
 pub mod meteo;
 pub mod meteo_geo;
@@ -87,7 +76,6 @@ pub mod nef_geo;
 pub mod optique;
 pub mod phares;
 pub mod player;
-pub mod render;
 pub mod reseau;
 pub mod retour;
 pub mod sculpt;
@@ -95,15 +83,5 @@ pub mod serveur;
 pub mod session;
 pub mod stats;
 pub mod survie;
-#[cfg(feature = "robot")]
-pub mod tests;
-pub mod textures;
-#[cfg(feature = "robot")]
-pub mod tools;
-pub mod touches;
 pub mod truelle;
-pub mod ui;
 pub mod upnp;
-pub mod vue;
-
-pub use lancement::lancer;

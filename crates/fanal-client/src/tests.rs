@@ -1,12 +1,12 @@
 //! Scénarios de test joués par le robot, dans un dossier de mondes jetable.
 use crate::app::{App, Screen, Y_BOUTONS_TITRE};
-use crate::blocks::*;
 use crate::chargement::{But, Phase};
-use crate::game::{list_worlds, Game};
 use crate::input::Input;
-use crate::items::Stack;
-use crate::reseau::RoleJeu;
 use crate::tools::Bot;
+use fanal::blocks::*;
+use fanal::game::{list_worlds, Game};
+use fanal::items::Stack;
+use fanal::reseau::RoleJeu;
 use glam::{DVec3, IVec3};
 use winit::keyboard::KeyCode as K;
 
@@ -194,8 +194,8 @@ fn base(b: &mut Bot) {
 
 /// Première journée : récolte à mains nues, outils, fourneau, coffre, nourriture, encre, sommeil, mort.
 fn survie(b: &mut Bot) {
-    use crate::items::{self as it, count};
-    use crate::survie::Open;
+    use fanal::items::{self as it, count};
+    use fanal::survie::Open;
     let g = Game::create("Essai survie", "fanal", false, 5);
     b.a.play(g);
     b.load();
@@ -330,7 +330,7 @@ fn survie(b: &mut Bot) {
     b.g().world.set(f.x, f.y, f.z, 0);
     b.g().hp = 20.0;
     b.g().time = env_time(1, 23.0);
-    let lvl = crate::env::ink(b.g().time).0;
+    let lvl = fanal::env::ink(b.g().time).0;
     let y = b.g().pl.pos.y;
     b.hold(&[], 9.0);
     let hp = b.g().hp;
@@ -356,7 +356,7 @@ fn survie(b: &mut Bot) {
     b.hold(&[], 0.05);
     b.mouse(false, 0.03);
     b.hold(&[], 3.4);
-    let (d, t) = (crate::env::day(b.g().time), crate::env::tod(b.g().time));
+    let (d, t) = (fanal::env::day(b.g().time), fanal::env::tod(b.g().time));
     b.check(
         &format!("dormir mène au matin (jour {d}, {:.1} h)", t * 24.0),
         d == 2 && (0.25..0.30).contains(&t),
@@ -416,8 +416,8 @@ fn survie(b: &mut Bot) {
 }
 /// Créatures : apparition, fuite, chasse, lumière, combat, apprivoisement, tenue en temps.
 fn betes(b: &mut Bot) {
-    use crate::items as it;
-    use crate::mobs::{self, *};
+    use fanal::items as it;
+    use fanal::mobs::{self, *};
     let g = Game::create("Essai bêtes", "fanal", false, 5);
     b.a.play(g);
     b.load();
@@ -576,9 +576,9 @@ fn betes(b: &mut Bot) {
 }
 /// Mécanique maîtresse : escalier de pierre de veille, foyer, reflux de l'encre, voyage, caveau d'ombre.
 fn phare(b: &mut Bot) {
-    use crate::items as it;
-    use crate::ruins;
-    use crate::survie::Open;
+    use fanal::items as it;
+    use fanal::ruins;
+    use fanal::survie::Open;
     let g = Game::create("Essai phare", "fanal", false, 5);
     b.a.play(g);
     b.g().no_spawn = true;
@@ -779,7 +779,7 @@ fn phare(b: &mut Bot) {
 }
 /// Aéronef : décollage, pilotage, passager libre, virage, collision, amarrage, coffre, sauvegarde en vol.
 fn nef(b: &mut Bot) {
-    use crate::items as it;
+    use fanal::items as it;
     let g = Game::create("Essai nef", "fanal", false, 6);
     b.a.play(g);
     b.g().no_spawn = true;
@@ -788,7 +788,7 @@ fn nef(b: &mut Bot) {
     b.g().time = env_time(1, 9.0);
     let p = arena(b, 14);
     let h = p + IVec3::new(0, 3, -4);
-    let ship = crate::nef::esquisse();
+    let ship = fanal::nef::esquisse();
     for (q, s) in &ship {
         let w = h + *q;
         b.g().world.set(w.x, w.y, w.z, *s);
@@ -892,7 +892,7 @@ fn nef(b: &mut Bot) {
     // quatre quarts de tour rendent l'état initial
     let ok = ship
         .iter()
-        .all(|(_, s)| (0..4).fold(*s, |s, _| crate::nef::turn_state(s)) == *s);
+        .all(|(_, s)| (0..4).fold(*s, |s, _| fanal::nef::turn_state(s)) == *s);
     b.check("quatre virages redonnent chaque bloc", ok);
     // sauvegarde en plein ciel
     b.g().save();
@@ -984,8 +984,8 @@ fn nef(b: &mut Bot) {
 }
 /// Météo : fréquence, première journée claire, toits étanches, encre lavée, foudre, eau autour des algues.
 fn temps(b: &mut Bot) {
-    use crate::meteo::trouble;
-    let s = crate::gen::seed_from("fanal");
+    use fanal::meteo::trouble;
+    let s = fanal::gen::seed_from("fanal");
     let n = 20000;
     let wet = (0..n)
         .filter(|i| trouble(s, *i as f64 * 6.0) > 0.25)
@@ -1051,8 +1051,8 @@ fn temps(b: &mut Bot) {
 }
 /// Lance-lueur, voile à distance, puis le Léviathan de bout en bout.
 fn levi(b: &mut Bot) {
-    use crate::items as it;
-    use crate::leviathan::{Lv, ORG};
+    use fanal::items as it;
+    use fanal::leviathan::{Lv, ORG};
     let g = Game::create("Essai Leviathan", "fanal", false, 6);
     b.a.play(g);
     b.g().no_spawn = true;
@@ -1072,11 +1072,11 @@ fn levi(b: &mut Bot) {
     b.g().inv[2] = Stack::new(it::DARD, 64);
     b.g().sel = 0;
     b.hold(&[], 0.4);
-    let gl = crate::player::Glow::default();
+    let gl = fanal::player::Glow::default();
     let far = |g: &Game| {
         (4..14)
             .filter(|z| {
-                crate::player::phase_solid(&g.world, VOILE as u16, p.x, p.y + 1, p.z - z, &gl)
+                fanal::player::phase_solid(&g.world, VOILE as u16, p.x, p.y + 1, p.z - z, &gl)
             })
             .count()
     };
@@ -1101,9 +1101,9 @@ fn levi(b: &mut Bot) {
     }
     // un rôdeur
     b.g()
-        .spawn(crate::mobs::RODEUR, c(p) + DVec3::new(0.0, -0.4, -10.0));
+        .spawn(fanal::mobs::RODEUR, c(p) + DVec3::new(0.0, -0.4, -10.0));
     let mut n = 0;
-    while b.g().count(|k| k == crate::mobs::RODEUR) > 0 && n < 14 {
+    while b.g().count(|k| k == fanal::mobs::RODEUR) > 0 && n < 14 {
         let q = b.g().mobs[0].p + DVec3::Y * 1.2;
         b.look_at(q);
         b.mouse(false, 0.03);
@@ -1203,7 +1203,7 @@ fn levi(b: &mut Bot) {
         win && shots > 8,
     );
     b.hold(&[], 6.0);
-    let td = crate::env::tod(b.g().time);
+    let td = fanal::env::tod(b.g().time);
     let fast = b.g().time - day0;
     b.check(
         &format!(
@@ -1339,8 +1339,8 @@ fn vitrail(b: &mut Bot) {
     );
     // le rouge brûle
     b.g().mobs.clear();
-    let mut bete = crate::mobs::Mob::new(
-        crate::mobs::MOUTELLE,
+    let mut bete = fanal::mobs::Mob::new(
+        fanal::mobs::MOUTELLE,
         c(m - IVec3::Z * 3) - DVec3::Y * 0.5,
         0.5,
     );
@@ -1807,8 +1807,8 @@ fn coop(b: &mut Bot) {
 
 /// Un second robot dans le même processus (l'invité), avec son propre moteur de rendu.
 fn bot_reseau() -> Bot {
-    let inst = crate::render::Renderer::instance();
-    let mut r = crate::render::Renderer::new(&inst, None).expect("second moteur de rendu");
+    let inst = fanal_render::render::Renderer::instance();
+    let mut r = fanal_render::render::Renderer::new(&inst, None).expect("second moteur de rendu");
     let a = App::new(&mut r, false);
     Bot {
         r: std::mem::ManuallyDrop::new(r),
@@ -2207,7 +2207,7 @@ fn multi(b: &mut Bot) {
         g.world.set(pc.x, pc.y, pc.z, COFFRE as u16);
         g.chests
             .insert((pc.x, pc.y, pc.z), vec![Stack::new(PL_AUBIER as u16, 3)]);
-        g.joueur_mut(1).open = Some(crate::survie::Open::Chest(pc));
+        g.joueur_mut(1).open = Some(fanal::survie::Open::Chest(pc));
     }
     duo_vide(b, &mut s, 70);
     let (coffre_s, open_s, bloc_s) = {
@@ -2224,7 +2224,7 @@ fn multi(b: &mut Bot) {
         &format!(
             "l'invité ouvre le coffre de l'hôte et voit ses 3 planches (bloc {bloc_s}, panneau {open_s:?}, pile {coffre_s:?})"
         ),
-        open_s == Some(crate::survie::Open::Chest(pc))
+        open_s == Some(fanal::survie::Open::Chest(pc))
             && bloc_s == COFFRE
             && coffre_s == Some(Stack::new(PL_AUBIER as u16, 3)),
     );
@@ -2266,23 +2266,23 @@ fn multi(b: &mut Bot) {
         g.world.set(pf.x, pf.y, pf.z, FOURNEAU as u16);
         g.furnaces.insert(
             (pf.x, pf.y, pf.z),
-            crate::survie::Furnace {
+            fanal::survie::Furnace {
                 s: [
-                    Stack::new(crate::items::CUIVRE_BRUT, 2),
-                    Stack::new(crate::items::HOUILLE, 1),
+                    Stack::new(fanal::items::CUIVRE_BRUT, 2),
+                    Stack::new(fanal::items::HOUILLE, 1),
                     Stack::default(),
                 ],
                 ..Default::default()
             },
         );
-        g.joueur_mut(1).open = Some(crate::survie::Open::Furnace(pf));
+        g.joueur_mut(1).open = Some(fanal::survie::Open::Furnace(pf));
     }
     duo_vide(b, &mut s, 80);
     let f_s = s.g().furnaces.get(&(pf.x, pf.y, pf.z)).cloned();
     let four_ok = f_s
         .as_ref()
         .is_some_and(|f| f.burn > 0.0 && f.cook > 0.05 && f.s[0].n == 2);
-    let four_ouvert = s.g().open == Some(crate::survie::Open::Furnace(pf));
+    let four_ouvert = s.g().open == Some(fanal::survie::Open::Furnace(pf));
     b.check(
         &format!(
             "le fourneau de l'hôte cuit et l'invité voit l'avancement ({:?})",
@@ -2295,8 +2295,8 @@ fn multi(b: &mut Bot) {
 
     // --- créatures : l'hôte simule, l'invité voit la même bête
     let pm = p + IVec3::new(0, 0, -4);
-    b.g().mobs.push(crate::mobs::Mob::new(
-        crate::mobs::MOUTELLE,
+    b.g().mobs.push(fanal::mobs::Mob::new(
+        fanal::mobs::MOUTELLE,
         DVec3::new(pm.x as f64 + 0.5, pm.y as f64, pm.z as f64 + 0.5),
         0.37,
     ));
@@ -2307,11 +2307,11 @@ fn multi(b: &mut Bot) {
         (
             hg.mobs
                 .iter()
-                .find(|m| m.k == crate::mobs::MOUTELLE)
+                .find(|m| m.k == fanal::mobs::MOUTELLE)
                 .map(|m| m.p),
             sg.mobs
                 .iter()
-                .find(|m| m.k == crate::mobs::MOUTELLE)
+                .find(|m| m.k == fanal::mobs::MOUTELLE)
                 .map(|m| m.p),
         )
     };
@@ -2323,7 +2323,7 @@ fn multi(b: &mut Bot) {
 
     // --- néf : géométrie en TCP, position en UDP
     let pn = p + IVec3::new(0, 2, 6);
-    let nef_s = crate::nef::NefS {
+    let nef_s = fanal::nef::NefS {
         pos: [pn.x as f64, pn.y as f64, pn.z as f64],
         blocks: vec![
             ([0, 0, 0], COEUR as u16),
@@ -2334,7 +2334,7 @@ fn multi(b: &mut Bot) {
         ],
         ..Default::default()
     };
-    b.g().nefs.push(crate::nef::Nef::load(&nef_s));
+    b.g().nefs.push(fanal::nef::Nef::load(&nef_s));
     duo_vide(b, &mut s, 90);
     let pos_h = b.g().nefs.first().map(|n| n.pos);
     let (pos_s, nef_blocs) = {
@@ -2408,7 +2408,7 @@ fn multi(b: &mut Bot) {
     );
 
     // --- détection automatique de l'hôte
-    let vus = crate::reseau::chercher_hotes(port);
+    let vus = fanal::reseau::chercher_hotes(port);
     let trouve = vus
         .iter()
         .any(|h| h.adresse.ends_with(&format!(":{port}")) && h.nom == "Essai multi");
@@ -2422,14 +2422,14 @@ fn multi(b: &mut Bot) {
 
     // --- troisième joueur : l'hôte accepte une connexion de plus (n° 2)
     let mut n_attendu = 2;
-    let mut inv3 = crate::reseau::Invite::connecter(&format!("127.0.0.1:{port}"), "Invité 3").ok();
+    let mut inv3 = fanal::reseau::Invite::connecter(&format!("127.0.0.1:{port}"), "Invité 3").ok();
     let mut id3 = None;
     if let Some(inv) = &mut inv3 {
         for _ in 0..300 {
             b.tick(&mut Input::default());
             std::thread::sleep(std::time::Duration::from_millis(3));
             while let Ok(evt) = inv.evts.try_recv() {
-                if let crate::reseau::EvtInvite::Bienvenue { id, .. } = evt {
+                if let fanal::reseau::EvtInvite::Bienvenue { id, .. } = evt {
                     id3 = Some(id);
                 }
             }
@@ -2455,7 +2455,7 @@ fn multi(b: &mut Bot) {
         g.drops.clear();
         g.spill(
             posg + DVec3::new(1.0, 0.8, 0.0),
-            Stack::new(crate::items::BAIES, 2),
+            Stack::new(fanal::items::BAIES, 2),
         );
     }
     duo_vide(b, &mut s, 12);
@@ -2463,7 +2463,7 @@ fn multi(b: &mut Bot) {
         .g()
         .drops
         .iter()
-        .find(|d| d.s.id == crate::items::BAIES)
+        .find(|d| d.s.id == fanal::items::BAIES)
         .map(|d| d.s.n);
     b.check(
         &format!("l'invité voit l'objet au sol de l'hôte (pile {drop_s:?})"),
@@ -2473,11 +2473,11 @@ fn multi(b: &mut Bot) {
     let (baies_s, drop_restant) = {
         let g = s.g();
         (
-            crate::items::count(&g.inv, &|i| i == crate::items::BAIES),
-            g.drops.iter().any(|d| d.s.id == crate::items::BAIES),
+            fanal::items::count(&g.inv, &|i| i == fanal::items::BAIES),
+            g.drops.iter().any(|d| d.s.id == fanal::items::BAIES),
         )
     };
-    let baies_h = crate::items::count(&b.g().joueurs[1].inv, &|i| i == crate::items::BAIES);
+    let baies_h = fanal::items::count(&b.g().joueurs[1].inv, &|i| i == fanal::items::BAIES);
     b.check(
         &format!(
             "l'invité ramasse l'objet et son sac est mis à jour (invité {baies_s}, hôte {baies_h})"
@@ -2558,9 +2558,9 @@ fn multi(b: &mut Bot) {
         g.meta.cadres.push(([1, 2, 3], "photo.png".into()));
         g.barques.clear();
         g.barques
-            .push(crate::barque::Barque::new(barque_posee, 0.4));
+            .push(fanal::barque::Barque::new(barque_posee, 0.4));
         g.meta.levi = [4.0, 0.0, 26.0, 26.0, 26.0];
-        g.levi = Some(crate::leviathan::Levi::new(
+        g.levi = Some(fanal::leviathan::Levi::new(
             posg + DVec3::new(0.0, 16.0, -12.0),
             1.0,
         ));
@@ -2721,7 +2721,7 @@ fn multi(b: &mut Bot) {
         "l'hôte hébergé par l'interface quitte et arrête le serveur",
         b.a.screen == Screen::Title && b.a.reseau.is_none(),
     );
-    b.a.port_hote = crate::reseau::PORT_DEFAUT;
+    b.a.port_hote = fanal::reseau::PORT_DEFAUT;
     b.a.pvp_hote = true;
     b.check(
         "l'hébergement par l'interface n'ajoute aucun monde",
@@ -2827,7 +2827,7 @@ fn anciens(b: &mut Bot) {
         b.g().no_spawn = true;
         b.g().freeze_time = true;
         let a = blocs(b);
-        let faits = a.iter().filter(|s| crate::nef::crafted(**s)).count();
+        let faits = a.iter().filter(|s| fanal::nef::crafted(**s)).count();
         let d = (b.g().pl.pos - DVec3::from(p0)).length();
         b.g().save();
         let (dir, mt) = list_worlds()
@@ -2839,11 +2839,11 @@ fn anciens(b: &mut Bot) {
         b.load();
         let c = blocs(b);
         let ecarts = a.iter().zip(&c).filter(|(x, y)| x != y).count();
-        b.check(&format!("« {nom} » : place à {d:.2}, {inv} piles, jour {}, {faits} blocs façonnés autour, {ecarts} écarts après réécriture", crate::env::day(t)), d < 1.5 && ecarts < 12);
+        b.check(&format!("« {nom} » : place à {d:.2}, {inv} piles, jour {}, {faits} blocs façonnés autour, {ecarts} écarts après réécriture", fanal::env::day(t)), d < 1.5 && ecarts < 12);
     }
 }
 fn celeste(b: &mut Bot) {
-    use crate::celeste::{place, VIE};
+    use fanal::celeste::{place, VIE};
     let mut g = Game::create("Essai celeste", "fanal", false, 6);
     g.meta.tips = 6;
     b.a.play(g);
@@ -2852,14 +2852,14 @@ fn celeste(b: &mut Bot) {
     b.g().mobs.clear();
     b.g().time = env_time(1, 21.0);
     let p = arena(b, 8);
-    let r = crate::items::recipes()
+    let r = fanal::items::recipes()
         .iter()
-        .find(|r| r.out.id == crate::items::CELESTE)
+        .find(|r| r.out.id == fanal::items::CELESTE)
         .unwrap();
     b.g().inv[0] = Stack::new(TORCHE as u16, 1);
-    b.g().inv[1] = Stack::new(crate::items::FIBRE, 2);
-    b.g().inv[2] = Stack::new(crate::items::BATON, 1);
-    let s = crate::items::craft(&mut b.g().inv, r);
+    b.g().inv[1] = Stack::new(fanal::items::FIBRE, 2);
+    b.g().inv[2] = Stack::new(fanal::items::BATON, 1);
+    let s = fanal::items::craft(&mut b.g().inv, r);
     let vide = b.g().inv.iter().all(|s| s.empty());
     b.check(
         &format!("une torche, deux fibres, un bâton : {} lanternes", s.n),
@@ -2944,7 +2944,7 @@ fn celeste(b: &mut Bot) {
     b.check("leur flamme s'éteint après dix minutes", c == 0.0);
 }
 fn gobe(b: &mut Bot) {
-    use crate::gobe::{portee, GOBE};
+    use fanal::gobe::{portee, GOBE};
     let mut g = Game::create("Essai gobe", "fanal", false, 6);
     g.meta.tips = 6;
     b.a.play(g);
@@ -3042,13 +3042,13 @@ fn gobe(b: &mut Bot) {
     b.hold(&[], 0.1);
     let g = b.g().glow();
     let mur = |b: &mut Bot, r: f32| {
-        crate::player::phase_solid(
+        fanal::player::phase_solid(
             &b.g().world,
             VOILE as u16,
             k.x,
             k.y,
             k.z,
-            &crate::player::Glow { pos: g.pos, r },
+            &fanal::player::Glow { pos: g.pos, r },
         )
     };
     let (avec, sans) = (mur(b, g.r), mur(b, 0.0));
@@ -3173,7 +3173,7 @@ fn chant(b: &mut Bot) {
     for x in -2..=2 {
         b.g().put(p + IVec3::new(x, 0, 1), BRIQUE_ROCHE as u16);
     }
-    b.g().inv[1] = Stack::new(crate::items::TRUELLE, 1);
+    b.g().inv[1] = Stack::new(fanal::items::TRUELLE, 1);
     b.g().inv[2] = Stack::new(BRIQUE_ROCHE as u16, 9);
     b.g().sel = 1;
     clic(b, c(p + IVec3::new(0, 0, 1)) + DVec3::Z * 0.5);
@@ -3245,7 +3245,7 @@ fn chant(b: &mut Bot) {
             b.g().chant_step(1.0 / 60.0);
             v.extend(b.g().evenements.iter().filter_map(|e| {
                 let s = e.comme_son()?;
-                if let crate::survie::Sfx::Note(n, c) = s.son {
+                if let fanal::survie::Sfx::Note(n, c) = s.son {
                     Some((t, n, c))
                 } else {
                     None
@@ -3277,7 +3277,7 @@ fn chant(b: &mut Bot) {
     );
     // les bêtes dansent
     b.g().spawn(
-        crate::mobs::MOUTELLE,
+        fanal::mobs::MOUTELLE,
         p.as_dvec3() + DVec3::new(1.5, 0.05, -1.5),
     );
     let mut sauts = 0;
@@ -3371,7 +3371,7 @@ fn equerre(b: &mut Bot) {
         &format!(
             "un escalier posé, son reflet en face ({s:#x} et {r:#x}), {n} planches restent sur 5"
         ),
-        id(s) == PL_AUBIER && r == crate::equerre::refleter(s, false) && shape(r).0 == 2 && n == 3,
+        id(s) == PL_AUBIER && r == fanal::equerre::refleter(s, false) && shape(r).0 == 2 && n == 3,
     );
     // en croix
     b.g().sel = 0;
@@ -3451,8 +3451,8 @@ fn equerre(b: &mut Bot) {
     for i in 1..=EQUERRE {
         for m in 0..=255u8 {
             let s = state(i, m);
-            let z = |s| crate::equerre::refleter(crate::equerre::refleter(s, true), true);
-            let x = |s| crate::equerre::refleter(crate::equerre::refleter(s, false), false);
+            let z = |s| fanal::equerre::refleter(fanal::equerre::refleter(s, true), true);
+            let x = |s| fanal::equerre::refleter(fanal::equerre::refleter(s, false), false);
             let valide = match i {
                 LENTILLE | MIROIR => m >> 4 < 6,
                 TORCHE => m & 7 < 5,
@@ -3480,7 +3480,7 @@ fn equerre(b: &mut Bot) {
                     let s = state(PL_AUBIER, shape_meta(sh, r, f));
                     let (mut a, mut d) = (vec![], vec![]);
                     shape_boxes(s, &mut a);
-                    shape_boxes(crate::equerre::refleter(s, z), &mut d);
+                    shape_boxes(fanal::equerre::refleter(s, z), &mut d);
                     for k in &a {
                         let w = if z {
                             [k[0], k[1], 1.0 - k[5], k[3], k[4], 1.0 - k[2]]
@@ -3508,7 +3508,7 @@ fn equerre(b: &mut Bot) {
     for x in 2..5 {
         b.g().put(p + IVec3::new(x, 0, -2), BRIQUE_ROCHE as u16);
     }
-    b.g().inv[0] = Stack::new(crate::items::TRUELLE, 1);
+    b.g().inv[0] = Stack::new(fanal::items::TRUELLE, 1);
     b.g().inv[2] = Stack::new(BRIQUE_ROCHE as u16, 20);
     b.g().sel = 0;
     b.look_at(c(p + IVec3::new(3, 0, -2)) + DVec3::Z * 0.5);
@@ -3575,7 +3575,7 @@ fn photo(b: &mut Bot) {
         (e1 - e0).length() > 5.0 && same,
     );
     b.hold(&[K::ArrowRight, K::ControlLeft], 2.0);
-    let h = (b.g().time - h0) / crate::env::DAY * 24.0;
+    let h = (b.g().time - h0) / fanal::env::DAY * 24.0;
     b.check(&format!("la flèche avance l'heure de {h:.1} h"), h > 5.0);
     b.hold(&[K::KeyW, K::ControlLeft], 9.0);
     let l = (b.a.photo.as_ref().unwrap().pos - p0).length();
@@ -3614,10 +3614,10 @@ fn photo(b: &mut Bot) {
     b.check("Échap referme sans ouvrir la pause", ok);
 }
 fn mer(b: &mut Bot) {
-    use crate::gen::SEA;
+    use fanal::gen::SEA;
     let g = Game::create("Essai mer", "fanal", false, 6);
     let l = {
-        let mut l = crate::ruins::temples(&g.world.gen, 0, 0, 6);
+        let mut l = fanal::ruins::temples(&g.world.gen, 0, 0, 6);
         l.sort_by_key(|c| c[0].abs() + c[2].abs());
         l
     };
@@ -3637,7 +3637,7 @@ fn mer(b: &mut Bot) {
     b.g().freeze_time = true;
     b.g().time = env_time(1, 12.0);
     // mise à l'eau à la nage, puis embarquement
-    b.g().inv[0] = Stack::new(crate::items::BARQUE, 1);
+    b.g().inv[0] = Stack::new(fanal::items::BARQUE, 1);
     b.g().sel = 0;
     b.hold(&[K::Space], 2.0);
     b.g().pl.yaw = 0.0;
@@ -3760,7 +3760,7 @@ fn mer(b: &mut Bot) {
     b.g().time = env_time(1, 23.0);
     for i in 0..6 {
         b.g().spawn(
-            crate::mobs::MEDUSE,
+            fanal::mobs::MEDUSE,
             DVec3::new(
                 c[0] as f64 + 3.0 * i as f64 - 8.0,
                 c[1] as f64 + 9.0,
@@ -3775,7 +3775,7 @@ fn mer(b: &mut Bot) {
         .g()
         .mobs
         .iter()
-        .filter(|m| m.k == crate::mobs::MEDUSE)
+        .filter(|m| m.k == fanal::mobs::MEDUSE)
         .map(|m| m.p.y)
         .collect();
     let y1 = l.iter().sum::<f64>() / l.len().max(1) as f64;
@@ -3806,7 +3806,7 @@ fn mer(b: &mut Bot) {
     );
 }
 fn hameau(b: &mut Bot) {
-    use crate::hameaux as ham;
+    use fanal::hameaux as ham;
     let mut g = Game::create("Essai hameau", "fanal", false, 6);
     g.meta.tips = 6;
     let c = [-46, 78, -52];
@@ -3828,7 +3828,7 @@ fn hameau(b: &mut Bot) {
         b.g()
             .mobs
             .iter()
-            .filter(|m| m.k == crate::mobs::VEILLEUR)
+            .filter(|m| m.k == fanal::mobs::VEILLEUR)
             .count()
     };
     let n0 = v(b);
@@ -3857,7 +3857,7 @@ fn hameau(b: &mut Bot) {
         .g()
         .mobs
         .iter()
-        .filter(|m| m.k == crate::mobs::VEILLEUR)
+        .filter(|m| m.k == fanal::mobs::VEILLEUR)
         .map(|m| m.p)
         .collect();
     let mut loin: f64 = 0.0;
@@ -3869,7 +3869,7 @@ fn hameau(b: &mut Bot) {
             .g()
             .mobs
             .iter()
-            .filter(|m| m.k == crate::mobs::VEILLEUR)
+            .filter(|m| m.k == fanal::mobs::VEILLEUR)
             .enumerate()
         {
             loin = loin.max((m.p.x - c[0] as f64).hypot(m.p.z - c[2] as f64));
@@ -3888,7 +3888,7 @@ fn hameau(b: &mut Bot) {
         .g()
         .mobs
         .iter()
-        .find(|m| m.k == crate::mobs::VEILLEUR)
+        .find(|m| m.k == fanal::mobs::VEILLEUR)
         .unwrap()
         .p;
     let o = [DVec3::X, -DVec3::X, DVec3::Z, -DVec3::Z]
@@ -3910,7 +3910,7 @@ fn hameau(b: &mut Bot) {
         .g()
         .mobs
         .iter()
-        .filter(|m| m.k == crate::mobs::VEILLEUR)
+        .filter(|m| m.k == fanal::mobs::VEILLEUR)
         .min_by(|a, b| (a.p - o).length().total_cmp(&(b.p - o).length()))
         .unwrap()
         .p;
@@ -3920,7 +3920,7 @@ fn hameau(b: &mut Bot) {
     let t = b.g().open;
     b.check(
         &format!("un clic ouvre le troc ({t:?}, vie {vie})"),
-        matches!(t, Some(crate::survie::Open::Troc(q, _)) if q == c),
+        matches!(t, Some(fanal::survie::Open::Troc(q, _)) if q == c),
     );
     b.g().open = None;
     // troc : prix exact, limite du jour, renouvellement à l'aube
@@ -3929,14 +3929,14 @@ fn hameau(b: &mut Bot) {
     b.g().inv[0] = Stack::new(a, 1);
     let sans = b.g().troquer(c, m, 1);
     b.g().inv[0] = Stack::default();
-    crate::items::give(&mut b.g().inv, Stack::new(a, n * 6));
+    fanal::items::give(&mut b.g().inv, Stack::new(a, n * 6));
     let mut faits = 0;
     while b.g().troquer(c, m, 1) {
         faits += 1;
     }
     let (ra, rr) = (
-        crate::items::count(&b.g().inv, &|i| i == a),
-        crate::items::count(&b.g().inv, &|i| i == r),
+        fanal::items::count(&b.g().inv, &|i| i == a),
+        fanal::items::count(&b.g().inv, &|i| i == r),
     );
     b.check(
         &format!("troc : refus sans le prix, puis {faits} échanges, {rr} reçus, {ra} restants"),
@@ -3950,7 +3950,7 @@ fn hameau(b: &mut Bot) {
     );
     // renseignements du cartographe
     let vus = b.g().meta.seen.len() + b.g().meta.lieux.len();
-    b.g().inv[20] = Stack::new(crate::items::ECLAT, 8);
+    b.g().inv[20] = Stack::new(fanal::items::ECLAT, 8);
     let (x, y) = (b.g().troquer(c, 3, 3), b.g().troquer(c, 3, 4));
     let d = b.g().meta.seen.len() + b.g().meta.lieux.len() - vus;
     b.check(
@@ -3958,7 +3958,7 @@ fn hameau(b: &mut Bot) {
         x && y && d == 2,
     );
     // ils relèvent les maisons
-    let plan = crate::ruins::chantier(&b.g().world.gen, c);
+    let plan = fanal::ruins::chantier(&b.g().world.gen, c);
     b.g().meta.chantiers = vec![(c, 0, b.g().time)];
     b.g().freeze_time = false;
     b.g().time = env_time(2, 9.0);
@@ -3982,7 +3982,7 @@ fn hameau(b: &mut Bot) {
             if b.g()
                 .mobs
                 .iter()
-                .any(|m| m.k == crate::mobs::VEILLEUR && (m.p - q).length() < 11.0)
+                .any(|m| m.k == fanal::mobs::VEILLEUR && (m.p - q).length() < 11.0)
             {
                 pres += 1;
             }
@@ -3994,7 +3994,7 @@ fn hameau(b: &mut Bot) {
         (6..=14).contains(&n) && pres > 40,
     );
     // deux jours passés ailleurs
-    b.g().time += 2.0 * crate::env::DAY;
+    b.g().time += 2.0 * fanal::env::DAY;
     b.hold(&[], 25.0);
     let fait = plan
         .iter()
@@ -4024,7 +4024,7 @@ fn hameau(b: &mut Bot) {
     let t = b.g().time;
     let h = l
         .iter()
-        .map(|l| crate::celeste::place(l, t).y - l.0[1])
+        .map(|l| fanal::celeste::place(l, t).y - l.0[1])
         .fold(0.0, f64::max);
     b.check(
         &format!(
@@ -4105,7 +4105,7 @@ fn rayon(b: &mut Bot) {
     let r0 = ray(b, l);
     b.check(
         &format!("la lentille posée vise au loin (état {s:#x}), éteinte sans lumière : rayon {r0}"),
-        id(s) == LENTILLE && crate::optique::sens(s) != IVec3::ZERO && r0 == 0,
+        id(s) == LENTILLE && fanal::optique::sens(s) != IVec3::ZERO && r0 == 0,
     );
     b.g().put(l, state(LENTILLE, 5 << 4));
     // le plein soleil dans le dos suffit
@@ -4133,7 +4133,7 @@ fn rayon(b: &mut Bot) {
     b.g().put(v, VOILE as u16);
     b.hold(&[], 0.5);
     let g = b.g().glow();
-    let solid = crate::player::phase_solid(&b.g().world, VOILE as u16, v.x, v.y, v.z, &g);
+    let solid = fanal::player::phase_solid(&b.g().world, VOILE as u16, v.x, v.y, v.z, &g);
     let r = ray(b, l);
     b.check(
         &format!("la pierre de veille devient solide à 15 blocs et borne le rayon ({r})"),
@@ -4144,7 +4144,7 @@ fn rayon(b: &mut Bot) {
     b.g().pl.prev = b.g().pl.pos;
     b.hold(&[], 0.6);
     let g = b.g().glow();
-    let open = !crate::player::phase_solid(&b.g().world, VOILE as u16, v.x, v.y, v.z, &g);
+    let open = !fanal::player::phase_solid(&b.g().world, VOILE as u16, v.x, v.y, v.z, &g);
     let r = ray(b, l);
     b.check(
         &format!("un corps le coupe : rayon {r}, le passage s'ouvre"),
@@ -4241,14 +4241,14 @@ pub fn mem() -> f64 {
 }
 /// Un singe au clavier : gestes au hasard, longs voyages, sauvegardes et reprises. Rien ne doit casser.
 fn singe(b: &mut Bot, n: u32) {
-    let mut r = crate::noise::Rng::new(n as u64 * 7919);
+    let mut r = fanal::noise::Rng::new(n as u64 * 7919);
     let creative = n.is_multiple_of(2);
     let name = format!("Singe {n}");
     let g = Game::create(&name, &format!("singe{n}"), creative, 5);
     b.a.play(g);
     b.load();
     let t0 = std::time::Instant::now();
-    let all = crate::items::all();
+    let all = fanal::items::all();
     let keys = [
         K::KeyW,
         K::KeyA,
@@ -4326,11 +4326,11 @@ fn singe(b: &mut Bot, n: u32) {
         }
         if g.inv
             .iter()
-            .any(|s| s.n > crate::items::max_stack(s.id) && !s.empty())
+            .any(|s| s.n > fanal::items::max_stack(s.id) && !s.empty())
         {
             bad.push(format!(
                 "pile trop haute {:?}",
-                g.inv.iter().find(|s| s.n > crate::items::max_stack(s.id))
+                g.inv.iter().find(|s| s.n > fanal::items::max_stack(s.id))
             ));
             break;
         }
@@ -4341,7 +4341,7 @@ fn singe(b: &mut Bot, n: u32) {
         if r.f() < 0.10 {
             let k = (r.f() * 27.0) as usize;
             let id = all[(r.f() * all.len() as f32) as usize % all.len()];
-            g.inv[k] = Stack::new(id, crate::items::max_stack(id));
+            g.inv[k] = Stack::new(id, fanal::items::max_stack(id));
         }
         if r.f() < 0.02 {
             g.time += 300.0 * r.f() as f64;
@@ -4413,18 +4413,18 @@ fn singe(b: &mut Bot, n: u32) {
 }
 /// Truelle, clic du milieu : les gestes du bâtisseur.
 fn batir(b: &mut Bot) {
-    let l = crate::items::all();
+    let l = fanal::items::all();
     let mut u = l.clone();
     u.sort();
     u.dedup();
     let n: Vec<usize> = (0..4)
-        .map(|k| l.iter().filter(|i| crate::items::rayon(**i) == k).count())
+        .map(|k| l.iter().filter(|i| fanal::items::rayon(**i) == k).count())
         .collect();
     b.check(
         &format!("catalogue : {} objets sans doublon, rayons {n:?}", l.len()),
         u.len() == l.len() && n.iter().all(|k| *k > 8),
     );
-    use crate::items as it;
+    use fanal::items as it;
     let mut g = Game::create("Essai batir", "fanal", false, 5);
     g.meta.tips = 6;
     b.a.play(g);
@@ -4689,7 +4689,7 @@ fn put_at(b: &mut Bot, q: IVec3) -> bool {
     }
     clear(b, q);
     let mut tries = vec![];
-    for d in crate::game::DIRS {
+    for d in fanal::game::DIRS {
         if solid(b, q + d) {
             let n = d.as_dvec3();
             for o in [
@@ -4725,16 +4725,16 @@ fn craft_ui(b: &mut Bot, out: u16, all: bool) -> bool {
         ((w - 182.0 - 200.0 - 6.0) / 2.0).floor(),
         ((h - 172.0) / 2.0 - 6.0).floor(),
     );
-    let r = crate::items::recipes()
+    let r = fanal::items::recipes()
         .iter()
         .find(|r| r.out.id == out)
         .unwrap();
-    let n = crate::items::recipes()
+    let n = fanal::items::recipes()
         .iter()
         .filter(|q| q.cat == r.cat)
         .position(|q| q.out.id == out)
         .unwrap();
-    let had = crate::items::count(&b.g().inv, &|i| i == out);
+    let had = fanal::items::count(&b.g().inv, &|i| i == out);
     b.click_ui(x0 + 92.0 + r.cat as f32 * 21.0 + 9.0, y0 + 12.0);
     b.hold(&[], 0.05);
     let mut i = Input {
@@ -4750,7 +4750,7 @@ fn craft_ui(b: &mut Bot, out: u16, all: bool) -> bool {
     }
     b.tick(&mut i);
     b.hold(&[], 0.05);
-    crate::items::count(&b.g().inv, &|i| i == out) > had
+    fanal::items::count(&b.g().inv, &|i| i == out) > had
 }
 fn pick_up(b: &mut Bot) {
     for _ in 0..10 {
@@ -4771,7 +4771,7 @@ fn pick_up(b: &mut Bot) {
 }
 /// La promesse du jeu : mains vides, un refuge avant la nuit, et le retrouver le lendemain.
 fn partie(b: &mut Bot) {
-    use crate::items as it;
+    use fanal::items as it;
     let mut g = Game::create("Partie complete", "fanal", false, 5);
     g.meta.tips = 6;
     b.a.play(g);
@@ -4986,7 +4986,7 @@ fn partie(b: &mut Bot) {
     }
     plan.extend(roof);
     plan.push(last);
-    let hour = crate::env::tod(b.g().time) * 24.0;
+    let hour = fanal::env::tod(b.g().time) * 24.0;
     let total = plan.len();
     b.check(&format!("refuge de {total} blocs bâti à la main, {miss} manquants, à {hour:.1} h (monté de {up:.1})"), miss == 0 && hour < 19.0);
     if hold_item(b, &|i| i == ETABLI as u16) {
@@ -5004,7 +5004,7 @@ fn partie(b: &mut Bot) {
     // --- la nuit
     b.skim = true;
     let (mut low, mut t) = (20.0f32, 0.0);
-    while crate::env::day(b.g().time) < 2 || crate::env::tod(b.g().time) < 0.27 {
+    while fanal::env::day(b.g().time) < 2 || fanal::env::tod(b.g().time) < 0.27 {
         b.hold(&[], 2.0);
         t += 2.0;
         low = low.min(b.g().hp);
@@ -5013,9 +5013,9 @@ fn partie(b: &mut Bot) {
         }
     }
     b.skim = false;
-    let foes = b.g().count(crate::mobs::hostile);
+    let foes = b.g().count(fanal::mobs::hostile);
     let (hp, food) = (b.g().hp, b.g().food);
-    let d = crate::env::day(b.g().time);
+    let d = fanal::env::day(b.g().time);
     b.check(&format!("nuit passée à l'abri : jour {d}, santé {hp:.0} (minimum {low:.0}), faim {food:.0}, {foes} bêtes autour"), hp >= 10.0 && d == 2 && low >= 10.0);
     // --- sauvegarder et quitter par le menu, puis reprendre
     let snap: Vec<State> = plan
@@ -5035,7 +5035,7 @@ fn partie(b: &mut Bot) {
     );
     let vue = list_worlds()
         .first()
-        .and_then(|w| crate::render::load_png(&w.0.join("vue.png")));
+        .and_then(|w| fanal_render::render::load_png(&w.0.join("vue.png")));
     let nuance = vue.as_ref().map_or(0, |v| {
         let c = || v.2.as_chunks::<4>().0.iter().flat_map(|p| p[..3].iter());
         c().max().unwrap() - c().min().unwrap()
@@ -5092,15 +5092,15 @@ fn partie(b: &mut Bot) {
     );
 }
 fn items_n(g: &Game) -> u32 {
-    crate::items::count(&g.inv, &|i| i == crate::items::DARD)
+    fanal::items::count(&g.inv, &|i| i == fanal::items::DARD)
 }
 
 /// Carnet, épave à ranimer, hameau, pousses.
 fn carnet(b: &mut Bot) {
     use crate::carnet as ca;
-    use crate::items as it;
-    use crate::ruins;
-    use crate::survie::Open;
+    use fanal::items as it;
+    use fanal::ruins;
+    use fanal::survie::Open;
     let g = Game::create("Essai carnet", "fanal", false, 6);
     b.a.play(g);
     b.g().no_spawn = true;
@@ -5392,9 +5392,9 @@ fn c_of(p: IVec3) -> DVec3 {
 
 /// Étape 3 : options de monde, album photo et cadre, balises de carte, composeur, phare bâti.
 fn contenu(b: &mut Bot) {
-    use crate::game::{Beast, Meta, OptionsMonde};
-    use crate::items;
-    use crate::survie::Open;
+    use fanal::game::{Beast, Meta, OptionsMonde};
+    use fanal::items;
+    use fanal::survie::Open;
     // --- options de monde dans l'écran « Nouveau monde »
     b.a.screen = Screen::Create;
     // panneau 340x288 centré : x=150, y=36 ; cases 154x18 en deux colonnes
@@ -5451,7 +5451,7 @@ fn contenu(b: &mut Bot) {
         ..Default::default()
     };
     pm.mobs.push(Beast {
-        k: crate::mobs::RODEUR,
+        k: fanal::mobs::RODEUR,
         var: 0,
         p: [0.0, 120.0, 0.0],
         hp: 5.0,
@@ -5531,14 +5531,14 @@ fn contenu(b: &mut Bot) {
     b.a.bag.balise_focus = false;
     b.a.bag.carnet_msg.clear();
     let p = arena(b, 10);
-    let dossier = crate::album::dossier();
+    let dossier = fanal::album::dossier();
     let _ = std::fs::create_dir_all(&dossier);
     let px = vec![180u8; 8 * 8 * 4];
     let ph1 = dossier.join("fanal_100.png");
     let ph2 = dossier.join("fanal_200.png");
-    let _ = crate::render::save_png(&ph1, 8, 8, &px);
-    let _ = crate::render::save_png(&ph2, 8, 8, &px);
-    let liste = crate::album::liste();
+    let _ = fanal_render::render::save_png(&ph1, 8, 8, &px);
+    let _ = fanal_render::render::save_png(&ph2, 8, 8, &px);
+    let liste = fanal::album::liste();
     b.check(
         &format!(
             "l'album liste les photos de la plus récente à la plus ancienne ({})",
@@ -5556,7 +5556,7 @@ fn contenu(b: &mut Bot) {
         ouvert && vu.as_deref() == Some(ph2.as_path()),
     );
     b.click_ui(336.0, 258.0); // Supprimer
-    let apres_suppr = crate::album::liste();
+    let apres_suppr = fanal::album::liste();
     b.check(
         "« Supprimer » efface la photo choisie",
         !ph2.exists() && apres_suppr.len() == 1 && apres_suppr[0] == ph1,
@@ -5632,7 +5632,7 @@ fn contenu(b: &mut Bot) {
     {
         let g = b.g();
         g.melodie_init();
-        g.meta.melodie = vec![crate::chant::MELODIE_SILENCE; crate::chant::MELODIE_PAS];
+        g.meta.melodie = vec![fanal::chant::MELODIE_SILENCE; fanal::chant::MELODIE_PAS];
         g.meta.melodie[0] = 0;
         g.meta.melodie[1] = 4;
         g.meta.melodie[2] = 9;
@@ -5642,7 +5642,7 @@ fn contenu(b: &mut Bot) {
     b.g().melodie_effacer();
     let ok_dec = b.g().melodie_decoder(&code).is_ok();
     let ok_part = b.g().melodie_partager().is_ok();
-    let fichier_mel = crate::save::root().join("melodie.txt").is_file();
+    let fichier_mel = fanal::save::root().join("melodie.txt").is_file();
     b.g().melodie_effacer();
     let ok_charg = b.g().melodie_charger().is_ok();
     let (mel_ok, timbre_ok) = (b.g().meta.melodie.clone(), b.g().meta.timbre_melodie);
@@ -5671,7 +5671,7 @@ fn contenu(b: &mut Bot) {
                 .iter()
                 .filter(|e| {
                     e.comme_son()
-                        .is_some_and(|s| matches!(s.son, crate::survie::Sfx::Note(..)))
+                        .is_some_and(|s| matches!(s.son, fanal::survie::Sfx::Note(..)))
                 })
                 .count(),
             !g.melodie_jouant,
@@ -5681,7 +5681,7 @@ fn contenu(b: &mut Bot) {
         &format!("la mélodie se rejoue puis s'arrête au bout de seize temps ({notes} notes)"),
         first && fini && notes == 3,
     );
-    b.g().meta.melodie[0] = crate::chant::MELODIE_SILENCE;
+    b.g().meta.melodie[0] = fanal::chant::MELODIE_SILENCE;
     b.a.bag.chant_sel = 0;
     b.hold(&[], 0.02);
     b.click_ui(155.0, 126.0); // première case de la grille
@@ -5711,7 +5711,7 @@ fn contenu(b: &mut Bot) {
     b.g().inv[0] = Stack::new(items::ECLAT, 4);
     let avant = b.g().meta.phares.len();
     b.g().kindle(f, state(FOYER, 0));
-    let base = [f.x, f.y - crate::ruins::HAUT - 1, f.z];
+    let base = [f.x, f.y - fanal::ruins::HAUT - 1, f.z];
     let (allume, phares, garde, point, voyage_ok) = {
         let g = b.g();
         (
@@ -5722,7 +5722,7 @@ fn contenu(b: &mut Bot) {
             g.meta.phares.clone(),
             g.warded(f.as_dvec3()),
             g.near_ph.iter().any(|(q, lit)| *lit && *q == base),
-            crate::ruins::foyer(base) == [f.x, f.y, f.z],
+            fanal::ruins::foyer(base) == [f.x, f.y, f.z],
         )
     };
     b.check(
@@ -5739,5 +5739,5 @@ fn contenu(b: &mut Bot) {
     let _ = b.g();
 }
 fn env_time(day: u32, h: f64) -> f64 {
-    (day as f64 - 1.0 + h / 24.0) * crate::env::DAY
+    (day as f64 - 1.0 + h / 24.0) * fanal::env::DAY
 }

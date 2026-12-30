@@ -24,7 +24,7 @@ pub struct Nef {
     pub lo: IVec3,
     pub hi: IVec3,
     pub turn: f32,
-    pub(crate) dirty: bool,
+    pub dirty: bool,
     pub model: Option<usize>,
     pub lamps: Vec<IVec3>,
     chests: Vec<([i32; 3], Vec<Stack>)>,

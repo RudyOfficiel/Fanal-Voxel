@@ -2,10 +2,10 @@
 //!
 //! Extrait de `models` pour que la géométrie CPU de `models` ne dépende plus des
 //! textures (`fanal-render`). Seul le client affiche ces icônes.
-use crate::blocks::tx;
-use crate::geometrie_types::EV;
-use crate::models::{FLAT, LUM};
-use crate::textures;
+use fanal::blocks::tx;
+use fanal::geometrie_types::EV;
+use fanal::models::{FLAT, LUM};
+use fanal_render::textures;
 use glam::{Mat3, Vec3};
 
 /// Trace un modèle en icône `n`x`n` RGBA (sur-échantillonnage 3x, z-buffer).

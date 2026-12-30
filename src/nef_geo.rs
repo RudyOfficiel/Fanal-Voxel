@@ -12,7 +12,7 @@ use crate::reseau::RoleJeu;
 use glam::{DVec3, IVec3, Mat4, Vec3, Vec4};
 
 impl Nef {
-    pub(crate) fn mesh(&self) -> Vec<EV> {
+    pub fn mesh(&self) -> Vec<EV> {
         let mut v = vec![];
         let mut z = self.lo.z;
         while z < self.hi.z {
