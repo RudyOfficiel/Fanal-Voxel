@@ -77,4 +77,30 @@ Fichiers candidats et dépendances réelles, relevées dans le code :
   `fanal-render`. L'indépendance du serveur viendra en P3.2-A après H2.
 - La préparation de trame (`src/vue.rs`) et `models`/`sculpt`/`*_geo` restent dans
   `fanal` ; leur déplacement éventuel dépend de H2 (client) car ils lisent `Game`.
-- Tests CPU propres à `fanal-render` : aucun à la fin de G2 ; à ajouter en G3.
+- Tests CPU propres à `fanal-render` : aucun à la fin de G2 ; ajoutés en G3 (ci-dessous).
+
+## 6. Validation G3 — tests CPU du rendu extrait
+
+5 tests ajoutés dans `crates/fanal-render` (tous CPU, sans GPU ni fenêtre) :
+
+- `render::tests::camera_dir_et_vue_deterministes` : direction et matrice de vue de
+  `Camera` pour des angles connus, invariants `view * dir = -Z` et identité à l'arrêt.
+- `render::tests::globals_layout_gpu` : taille 960 octets, alignement 16, décalages
+  `offset_of!` des champs principaux de `Globals` (vp 0, ivp 64, cam_i 128, cam_f 144,
+  casc 272, lantern 480, ink 528, lamps 592, beacons 848, wx 912, betes 928),
+  `Pod`/`Zeroable` (zéro binaire accepté).
+- `render::tests::png_aller_retour_et_reduction` : `save_png` → `load_png` identique
+  pour une image 2×2 RGBA ; `reduire` 2×2 → 1×1 donne la moyenne attendue
+  `[55, 65, 75, 255]` ; nettoyage du fichier temporaire.
+- `textures::tests::mips_deterministes_et_dimensions` : `build()` produit
+  `tx::COUNT` couches à 6 niveaux mip, 32×32×4 octets au niveau 0, 4 octets au niveau 5,
+  et deux appels donnent les mêmes octets.
+- `textures::tests::texel_borne_et_periodique` : `texel` reste dans `[0, 1]` et est
+  périodique en x/y sur `N`.
+
+Résultat : `cargo test -p fanal-render --locked` → 5 passés, 0 échec (0,26 s).
+Après ajout : suite workspace 250 tests actifs, 0 échec, 5 ignorés (std et `robot`),
+clippy et fmt propres (voir `PROGRESSION-AUTONOME.md`).
+
+**Non vérifié** : exécution GPU, validation des pipelines et shaders par wgpu, rendu
+visuel et captures. Procédure et cases à cocher : [VALIDATION-GRAPHIQUE.md](VALIDATION-GRAPHIQUE.md).

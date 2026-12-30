@@ -2440,3 +2440,89 @@ pub fn load_png(path: &std::path::Path) -> Option<(u32, u32, Vec<u8>)> {
     b.truncate(i.buffer_size());
     Some((i.width, i.height, b))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn camera_dir_et_vue_deterministes() {
+        let cam = Camera {
+            pos: DVec3::ZERO,
+            yaw: 0.0,
+            pitch: 0.0,
+            roll: 0.0,
+            fov: 1.2,
+        };
+        assert_eq!(cam.dir(), Vec3::new(0.0, 0.0, -1.0));
+        assert_eq!(cam.view(), Mat4::IDENTITY);
+
+        let cam = Camera {
+            pos: DVec3::new(1.0, 2.0, 3.0),
+            yaw: std::f32::consts::FRAC_PI_2,
+            pitch: 0.0,
+            roll: 0.0,
+            fov: 1.2,
+        };
+        let d = cam.dir();
+        assert!(
+            d.x < -0.999 && d.y.abs() < 1e-6 && d.z.abs() < 1e-6,
+            "{d:?}"
+        );
+        let v = cam.view();
+        assert!(
+            (v.transform_vector3(Vec3::new(0.0, 0.0, -1.0)) - Vec3::new(1.0, 0.0, 0.0)).length()
+                < 1e-5
+        );
+
+        // la vue ramène toujours la direction de visée sur -Z
+        let cam = Camera {
+            pos: DVec3::ZERO,
+            yaw: 0.7,
+            pitch: -0.3,
+            roll: 0.2,
+            fov: 1.2,
+        };
+        let d = cam.dir();
+        let v = cam.view().transform_vector3(d);
+        assert!((v - Vec3::new(0.0, 0.0, -1.0)).length() < 1e-5, "{v:?}");
+    }
+
+    #[test]
+    fn globals_layout_gpu() {
+        use std::mem::{align_of, offset_of, size_of};
+        assert_eq!(size_of::<Globals>(), 960);
+        assert_eq!(align_of::<Globals>(), 16);
+        assert_eq!(offset_of!(Globals, vp), 0);
+        assert_eq!(offset_of!(Globals, ivp), 64);
+        assert_eq!(offset_of!(Globals, cam_i), 128);
+        assert_eq!(offset_of!(Globals, cam_f), 144);
+        assert_eq!(offset_of!(Globals, casc), 272);
+        assert_eq!(offset_of!(Globals, lantern), 480);
+        assert_eq!(offset_of!(Globals, ink), 528);
+        assert_eq!(offset_of!(Globals, lamps), 592);
+        assert_eq!(offset_of!(Globals, beacons), 848);
+        assert_eq!(offset_of!(Globals, wx), 912);
+        assert_eq!(offset_of!(Globals, betes), 928);
+        let z: Globals = Zeroable::zeroed();
+        let bytes = bytemuck::bytes_of(&z);
+        assert_eq!(bytes.len(), 960);
+        assert!(bytes.iter().all(|b| *b == 0));
+    }
+
+    #[test]
+    fn png_aller_retour_et_reduction() {
+        let dir = std::env::temp_dir().join(format!("fanal-render-test-{}", std::process::id()));
+        let path = dir.join("essai.png");
+        let px = [
+            10u8, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255,
+        ];
+        save_png(&path, 2, 2, &px).expect("écriture PNG");
+        let (w, h, lu) = load_png(&path).expect("lecture PNG");
+        assert_eq!((w, h), (2, 2));
+        assert_eq!(lu, px.to_vec());
+        let r = reduire(2, 2, &px, 1, 1);
+        assert_eq!(r, vec![55, 65, 75, 255]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

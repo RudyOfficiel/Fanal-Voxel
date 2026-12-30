@@ -59,7 +59,7 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 |---|---|---|---|
 | P3.1-G1 | Préparation de `fanal-render` (inventaire final, frontières, shaders) | VALIDE | inventaire dans `docs/P31-G1-G2-FANAL-RENDER.md` |
 | P3.1-G2 | Créer `crates/fanal-render`, y déplacer la couche graphique (`render.rs`, `textures.rs`, PNG, Globals, shaders) avec réexports temporaires | VALIDE | crate créée, shaders inchangés, 245 tests verts, clippy propre |
-| P3.1-G3 | Validation CPU du rendu extrait ; procédure GPU hors VM | EN_COURS | tests CPU à ajouter dans `fanal-render`, doc de validation GPU |
+| P3.1-G3 | Validation CPU du rendu extrait ; procédure GPU hors VM | VALIDE | 5 tests CPU dans `fanal-render` ; `docs/VALIDATION-GRAPHIQUE.md` ; GPU non exécuté |
 
 ### Phase D — Extraction du client
 

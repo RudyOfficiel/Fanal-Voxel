@@ -2305,3 +2305,40 @@ pub fn texel(t: u16, x: i32, y: i32) -> [f32; 4] {
     });
     c[(t.min(tx::COUNT - 1) as i32 * N * N + y.rem_euclid(N) * N + x.rem_euclid(N)) as usize]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mips_deterministes_et_dimensions() {
+        let (a1, b1) = build();
+        let (a2, b2) = build();
+        assert_eq!(a1.levels.len(), tx::COUNT as usize);
+        assert_eq!(b1.levels.len(), tx::COUNT as usize);
+        for t in 0..tx::COUNT as usize {
+            assert_eq!(a1.levels[t].len(), 6, "niveaux mip de la couche {t}");
+            assert_eq!(a1.levels[t][0].len(), (N * N * 4) as usize);
+            assert_eq!(a1.levels[t][5].len(), 4);
+            assert_eq!(a1.levels[t][0], a2.levels[t][0]);
+            assert_eq!(b1.levels[t][0], b2.levels[t][0]);
+        }
+    }
+
+    #[test]
+    fn texel_borne_et_periodique() {
+        for (t, x, y) in [
+            (0u16, 0, 0),
+            (3, 5, 7),
+            (tx::TORCHE, 31, 31),
+            (tx::COUNT - 1, 1, 2),
+        ] {
+            let p = texel(t, x, y);
+            assert!(
+                p.iter().all(|v| (0.0..=1.0).contains(v)),
+                "{t} {x} {y}: {p:?}"
+            );
+            assert_eq!(p, texel(t, x + N, y - N));
+        }
+    }
+}
