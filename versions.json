@@ -1,7 +1,21 @@
 {
   "schema": 1,
-  "updated": "2026-12-30",
+  "updated": "2026-12-31",
   "versions": [
+    {
+      "version": "1.7.1",
+      "tag": "v1.7.1",
+      "date": "2026-12-31",
+      "title": "Plus léger sur les petits PC sans carte graphique",
+      "channel": "stable",
+      "notes": "- Date : 31 décembre 2026 (hors défi)\n- Rendu adapté à la carte : au démarrage, le jeu classe la carte graphique en dédiée, intégrée ou logicielle (llvmpipe, SwiftShader, WARP, pilote basique de Windows, noms Intel UHD/HD/Iris, Radeon Graphics, etc.). Sur carte intégrée ou rendu logiciel, l'anticrénelage de la scène passe de MSAA 4 à aucune MSAA (1 échantillon), les cartes d'ombre de 2048 à 1024 texels et le flou lumineux de 6 à 4 niveaux ; sur carte dédiée, rien ne change. Si aucune carte compatible Vulkan, DirectX 12 ou Metal n'est trouvée, le jeu essaie automatiquement le rendu logiciel avant d'abandonner.\n- Premier lancement sur petit PC : sans fichier reglages.json, une carte intégrée ou logicielle reçoit un profil léger : 8 chunks d'affichage, 6 de simulation, finesse 75 %, ombres et transparences désactivées, particules réduites, entités 75 %, 60 images par seconde au maximum et FPS réduits au repos. Un fichier de réglages existant n'est jamais modifié.\n- Page Graphismes : deux boutons, « Profil petit PC » et « Qualité normale », appliquent ces réglages en un clic sans toucher aux préférences personnelles (volume, touches, interface, champ de vision, souris). Le F3 affiche aussi le nombre d'échantillons MSAA.\n- Inchangé : gameplay, contrôles, protocole V2, sauvegardes (monde.json 52 clés, FANALRG1), shaders existants, formats et launcher 0.3.1. Les lots F1 à F3 (audit réseau, validations, profils persistants) restent inclus.\n- Limites connues : aucun GPU, écran ni Windows dans l'environnement de développement ; le gain réel en images par seconde n'a pas été mesuré sur une vraie carte intégrée et le nouveau chemin sans MSAA est validé par compilation et tests unitaires, pas par une exécution graphique locale.\n- Vérifications : formatage, vérification et Clippy du workspace (standard et robot), 270 tests workspace verts (standard et robot, 5 ignorés), vérification du serveur et du site.",
+      "windows_x64": {
+        "file": "Fanal-1.7.1-windows-x64.zip",
+        "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.7.1/Fanal-1.7.1-windows-x64.zip",
+        "size": 4002886,
+        "sha256": "41c0b7b7d281414a0aa3d74b88edc69ae12e664e292e1bef03a648d2dbb5f61a"
+      }
+    },
     {
       "version": "1.7.0",
       "tag": "v1.7.0",
@@ -174,8 +188,8 @@
   "launcher": {
     "version": "0.3.1",
     "file": "Fanal-Launcher-Windows.exe",
-    "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.7.0/Fanal-Launcher-Windows.exe",
+    "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.7.1/Fanal-Launcher-Windows.exe",
     "size": 6556160,
-    "sha256": "9ddf44a7b9801ef7c3e3c324530c6c218f331f4e3cd843121ab86d3c9bbd239b"
+    "sha256": "cdf974ec3e0f5e963773d35d064a6a188f3983e8aca8ed9f79ab5500d3002037"
   }
 }
