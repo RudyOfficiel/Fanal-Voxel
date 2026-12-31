@@ -275,6 +275,12 @@ impl ProfilJoueur {
             j.pl.pos = pos;
             j.pl.prev = pos;
             j.pl.vel = Vec3::ZERO;
+            // téléportation : le sommet de chute repart de la position reprise,
+            // sinon la différence avec la position d'accueil provoque une chute
+            // imaginaire et des dégâts à la reconnexion (lot F6).
+            j.pl.peak = pos.y;
+            j.pl.ground = false;
+            j.pl.smooth_y = 0.0;
         }
         j.pl.yaw = p.yaw;
         j.pl.pitch = p.pitch;

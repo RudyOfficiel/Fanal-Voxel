@@ -459,6 +459,12 @@ const DELAI_BONJOUR: Duration = Duration::from_secs(2);
 const TAILLE_MAX_BONJOUR: usize = 64 * 1024;
 /// Nombre maximal d'entrées appliquées par seconde et par invité (très au-dessus de 120 Hz).
 const ENTREES_MAX_PAR_SECONDE: u32 = 600;
+/// Délai sans aucune activité reçue d'un invité accueilli avant de le fermer (lot F6).
+const DELAI_INACTIVITE: Duration = Duration::from_secs(30);
+/// Plafond du tampon d'envoi TCP d'un client (lot F6) : au-delà, le client est
+/// fermé (lecteur trop lent). Une trame seule plus grande que le plafond reste
+/// acceptée quand le tampon est vide (une trame valide fait au plus 16 Mio).
+const PLAFOND_BUF_OUT: usize = 1024 * 1024;
 
 /// Limiteur à fenêtre fixe d'une seconde pour les entrées d'un invité.
 struct LimiteurEntrees {
@@ -499,6 +505,25 @@ struct FluxClient {
     depuis: Instant,
     /// limite de fréquence des entrées reçues de ce client
     limiteur: LimiteurEntrees,
+    /// dernière activité reçue du client (trame TCP, paquet UDP légitime, accueil)
+    derniere_activite: Instant,
+    /// tampon d'envoi saturé : lecteur trop lent, client à fermer (lot F6)
+    sature: bool,
+}
+
+/// Ajoute une trame au tampon d'envoi TCP d'un client sans dépasser le plafond.
+/// Rend `false` (et marque le client saturé) si le tampon non vide dépasserait le
+/// plafond ; une trame seule plus grande est acceptée quand le tampon est vide.
+fn pousser_sortie(f: &mut FluxClient, t: &[u8], plafond: usize) -> bool {
+    if f.sature {
+        return false;
+    }
+    if !f.buf_out.is_empty() && f.buf_out.len() + t.len() > plafond {
+        f.sature = true;
+        return false;
+    }
+    f.buf_out.extend_from_slice(t);
+    true
 }
 
 /// Vrai si `seq` est plus récent que la dernière entrée appliquée de ce client.
@@ -523,6 +548,7 @@ fn diffuser_etat(
     cible: Option<u8>,
     etat: &EtatReseau,
     stats: &StatsReseau,
+    plafond_buf_out: usize,
 ) {
     if let Some(c) = cible {
         if !clients.iter().any(|f| f.id == Some(c)) {
@@ -538,7 +564,7 @@ fn diffuser_etat(
     };
     let mut tcp: Option<Vec<u8>> = None;
     for f in clients.iter_mut() {
-        if f.id.is_none() || cible.is_some_and(|c| f.id != Some(c)) {
+        if f.id.is_none() || f.sature || cible.is_some_and(|c| f.id != Some(c)) {
             continue;
         }
         // un datagramme UDP tient dans 65 507 octets : au-delà, ou si l'UDP
@@ -559,10 +585,21 @@ fn diffuser_etat(
             tcp = trame(&MessageHote::Etat(Box::new(etat.clone()))).ok();
         }
         if let Some(t) = &tcp {
-            f.buf_out.extend_from_slice(t);
-            stats.message_envoye();
+            if pousser_sortie(f, t, plafond_buf_out) {
+                stats.message_envoye();
+            }
         }
     }
+}
+
+/// Réglages du serveur local transmis au fil `fanal-hote`.
+struct ContexteHote {
+    evts: Sender<EvtHote>,
+    nom: String,
+    port: u16,
+    stats: Arc<StatsReseau>,
+    delai_inactivite: Duration,
+    plafond_buf_out: usize,
 }
 
 fn serveur(
@@ -574,6 +611,30 @@ fn serveur(
     port: u16,
     stats: Arc<StatsReseau>,
 ) {
+    serveur_avec(
+        tcp,
+        udp,
+        cmd,
+        ContexteHote {
+            evts,
+            nom,
+            port,
+            stats,
+            delai_inactivite: DELAI_INACTIVITE,
+            plafond_buf_out: PLAFOND_BUF_OUT,
+        },
+    );
+}
+
+fn serveur_avec(tcp: TcpListener, udp: UdpSocket, cmd: Receiver<CmdHote>, ctx: ContexteHote) {
+    let ContexteHote {
+        evts,
+        nom,
+        port,
+        stats,
+        delai_inactivite,
+        plafond_buf_out,
+    } = ctx;
     let mut clients: Vec<FluxClient> = vec![];
     let mut libre = [true; MAX_JOUEURS];
     libre[0] = false;
@@ -598,19 +659,29 @@ fn serveur(
                 CmdHote::Envoyer { cible, msg } => {
                     let Ok(t) = trame(&msg) else { continue };
                     for f in &mut clients {
-                        if f.id.is_some() && (cible.is_none() || f.id == cible) {
-                            f.buf_out.extend_from_slice(&t);
+                        if f.id.is_some()
+                            && !f.sature
+                            && (cible.is_none() || f.id == cible)
+                            && pousser_sortie(f, &t, plafond_buf_out)
+                        {
                             stats.message_envoye();
                         }
                     }
                 }
                 CmdHote::Etat(etat) => {
-                    diffuser_etat(&mut clients, &udp, None, etat.as_ref(), &stats);
+                    diffuser_etat(
+                        &mut clients,
+                        &udp,
+                        None,
+                        etat.as_ref(),
+                        &stats,
+                        plafond_buf_out,
+                    );
                 }
                 CmdHote::EtatsPour(etats) => {
                     // lot F5 : un instantané filtré par invité (même tick, même JSON)
                     for (id, etat) in &etats {
-                        diffuser_etat(&mut clients, &udp, Some(*id), etat, &stats);
+                        diffuser_etat(&mut clients, &udp, Some(*id), etat, &stats, plafond_buf_out);
                     }
                 }
             }
@@ -643,6 +714,8 @@ fn serveur(
                         dernier_seq: None,
                         depuis: maintenant,
                         limiteur: LimiteurEntrees::new(maintenant),
+                        derniere_activite: maintenant,
+                        sature: false,
                     });
                     occupe = true;
                 }
@@ -658,9 +731,32 @@ fn serveur(
                 occupe = true;
                 continue;
             }
+            // lot F6 : lecteur trop lent, tampon d'envoi au-delà du plafond
+            if f.sature {
+                a_retirer.push(idx);
+                occupe = true;
+                continue;
+            }
             let mut t = [0u8; 4096];
             let mut erreur = false;
+            let mut inactif = false;
+            // lot F6 : invité accueilli sans aucun trafic depuis le délai d'inactivité
+            if f.id.is_some() && f.derniere_activite.elapsed() > delai_inactivite {
+                if let Ok(t) = trame(&MessageHote::Ferme {
+                    raison: "Déconnecté pour inactivité.".into(),
+                }) {
+                    if pousser_sortie(f, &t, plafond_buf_out) {
+                        stats.message_envoye();
+                    }
+                }
+                erreur = true;
+                inactif = true;
+                occupe = true;
+            }
             loop {
+                if inactif {
+                    break;
+                }
                 match f.tcp.read(&mut t) {
                     Ok(0) => {
                         erreur = true;
@@ -668,6 +764,7 @@ fn serveur(
                     }
                     Ok(n) => {
                         f.buf_in.extend_from_slice(&t[..n]);
+                        f.derniere_activite = Instant::now();
                         stats.tcp_recu(n);
                         occupe = true;
                         if f.id.is_none() && f.buf_in.len() > TAILLE_MAX_BONJOUR {
@@ -684,6 +781,9 @@ fn serveur(
             }
             // trames complètes
             loop {
+                if inactif {
+                    break;
+                }
                 match extraire_trame(&mut f.buf_in) {
                     Ok(Some(d)) => {
                         occupe = true;
@@ -782,7 +882,7 @@ fn serveur(
                     }
                 }
             }
-            if erreur {
+            if erreur || f.sature {
                 a_retirer.push(idx);
             }
         }
@@ -834,6 +934,7 @@ fn serveur(
                                 legitime = f.udp == Some(src);
                                 if legitime {
                                     // l'UDP passe : on reprend les instantanés par UDP
+                                    f.derniere_activite = Instant::now();
                                     f.tcp_etat = false;
                                     acceptee = entree_plus_recente(f, mseq)
                                         && f.limiteur.autorise(Instant::now());
@@ -1001,6 +1102,13 @@ fn client(
                 Ok(CmdInvite::Arreter) | Err(mpsc::TryRecvError::Disconnected) => return,
                 Ok(CmdInvite::Envoyer(m)) => {
                     if let Ok(t) = trame(&m) {
+                        // lot F6 : hôte qui ne lit plus, tampon d'envoi plafonné
+                        if !buf_out.is_empty() && buf_out.len() + t.len() > PLAFOND_BUF_OUT {
+                            let _ = evts.send(EvtInvite::Ferme(
+                                "Connexion perdue : tampon d'envoi saturé.".into(),
+                            ));
+                            return;
+                        }
                         buf_out.extend_from_slice(&t);
                         stats.message_envoye();
                         occupe = true;
@@ -1029,11 +1137,14 @@ fn client(
             }
         }
         // --- TCP (fiables)
+        // lot F6 : une fin TCP est signalée après traitement des trames déjà lues,
+        // pour ne pas perdre un `Ferme` motivé (inactivité, arrêt) écrit juste avant.
+        let mut fin_tcp = false;
         loop {
             match tcp.read(&mut tampon_tcp) {
                 Ok(0) => {
-                    let _ = evts.send(EvtInvite::Ferme("L'hôte a fermé la partie.".into()));
-                    return;
+                    fin_tcp = true;
+                    break;
                 }
                 Ok(n) => {
                     occupe = true;
@@ -1111,6 +1222,10 @@ fn client(
                     return;
                 }
             }
+        }
+        if fin_tcp {
+            let _ = evts.send(EvtInvite::Ferme("L'hôte a fermé la partie.".into()));
+            return;
         }
         // --- UDP (états de l'hôte)
         loop {
@@ -2396,6 +2511,307 @@ mod tests {
             ),
             "déconnexion du client en repli comptée"
         );
+    }
+
+    /// Démarre un serveur local avec des réglages F6 réduits (délai d'inactivité et
+    /// plafond de `buf_out`) pour observer le vrai fil en quelques centaines de ms.
+    fn serveur_essai_f6(
+        delai_inactivite: Duration,
+        plafond_buf_out: usize,
+    ) -> (
+        u16,
+        Sender<CmdHote>,
+        Receiver<EvtHote>,
+        Arc<StatsReseau>,
+        std::thread::JoinHandle<()>,
+    ) {
+        let (tcp, udp, port) = lier(0).unwrap();
+        tcp.set_nonblocking(true).unwrap();
+        udp.set_nonblocking(true).unwrap();
+        let (cmd, crx) = mpsc::channel::<CmdHote>();
+        let (etx, erx) = mpsc::channel::<EvtHote>();
+        let stats = Arc::new(StatsReseau::new());
+        let stats_fil = stats.clone();
+        let fil = std::thread::spawn(move || {
+            serveur_avec(
+                tcp,
+                udp,
+                crx,
+                ContexteHote {
+                    evts: etx,
+                    nom: "Essai F6".into(),
+                    port,
+                    stats: stats_fil,
+                    delai_inactivite,
+                    plafond_buf_out,
+                },
+            )
+        });
+        (port, cmd, erx, stats, fil)
+    }
+
+    /// Invité accueilli sans aucun trafic : `Ferme` motivée puis `Deconnexion` après
+    /// le délai ; tant qu'il envoie ses entrées, il reste connecté (lot F6).
+    #[test]
+    fn client_inactif_ferme_apres_delai_et_activite_le_garde_en_vie() {
+        let delai = Duration::from_millis(450);
+        let (port, cmd, erx, stats, fil) = serveur_essai_f6(delai, PLAFOND_BUF_OUT);
+        let mut inv = Invite::connecter(&format!("127.0.0.1:{port}"), "Endormi").unwrap();
+        let id = loop {
+            match attendre(&erx, Duration::from_secs(3)) {
+                Some(EvtHote::Connexion { id, nom }) => {
+                    assert_eq!(nom, "Endormi");
+                    break id;
+                }
+                Some(_) => continue,
+                None => panic!("connexion non reçue"),
+            }
+        };
+        // trafic régulier (entrées) sur plus de trois fois le délai : pas de fermeture
+        let fin = Instant::now() + delai * 3;
+        while Instant::now() < fin {
+            inv.envoyer_entree(id, &EntreeJoueur::default());
+            while let Ok(evt) = erx.try_recv() {
+                assert!(
+                    !matches!(evt, EvtHote::Deconnexion { .. }),
+                    "un invité actif ne doit pas être fermé"
+                );
+            }
+            assert_eq!(stats.resume().joueurs_connectes, 1);
+            sleep(Duration::from_millis(90));
+        }
+        // plus aucun trafic : Ferme motivée puis Deconnexion
+        let mut raison: Option<String> = None;
+        let mut deconnecte = false;
+        let fin = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < fin && (raison.is_none() || !deconnecte) {
+            if let Ok(EvtInvite::Ferme(r)) = inv.evts.try_recv() {
+                raison = Some(r);
+            }
+            if let Ok(EvtHote::Deconnexion { id: r, .. }) = erx.try_recv() {
+                deconnecte = deconnecte || r == id;
+            }
+            sleep(Duration::from_millis(5));
+        }
+        let raison = raison.expect("message Ferme reçu par l'invité inactif");
+        assert!(
+            raison.contains("inactivit"),
+            "raison d'inactivité attendue : {raison}"
+        );
+        assert!(deconnecte, "déconnexion annoncée à l'application");
+        assert!(
+            attendre_que(
+                || stats.resume().joueurs_connectes == 0,
+                Duration::from_secs(2)
+            ),
+            "place libérée après inactivité"
+        );
+        let _ = cmd.send(CmdHote::Arreter);
+        let _ = fil.join();
+    }
+
+    /// Client qui ne lit plus le TCP alors que l'hôte lui envoie beaucoup de données :
+    /// au-delà du plafond de `buf_out`, il est fermé sans bloquer ni toucher l'autre
+    /// invité, qui continue de recevoir ses trames (lot F6).
+    #[test]
+    fn client_lent_sature_buf_out_et_est_ferme() {
+        let plafond = 16 * 1024;
+        let (port, cmd, erx, stats, fil) = serveur_essai_f6(Duration::from_secs(10), plafond);
+        let mut lent = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        lent.write_all(
+            &trame(&Bonjour {
+                nom: "Lent".into(),
+                udp: 1,
+                proto: VERSION_PROTOCOLE,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let rapide = Invite::connecter(&format!("127.0.0.1:{port}"), "Rapide").unwrap();
+        let (mut id_lent, mut id_rapide) = (None, None);
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && (id_lent.is_none() || id_rapide.is_none()) {
+            if let Some(EvtHote::Connexion { id, nom }) = attendre(&erx, Duration::from_millis(40))
+            {
+                match nom.as_str() {
+                    "Lent" => id_lent = Some(id),
+                    "Rapide" => id_rapide = Some(id),
+                    _ => {}
+                }
+            }
+        }
+        let id_lent = id_lent.expect("connexion lente accueillie");
+        let id_rapide = id_rapide.expect("connexion rapide accueillie");
+        assert_ne!(id_lent, id_rapide);
+        // trames de ~22 Kio destinées au seul client lent, qui ne lit jamais :
+        // le noyau se remplit, puis buf_out dépasse le plafond et la session est fermée
+        let gros = MessageHote::Blocs {
+            blocs: vec![
+                BlocReseau {
+                    x: 1,
+                    y: 2,
+                    z: 3,
+                    s: 4,
+                };
+                700
+            ],
+        };
+        for _ in 0..1500 {
+            if cmd
+                .send(CmdHote::Envoyer {
+                    cible: Some(id_lent),
+                    msg: gros.clone(),
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+        let mut deconnecte = false;
+        let fin = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < fin && !deconnecte {
+            if let Some(EvtHote::Deconnexion { id, nom }) =
+                attendre(&erx, Duration::from_millis(50))
+            {
+                deconnecte = id == id_lent && nom == "Lent";
+            }
+        }
+        assert!(
+            deconnecte,
+            "un client qui ne lit plus est fermé au-delà du plafond de buf_out"
+        );
+        assert!(
+            attendre_que(
+                || stats.resume().joueurs_connectes == 1,
+                Duration::from_secs(3)
+            ),
+            "le client rapide reste connecté"
+        );
+        // le client rapide continue de recevoir ses trames après la fermeture du lent
+        cmd.send(CmdHote::Envoyer {
+            cible: Some(id_rapide),
+            msg: MessageHote::Ferme {
+                raison: "fin essai".into(),
+            },
+        })
+        .unwrap();
+        let mut recu = false;
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && !recu {
+            if let Ok(EvtInvite::Ferme(r)) = rapide.evts.try_recv() {
+                recu = r == "fin essai";
+            } else {
+                sleep(Duration::from_millis(5));
+            }
+        }
+        assert!(recu, "le client rapide reçoit toujours ses trames");
+        drop(rapide);
+        drop(lent);
+        let _ = cmd.send(CmdHote::Arreter);
+        let _ = fil.join();
+    }
+
+    /// Trames TCP partielles (Bonjour puis entrée de repli) réassemblées sans perte,
+    /// puis coupure brutale au milieu d'une trame : place libérée, nouvel invité
+    /// accueilli (lot F6).
+    #[test]
+    fn trames_partielles_reassemblees_et_coupure_en_cours_de_trame() {
+        let hote = Hote::demarrer_nomme(0, "Essai F6").unwrap();
+        let port = hote.port;
+        let mut tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let bonjour = trame(&Bonjour {
+            nom: "Morceaux".into(),
+            udp: 1,
+            proto: VERSION_PROTOCOLE,
+        })
+        .unwrap();
+        // en-tête tronqué : rien n'est interprété tant que la trame n'est pas complète
+        tcp.write_all(&bonjour[..3]).unwrap();
+        assert!(
+            attendre(&hote.evts, Duration::from_millis(120)).is_none(),
+            "une trame partielle n'est pas interprétée"
+        );
+        for morceau in bonjour[3..].chunks(5) {
+            tcp.write_all(morceau).unwrap();
+            sleep(Duration::from_millis(2));
+        }
+        let id = loop {
+            match attendre(&hote.evts, Duration::from_secs(3)) {
+                Some(EvtHote::Connexion { id, nom }) => {
+                    assert_eq!(nom, "Morceaux");
+                    break id;
+                }
+                Some(_) => continue,
+                None => panic!("Bonjour réassemblé non reçu"),
+            }
+        };
+        // trame de repli TCP tronquée en deux morceaux : réassemblée elle aussi
+        let entree = trame(&MessageInvite::Entree(EntreeUdp::new(
+            id,
+            0,
+            EntreeJoueur {
+                avant: 1,
+                ..Default::default()
+            },
+        )))
+        .unwrap();
+        tcp.write_all(&entree[..2]).unwrap();
+        assert!(
+            !matches!(
+                attendre(&hote.evts, Duration::from_millis(100)),
+                Some(EvtHote::Entree { .. })
+            ),
+            "une entrée partielle n'est pas appliquée"
+        );
+        tcp.write_all(&entree[2..]).unwrap();
+        let mut recue = false;
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && !recue {
+            if let Some(EvtHote::Entree { id: r, entree }) =
+                attendre(&hote.evts, Duration::from_millis(50))
+            {
+                recue = r == id && entree.avant == 1;
+            }
+        }
+        assert!(recue, "entrée réassemblée acceptée");
+        // coupure brutale au milieu d'une trame : la place est libérée proprement
+        let suivante = trame(&MessageInvite::Entree(EntreeUdp::new(
+            id,
+            1,
+            EntreeJoueur::default(),
+        )))
+        .unwrap();
+        tcp.write_all(&suivante[..suivante.len() / 2]).unwrap();
+        drop(tcp);
+        let mut libere = false;
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && !libere {
+            if let Some(EvtHote::Deconnexion { id: r, nom }) =
+                attendre(&hote.evts, Duration::from_millis(50))
+            {
+                libere = r == id && nom == "Morceaux";
+            }
+        }
+        assert!(libere, "coupure en cours de trame : déconnexion annoncée");
+        assert!(
+            attendre_que(
+                || hote.stats.resume().joueurs_connectes == 0,
+                Duration::from_secs(3)
+            ),
+            "place libérée après la coupure"
+        );
+        let inv = Invite::connecter(&format!("127.0.0.1:{port}"), "Suivant").unwrap();
+        let mut suivant = false;
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && !suivant {
+            if let Some(EvtHote::Connexion { nom, .. }) =
+                attendre(&hote.evts, Duration::from_millis(50))
+            {
+                suivant = nom == "Suivant";
+            }
+        }
+        assert!(suivant, "un nouvel invité est accueilli après la coupure");
+        drop(inv);
     }
 }
 

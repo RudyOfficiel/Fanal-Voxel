@@ -625,3 +625,74 @@ export PATH="$HOME/.cargo/bin:$PATH" \
   en mémoire de session ; créatures et Léviathan toujours ciblés sur l'hôte (B6) ; pas
   de test deux machines/GPU/Windows. Détail : `docs/SYNCHRO-MULTIJOUEURS-F5.md` ;
   prochain lot : F6.
+
+## F6 — Déconnexion, reconnexion et robustesse réseau — VALIDE (31 décembre 2026)
+
+- **Objectif** : fermer les points ouverts de `docs/AUDIT-RESEAU-F1.md` §3 et
+  `docs/JOUEURS-PERSISTANTS-F3.md` — plafond de `buf_out` TCP, délai d'inactivité des
+  clients accueillis, reconnexion avec reprise, tests locaux de robustesse
+  (déconnexions brutales, trames partielles, saturation) — sans toucher au protocole
+  V2, aux formats de sauvegarde, aux shaders, aux contrôles ni au gameplay.
+- **Décision protocole** : V2 strictement inchangé (`VERSION_PROTOCOLE = 2`, mêmes
+  messages et JSON, `Bonjour` sans jeton) ; l'identité reste l'UUID dérivé du nom
+  (F3) ; la reconnexion avec reprise recharge `joueurs/<uuid>.json` dans le nouveau
+  numéro attribué.
+- **Code** :
+  - `src/reseau.rs` : `DELAI_INACTIVITE = 30 s` — un invité accueilli sans octets TCP
+    lus ni paquet UDP légitime (même source apprise) depuis le délai reçoit `Ferme`
+    « Déconnecté pour inactivité. » puis `EvtHote::Deconnexion` (profil sauvegardé par
+    `SessionHote`) ; les clients non accueillis gardent le délai `Bonjour` de 2 s ;
+    `PLAFOND_BUF_OUT = 1 Mio` — `pousser_sortie(f, t, plafond)` refuse d'ajouter une
+    trame qui ferait dépasser le plafond à un tampon non vide, marque le client
+    `sature` et le ferme sans bloquer les autres (une trame seule plus grande passe
+    quand le tampon est vide ; une trame valide fait au plus 16 Mio) ; même plafond
+    côté invité (`EvtInvite::Ferme("Connexion perdue : tampon d'envoi saturé.")`) ;
+    `ContexteHote { evts, nom, port, stats, delai_inactivite, plafond_buf_out }` et
+    `serveur_avec(tcp, udp, cmd, ctx)` (le serveur de production délègue avec les
+    constantes) ; `diffuser_etat` reçoit le plafond ; côté client, une fin TCP
+    (`Ok(0)`) est signalée après le traitement des trames déjà lues pour ne pas perdre
+    un `Ferme` motivé (inactivité, arrêt) ;
+  - `src/session.rs` : purge des entrées en attente à `Connexion` et `Deconnexion`
+    (`self.entrees.retain`), `EvtHote::Entree` ignoré si `g.role != RoleJeu::Hote`
+    ou `!g.actif(id)` ;
+  - `src/profil_joueur.rs` : `appliquer_a` remet `pl.peak = pos.y`, `ground = false`
+    et `smooth_y = 0.0` avec la position reprise ; sans cela, le joueur créé près de
+    l'hôte puis téléporté à son ancienne position produisait un `Ev::Land` de plusieurs
+    blocs (« Une chute de trop. ») et mourait à la reconnexion (bug réel trouvé par le
+    test d'intégration F6) ;
+  - `crates/fanal-client/src/app.rs` : côté invité, `tick_chargement` envoie chaque
+    image `EntreeJoueur::default()` comme signe de vie pour que le délai d'inactivité
+    de l'hôte ne ferme pas un long chargement ;
+  - inchangés : `src/etat_partie.rs` (`Meta`, `monde.json` 52 clés), `FANALRG1`,
+    `joueurs/<uuid>.json`, `src/serveur.rs`, protocole V2, shaders, contrôles et
+    gameplay.
+- **Tests ajoutés (4 actifs)** :
+  - `reseau::tests::client_inactif_ferme_apres_delai_et_activite_le_garde_en_vie`
+    (délai réduit à 450 ms : entrées régulières gardent en vie plus de 3 × le délai ;
+    sans trafic, `Ferme` motivée, `Deconnexion` et place libérée) ;
+  - `reseau::tests::client_lent_sature_buf_out_et_est_ferme` (plafond réduit à
+    16 Kio : un client TCP qui ne lit pas est fermé, l'autre invité continue de
+    recevoir ses trames) ;
+  - `reseau::tests::trames_partielles_reassemblees_et_coupure_en_cours_de_trame`
+    (`Bonjour` et entrée de repli TCP tronqués puis réassemblés, coupure au milieu
+    d'une trame, place libérée et nouvel invité accueilli) ;
+  - `tests/reseau_f6.rs::reconnexion_avec_un_autre_numero_reprend_profil_et_zone`
+    (hôte réel, `Alpha`/`Beta`/`Gamma`, bloc modifié lointain reçu par `Alpha`, coupure
+    brutale, profil relu sur disque, reconnexion d'`Alpha` avec le numéro 3, sac,
+    santé, faim, morts, position, bloc renvoyé et instantané à 4 joueurs ; relancé
+    6 fois de suite en `--features robot` : 6/6 verts).
+- **Validation locale** : `cargo fmt --all -- --check` 0 ; `cargo check --workspace
+  --locked --all-targets` et `--features robot` 0 ; `cargo clippy --workspace --locked
+  --all-targets --quiet -- -D warnings` std et robot 0 ; `outils/verifier-serveur.py`
+  0 ; `outils/site/verifier.py` 0 ; **std** 284 tests actifs verts par sous-ensembles
+  (`--test-threads=1`) : lib `fanal` 114, client 23, `fanal-core` 19, launcher 23,
+  `fanal-protocol` 53, `fanal-render` 7, `fanal-world` 14, intégrations 31
+  (`meta_p31f3` 1, `monde_p31c4` 11, `protocole` 6, `sauvegarde_p31c3` 1 + 2 ignorés,
+  `sauvegarde_p31c4` 1 + 2 ignorés, `serveur_dedie` 5, `chargement_f4` 3 + 1 ignoré,
+  `synchro_f5` 2 + 1 ignoré, `reseau_f6` 1) ; 0 échec, 7 ignorés (dont `bench_monde`,
+  `bench_chargement_multi_centres`, `bench_synchro_f5`) ; **robot** : mêmes 284 tests
+  actifs verts (0 échec, 7 ignorés).
+- **Limites / suite** : identité dérivée du nom (homonymes partagent un profil, pas de
+  secret ni de jeton, nom GUI inchangé) ; constantes de production 30 s / 1 Mio non
+  testées en durée réelle ; pas de test deux machines/UPnP réel/GPU/Windows. Détail :
+  `docs/DECONNEXION-RECONNEXION-F6.md` ; prochain lot : G1.

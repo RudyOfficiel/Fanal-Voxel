@@ -125,6 +125,9 @@ impl SessionHote {
                     if g.role != RoleJeu::Hote {
                         continue;
                     }
+                    // lot F6 : une entrée en attente de l'ancien occupant du même numéro
+                    // ne doit jamais s'appliquer au nouveau venu
+                    self.entrees.retain(|(j, _)| *j != id as usize);
                     // identité dérivée du nom et profil `joueurs/<uuid>.json` chargé ici
                     g.accueillir_joueur_reseau(id as usize, &nom);
                     let mut meta = g.meta.clone();
@@ -164,6 +167,10 @@ impl SessionHote {
                     self.journal.push(format!("{ligne} (joueur {id})"));
                 }
                 EvtHote::Entree { id, entree } => {
+                    // lot F6 : une entrée d'un joueur absent ou déconnecté est ignorée
+                    if g.role != RoleJeu::Hote || !g.actif(id as usize) {
+                        continue;
+                    }
                     if let Some((_, last)) =
                         self.entrees.iter_mut().find(|(j, _)| *j == id as usize)
                     {
@@ -185,6 +192,8 @@ impl SessionHote {
                 }
                 EvtHote::Deconnexion { id, nom } => {
                     self.hote.joueurs.retain(|(j, _)| *j != id);
+                    // lot F6 : oublie les entrées en attente du joueur déconnecté
+                    self.entrees.retain(|(j, _)| *j != id as usize);
                     if let Some(s) = self.colonnes_synchronisees.get_mut(id as usize) {
                         s.clear();
                     }

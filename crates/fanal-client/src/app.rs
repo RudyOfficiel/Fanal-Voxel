@@ -2038,6 +2038,11 @@ impl App {
             if g.role == fanal::reseau::RoleJeu::Invite {
                 // l'invité charge le monde autour de sa position et reçoit les instantanés
                 g.update_invite(1.0 / 60.0);
+                // lot F6 : signe de vie pendant le chargement, pour que le délai
+                // d'inactivité de l'hôte ne ferme pas un invité qui charge encore
+                if let Some(Session::Invite(inv)) = self.reseau.as_mut() {
+                    inv.envoyer_entree(self.id_invite, &fanal::reseau::EntreeJoueur::default());
+                }
             } else {
                 g.update(None, 1.0 / 60.0, 0.0);
             }

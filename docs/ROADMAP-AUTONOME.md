@@ -87,7 +87,7 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 | F3 | Identité joueur et données persistantes séparées | VALIDE | `docs/JOUEURS-PERSISTANTS-F3.md` ; `joueurs/<uuid>.json` atomique + `.bak`, `monde.json` 52 clés et `FANALRG1` inchangés, protocole V2 inchangé ; 10 tests ajoutés ; 267 tests std et 267 tests robot verts par sous-ensembles (délais VM sur exécutions parallèles), fmt/check/clippy 0 |
 | F4 | Chargement des chunks autour de plusieurs joueurs | VALIDE | `docs/CHARGEMENT-MULTIJOUEURS-F4.md` ; `World::stream_autour`, `Game::centres_chargement`, garde de `pas_distant` ; 4 tests ajoutés (1 `fanal-world`, 3 `chargement_f4`) ; 274 tests std/robot verts, fmt/check/clippy 0 ; formats `monde.json`/`FANALRG1`/`joueurs/` et protocole V2 inchangés ; coût mesuré (4 centres à R=4 : 548 colonnes, 3,1 s, 242 Mio RSS) |
 | F5 | Synchronisation des chunks et snapshots (mesurée) | VALIDE | `docs/SYNCHRO-MULTIJOUEURS-F5.md` ; blocs modifiés filtrés par zone (`colonnes_modifiees_autour`, `synchroniser_colonnes`) et instantanés filtrés par invité (`etats_reseau_pour`, `envoyer_etats_pour`, `recevoir_etat`) ; 6 tests ajoutés (4 lib + 2 `synchro_f5`) + banc ignoré ; 280 tests std/robot verts, fmt/check/clippy 0 ; protocole V2, `monde.json` 52 clés, `FANALRG1`, `joueurs/` inchangés ; instantanés 3 invités 87 909 → 32 101 o (−63,5 %), accueil 40 → 10 blocs (−75 %) |
-| F6 | Déconnexion / reconnexion / tests de robustesse réseau | TODO | |
+| F6 | Déconnexion / reconnexion / tests de robustesse réseau | VALIDE | `docs/DECONNEXION-RECONNEXION-F6.md` ; plafond `buf_out` 1 Mio serveur et client, délai d'inactivité 30 s (entrées ou TCP réguliers gardent en vie), `Ferme` motivée, reconnexion avec reprise du profil `joueurs/<uuid>.json` et renvoi des blocs de la zone, correctif `peak` à la reprise, signe de vie invité pendant le chargement ; 4 tests ajoutés (3 lib + 1 `reseau_f6`) ; 284 tests actifs std/robot verts (7 ignorés), fmt/check/clippy 0 ; protocole V2, `monde.json` 52 clés, `FANALRG1`, `joueurs/` inchangés |
 | G1 | Audit des sauvegardes et politique de version | TODO | |
 | G2 | Fixtures durables (provenance documentée) | TODO | |
 | G3 | Écriture robuste et mesure des sauvegardes | TODO | |
@@ -179,6 +179,7 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
   changement de nom crée un nouveau profil, pas de jeton de reconnexion (F6). Un serveur
   dédié garde le joueur 0 inactif dans `Meta` pour compatibilité (retrait à décider en
   G1) et écrit les joueurs réseau dans `joueurs/`.
+- F6 (réseau) : protocole V2 strictement inchangé (pas de jeton ni d'identité opaque ; `Bonjour` inchangé) ; l'identité reste l'UUID dérivé du nom (F3) et la reconnexion avec reprise recharge `joueurs/<uuid>.json` dans le nouveau numéro attribué, avec `colonnes_synchronisees` vidé et entrées en attente purgées. `src/reseau.rs` : `DELAI_INACTIVITE = 30 s` (client accueilli sans TCP lu ni paquet UDP légitime → `Ferme` « Déconnecté pour inactivité. » puis `Deconnexion`), `PLAFOND_BUF_OUT = 1 Mio` (`pousser_sortie` ferme un client saturé sans bloquer les autres ; une trame seule plus grande passe si le tampon est vide ; même plafond côté invité), `ContexteHote`/`serveur_avec` pour les réglages de test, fin TCP traitée après les trames déjà lues pour ne pas perdre un `Ferme` motivé. `src/session.rs` : purge des entrées à la connexion/déconnexion, entrée ignorée si joueur inactif. `src/profil_joueur.rs` : `appliquer_a` remet `pl.peak`/`ground`/`smooth_y` à la position reprise (évite une chute imaginaire mortelle à la reconnexion). `crates/fanal-client/src/app.rs` : signe de vie `EntreeJoueur::default()` chaque image pendant `tick_chargement` côté invité. Limites documentées : homonymes partagent un profil, pas de secret ni de jeton, nom GUI inchangé, pas de test 30 s réelles/deux machines/GPU/Windows.
 - F5 : protocole V2 inchangé (`VERSION_PROTOCOLE = 2`, mêmes messages `Bloc`, `Blocs`,
   `Bienvenue.modifs`, `EtatReseau` à 25 clés) ; seul le canal interne de l'hôte
   ajoute `CmdHote::EtatsPour`. Côté chunks, `colonnes_modifiees_autour(pos, rayon)`
@@ -208,10 +209,10 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 
 ## 8. Prochaine action exacte
 
-Phase F6 — déconnexion / reconnexion / robustesse réseau. Lire
-`docs/SYNCHRO-MULTIJOUEURS-F5.md`, `docs/AUDIT-RESEAU-F1.md` §3 (plafond `buf_out`,
-inactivité des clients accueillis, reconnexion avec reprise, identité opaque) et
-`docs/JOUEURS-PERSISTANTS-F3.md` §limites ; préserver `monde.json` (52 clés),
+Phase G1 — audit des sauvegardes et politique de version (puis G2 fixtures durables,
+G3 écriture robuste et mesure ; retrait éventuel du joueur 0 placeholder du serveur
+dédié à décider). Lire `docs/JOUEURS-PERSISTANTS-F3.md`, `docs/DECONNEXION-RECONNEXION-F6.md`
+et les tests `sauvegarde_p31c3`/`sauvegarde_p31c4` ; préserver `monde.json` (52 clés),
 `FANALRG1`, `joueurs/<uuid>.json` et le protocole V2. La release v1.7.0 est publiée
 avec ses 5 assets par le workflow `Paquets` (30 décembre 2026 ; runs `52800597607` et
 `52800596346` verts, `versions.json` 1.7.0 sur `main`, commit `d9d5d0c`).
@@ -246,4 +247,15 @@ formats de sauvegarde inchangés. Mesuré en release (4 joueurs, 16 créatures e
 2 575,5 → 940,5 Kio/s à 30 Hz, sérialisation 44,7 → 46,3 µs pour 3 états) ; accueil :
 40 → 10 blocs (−75 %, 1 216 → 311 octets). 6 tests ajoutés (4 lib, 2 `synchro_f5`) plus
 un banc ignoré ; 280 tests actifs std et robot verts (7 ignorés), fmt/check/clippy 0,
+scripts serveur et site 0.
+
+Le lot **F6 — déconnexion, reconnexion et robustesse réseau** est **VALIDE** le
+31 décembre 2026 (détail : `docs/DECONNEXION-RECONNEXION-F6.md`) : plafond de `buf_out`
+TCP (1 Mio, serveur et client, client saturé fermé sans bloquer les autres), délai
+d'inactivité de 30 s pour les invités accueillis (`Ferme` motivée puis `Deconnexion`),
+reconnexion avec reprise du profil `joueurs/<uuid>.json` dans un nouveau numéro
+(blocs de la zone renvoyés, entrées en attente purgées, `peak` remis à la position
+reprise pour éviter une chute imaginaire), signe de vie de l'invité pendant le
+chargement ; protocole V2 et formats de sauvegarde inchangés. 4 tests ajoutés (3 lib,
+1 `reseau_f6`) ; 284 tests actifs std et robot verts (7 ignorés), fmt/check/clippy 0,
 scripts serveur et site 0.
