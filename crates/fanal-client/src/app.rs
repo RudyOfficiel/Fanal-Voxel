@@ -2289,8 +2289,9 @@ impl App {
                         }
                         fanal::reseau::EvtInvite::Etat(e) => {
                             if let Some(g) = self.game.as_mut() {
-                                if g.role == fanal::reseau::RoleJeu::Invite {
-                                    g.appliquer_etat(&e);
+                                // lot F5 : le transport filtre déjà les ticks ; `recevoir_etat`
+                                // refuse en plus tout état ancien ou en double.
+                                if g.role == fanal::reseau::RoleJeu::Invite && g.recevoir_etat(&e) {
                                     let apres = Self::etat_local_invite(g);
                                     // ne pas effacer un changement local pas encore envoyé
                                     let en_attente =

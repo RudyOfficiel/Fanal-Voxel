@@ -75,6 +75,8 @@ pub struct Game {
     blocs_attente: Vec<BlocReseau>,
     /// compteur d'instantanés envoyés par l'hôte
     pub tick_reseau: u32,
+    /// dernier tick d'instantané appliqué par `recevoir_etat` (invité, lot F5)
+    dernier_tick_etat: Option<u32>,
     pub time: f64,
     pub clock: f32,
     pub rng: Rng,
@@ -339,6 +341,7 @@ impl Game {
             acc_hote: 0.0,
             blocs_attente: vec![],
             tick_reseau: 0,
+            dernier_tick_etat: None,
             clock: 0.0,
             acc: 0.0,
             alpha: 0.0,
@@ -1868,6 +1871,30 @@ impl Game {
             self.recevoir_bloc(b);
         }
     }
+    /// Blocs modifiés d'une colonne chargée et prête, lus dans le cache `diff`.
+    fn blocs_colonne(&self, cx: i32, cz: i32) -> Option<Vec<BlocReseau>> {
+        let c = self.world.cols.get(&(cx, cz))?;
+        if !c.modified || c.stage != Stage::Lit {
+            return None;
+        }
+        let (ox, oz) = (cx * CS, cz * CS);
+        let mut out = Vec::with_capacity(c.modifications().len());
+        for &(idx, _) in c.modifications() {
+            // index de colonne : y << 10 | z << 5 | x (ordre y, z, x du balayage)
+            let y = (idx >> 10) as i32;
+            let zl = ((idx >> 5) & 31) as i32;
+            let xl = (idx & 31) as i32;
+            let s = c.blocks[(y >> 5) as usize].get(li(xl, y, zl));
+            out.push(BlocReseau {
+                x: ox + xl,
+                y,
+                z: oz + zl,
+                s,
+            });
+        }
+        Some(out)
+    }
+
     /// Blocs différents de la génération de base, pour l'accueil d'un invité.
     ///
     /// Lit le cache tenu à jour par `World::set` (positions modifiées de chaque colonne
@@ -1875,26 +1902,46 @@ impl Game {
     /// ordre, que `blocs_modifies_reference`.
     pub fn blocs_modifies(&self) -> Vec<BlocReseau> {
         let mut out = vec![];
-        for (&(cx, cz), c) in &self.world.cols {
-            if !c.modified || c.stage != Stage::Lit {
-                continue;
-            }
-            let (ox, oz) = (cx * CS, cz * CS);
-            for &(idx, _) in c.modifications() {
-                // index de colonne : y << 10 | z << 5 | x (ordre y, z, x du balayage)
-                let y = (idx >> 10) as i32;
-                let zl = ((idx >> 5) & 31) as i32;
-                let xl = (idx & 31) as i32;
-                let s = c.blocks[(y >> 5) as usize].get(li(xl, y, zl));
-                out.push(BlocReseau {
-                    x: ox + xl,
-                    y,
-                    z: oz + zl,
-                    s,
-                });
+        for &(cx, cz) in self.world.cols.keys() {
+            if let Some(mut v) = self.blocs_colonne(cx, cz) {
+                out.append(&mut v);
             }
         }
         out
+    }
+
+    /// Colonnes modifiées chargées et prêtes dans le rayon `rayon` (chunks) autour de
+    /// `pos`, avec leurs blocs (lot F5). Le rayon suit la convention de `World` :
+    /// `dx² + dz² <= rayon²`. Sert à l'accueil filtré et à la synchronisation des
+    /// colonnes chargées après l'arrivée d'un invité.
+    pub fn colonnes_modifiees_autour(
+        &self,
+        pos: DVec3,
+        rayon: i32,
+    ) -> Vec<((i32, i32), Vec<BlocReseau>)> {
+        let (px, pz) = ((pos.x.floor() as i32) >> 5, (pos.z.floor() as i32) >> 5);
+        let r = i64::from(rayon.max(0));
+        let mut out = vec![];
+        for &(cx, cz) in self.world.cols.keys() {
+            let (dx, dz) = (i64::from(cx - px), i64::from(cz - pz));
+            if dx * dx + dz * dz > r * r {
+                continue;
+            }
+            if let Some(v) = self.blocs_colonne(cx, cz) {
+                if !v.is_empty() {
+                    out.push(((cx, cz), v));
+                }
+            }
+        }
+        out
+    }
+
+    /// Blocs modifiés dans le rayon `rayon` autour de `pos` (accueil d'un invité).
+    pub fn blocs_modifies_autour(&self, pos: DVec3, rayon: i32) -> Vec<BlocReseau> {
+        self.colonnes_modifiees_autour(pos, rayon)
+            .into_iter()
+            .flat_map(|(_, v)| v)
+            .collect()
     }
 
     /// Ancienne méthode, gardée comme référence pour les tests et les bancs :
@@ -1930,10 +1977,41 @@ impl Game {
         out
     }
 
-    /// Instantané complet de l'état autoritaire, envoyé aux invités.
+    /// Instantané complet de l'état autoritaire (tous les joueurs actifs, entités
+    /// proches de l'un d'eux). Sert aux tests, aux bancs et au cas sans invité.
     pub fn etat_reseau(&mut self) -> EtatReseau {
         let debut = Instant::now();
         self.tick_reseau = self.tick_reseau.wrapping_add(1);
+        let etat = self.construire_etat_reseau(None);
+        self.stats.enregistrer_etat(debut);
+        etat
+    }
+
+    /// Instantané filtré pour un seul joueur (lot F5) : créatures et objets au sol
+    /// proches de ce joueur, conteneur qu'il a ouvert. Mêmes champs JSON que
+    /// `etat_reseau`.
+    pub fn etat_reseau_pour(&mut self, id: usize) -> EtatReseau {
+        let debut = Instant::now();
+        self.tick_reseau = self.tick_reseau.wrapping_add(1);
+        let etat = self.construire_etat_reseau(Some(id));
+        self.stats.enregistrer_etat(debut);
+        etat
+    }
+
+    /// Un instantané par invité pour une même émission (lot F5) : un seul numéro de
+    /// tick, un état filtré par joueur. Le protocole V2 et le JSON ne changent pas.
+    pub fn etats_reseau_pour(&mut self, ids: &[usize]) -> Vec<(u8, EtatReseau)> {
+        let debut = Instant::now();
+        self.tick_reseau = self.tick_reseau.wrapping_add(1);
+        let out = ids
+            .iter()
+            .map(|&id| (id as u8, self.construire_etat_reseau(Some(id))))
+            .collect();
+        self.stats.enregistrer_etat(debut);
+        out
+    }
+
+    fn construire_etat_reseau(&mut self, pour: Option<usize>) -> EtatReseau {
         self.seqs_invites.resize(self.joueurs.len(), 0);
         let joueurs = (0..self.joueurs.len())
             .filter(|i| self.actif(*i))
@@ -1962,10 +2040,13 @@ impl Game {
                 }
             })
             .collect();
-        let positions: Vec<DVec3> = (0..self.joueurs.len())
-            .filter(|i| self.actif(*i))
-            .map(|i| self.joueurs[i].pl.pos)
-            .collect();
+        // lot F5 : pour un invité donné, seules les entités proches de lui sont
+        // envoyées ; sans filtre (tests, bancs), celles proches d'un joueur actif.
+        let cible: Vec<usize> = match pour {
+            Some(i) if self.actif(i) => vec![i],
+            _ => (0..self.joueurs.len()).filter(|i| self.actif(*i)).collect(),
+        };
+        let positions: Vec<DVec3> = cible.iter().map(|&i| self.joueurs[i].pl.pos).collect();
         let mut proches: Vec<(f64, crate::reseau::MobReseau)> = self
             .mobs
             .iter()
@@ -1990,10 +2071,7 @@ impl Game {
             })
             .collect();
         let mut conteneurs: Vec<ConteneurReseau> = vec![];
-        for i in 0..self.joueurs.len() {
-            if !self.actif(i) {
-                continue;
-            }
+        for &i in &cible {
             match self.joueurs[i].open {
                 Some(Open::Chest(p)) => {
                     let pos: [i32; 3] = p.into();
@@ -2046,7 +2124,7 @@ impl Game {
         proches_drops.sort_by(|a, b| a.0.total_cmp(&b.0));
         proches_drops.truncate(96);
         let drops = proches_drops.into_iter().map(|x| x.1).collect();
-        let etat = EtatReseau {
+        EtatReseau {
             tick: self.tick_reseau,
             temps: self.time,
             joueurs,
@@ -2086,12 +2164,23 @@ impl Game {
                         .map(|s| (s.son, s.position.map(|p| p.to_array()), s.volume))
                 })
                 .collect(),
-        };
-        self.stats.enregistrer_etat(debut);
-        etat
+        }
     }
 
-    /// Applique un instantané de l'hôte (côté invité).
+    /// Applique un instantané reçu s'il est strictement plus récent que le dernier
+    /// appliqué (lot F5). Le transport (`Invite`) filtre déjà UDP et repli TCP ; ce
+    /// garde-fou dans la simulation garantit qu'un état ancien ou un doublon ne peut
+    /// pas écraser un état plus récent. Rend `false` si l'instantané est ignoré.
+    pub fn recevoir_etat(&mut self, e: &EtatReseau) -> bool {
+        if crate::reseau::classer_instantane(self.dernier_tick_etat, e.tick).is_some() {
+            return false;
+        }
+        self.dernier_tick_etat = Some(e.tick);
+        self.appliquer_etat(e);
+        true
+    }
+
+    /// Applique un instantané de l'hôte (côté invité), sans filtre de tick.
     pub fn appliquer_etat(&mut self, e: &EtatReseau) {
         if e.temps.is_finite() {
             self.time = e.temps.max(0.0);
@@ -3265,6 +3354,209 @@ mod tests {
         });
         assert_eq!(g.joueurs[1].sel, 5, "ack ancien refusé");
         assert_eq!(g.joueurs[1].inv[0], Stack::new(items::BAIES, 4));
+    }
+
+    #[test]
+    fn recevoir_etat_ignore_obsolete_et_doublon() {
+        let d = Dossier::neuf("recevoir-etat");
+        let mut g = partie_essai(&d, "monde");
+        g.role = RoleJeu::Invite;
+        g.local = 1;
+        g.assurer_joueur(1);
+        let etat = |tick: u32, temps: f64| EtatReseau {
+            tick,
+            temps,
+            ..Default::default()
+        };
+        assert!(
+            g.recevoir_etat(&etat(10, 10.0)),
+            "premier instantané accepté"
+        );
+        assert_eq!(g.time, 10.0);
+        assert!(!g.recevoir_etat(&etat(10, 99.0)), "doublon refusé");
+        assert_eq!(g.time, 10.0, "un doublon n'écrase pas l'état");
+        assert!(!g.recevoir_etat(&etat(9, 9.0)), "instantané ancien refusé");
+        assert_eq!(g.time, 10.0, "un ancien état ne fait pas reculer le temps");
+        assert!(g.recevoir_etat(&etat(11, 11.0)), "tick plus récent accepté");
+        assert_eq!(g.time, 11.0);
+        // passage u32::MAX -> 0 : comparaison circulaire
+        g.dernier_tick_etat = Some(u32::MAX - 1);
+        assert!(g.recevoir_etat(&etat(u32::MAX, 12.0)));
+        assert!(g.recevoir_etat(&etat(0, 13.0)));
+        assert!(!g.recevoir_etat(&etat(u32::MAX, 14.0)));
+        assert_eq!(g.time, 13.0);
+        // `appliquer_etat` reste l'application brute, sans filtre de tick
+        g.appliquer_etat(&etat(5, 5.0));
+        assert_eq!(g.time, 5.0);
+    }
+
+    #[test]
+    fn instantanes_filtres_par_joueur_et_meme_tick() {
+        let d = Dossier::neuf("snapshot-f5");
+        let mut g = partie_essai(&d, "monde");
+        for id in 1..=3 {
+            g.assurer_joueur(id);
+        }
+        let pos = [
+            DVec3::new(8.5, 100.0, 8.5),
+            DVec3::new(1008.5, 100.0, 8.5),
+            DVec3::new(8.5, 100.0, 1008.5),
+            DVec3::new(-1000.0, 100.0, 8.5),
+        ];
+        for (i, p) in pos.iter().enumerate() {
+            g.joueurs[i].pl.pos = *p;
+            g.joueurs[i].pl.prev = *p;
+        }
+        // 20 créatures autour de chaque joueur (80 au total) et 10 objets au sol
+        for p in &pos {
+            for k in 0..20 {
+                let a = k as f64 * 0.31;
+                g.spawn(
+                    crate::mobs::MOUTELLE,
+                    *p + DVec3::new(a.cos() * 6.0, 0.0, a.sin() * 6.0),
+                );
+            }
+            for k in 0..10 {
+                g.spill(
+                    *p + DVec3::new(k as f64 * 0.5, 0.0, 2.0),
+                    Stack::new(items::BAIES, 1),
+                );
+            }
+        }
+        // conteneurs ouverts : coffre pour le joueur 1, fourneau pour le joueur 2
+        let coffre = IVec3::new(1010, 100, 10);
+        g.chests
+            .insert(key(coffre), vec![Stack::new(items::BAIES, 4)]);
+        g.joueurs[1].open = Some(Open::Chest(coffre));
+        let four = IVec3::new(10, 100, 1010);
+        g.furnaces.insert(key(four), Furnace::default());
+        g.joueurs[2].open = Some(Open::Furnace(four));
+
+        let complet = g.etat_reseau();
+        assert_eq!(
+            complet.mobs.len(),
+            64,
+            "instantané complet : 64 créatures au plus"
+        );
+        assert_eq!(
+            complet.drops.len(),
+            40,
+            "instantané complet : objets proches d'un joueur actif"
+        );
+        assert_eq!(
+            complet.conteneurs.len(),
+            2,
+            "instantané complet : conteneurs de tous les joueurs"
+        );
+
+        // un état par invité, même tick
+        let avant = g.tick_reseau;
+        let par_joueur = g.etats_reseau_pour(&[1, 2, 3]);
+        assert_eq!(
+            g.tick_reseau,
+            avant.wrapping_add(1),
+            "un seul tick par émission"
+        );
+        assert_eq!(par_joueur.len(), 3);
+        for (id, etat) in &par_joueur {
+            assert_eq!(etat.tick, g.tick_reseau, "même tick pour tous");
+            assert_eq!(etat.joueurs.len(), 4, "tous les joueurs restent présents");
+            let ici = pos[*id as usize];
+            assert_eq!(etat.mobs.len(), 20, "20 créatures proches du joueur {id}");
+            assert!(
+                etat.mobs
+                    .iter()
+                    .all(|m| (DVec3::from(m.p) - ici).length() <= 90.0),
+                "aucune créature lointaine pour le joueur {id}"
+            );
+            assert_eq!(etat.drops.len(), 10, "10 objets proches du joueur {id}");
+            assert!(etat
+                .drops
+                .iter()
+                .all(|d| (DVec3::from(d.p) - ici).length() < 48.0));
+            // même format JSON que l'instantané complet (25 clés)
+            let v = serde_json::to_value(etat).unwrap();
+            assert_eq!(
+                v.as_object().unwrap().len(),
+                25,
+                "format EtatReseau inchangé"
+            );
+        }
+        assert_eq!(
+            par_joueur[0].1.conteneurs.len(),
+            1,
+            "le joueur 1 ne reçoit que son coffre"
+        );
+        assert_eq!(par_joueur[0].1.conteneurs[0].pos, [1010, 100, 10]);
+        assert!(par_joueur[0].1.conteneurs[0].coffre.is_some());
+        assert_eq!(
+            par_joueur[1].1.conteneurs.len(),
+            1,
+            "le joueur 2 ne reçoit que son fourneau"
+        );
+        assert_eq!(par_joueur[1].1.conteneurs[0].pos, [10, 100, 1010]);
+        assert!(par_joueur[1].1.conteneurs[0].fourneau.is_some());
+        assert!(
+            par_joueur[2].1.conteneurs.is_empty(),
+            "le joueur 3 n'a rien ouvert"
+        );
+        // un joueur inactif retombe sur le comportement complet (aucun filtre) :
+        // les trois zones encore actives (3 × 20 créatures), joueur 1 retiré
+        g.retirer_joueur_reseau(1);
+        let inactif = g.etat_reseau_pour(1);
+        assert_eq!(inactif.mobs.len(), 60);
+        assert_eq!(
+            inactif.conteneurs.len(),
+            1,
+            "seul le conteneur du joueur 2 reste ouvert"
+        );
+        // l'API unitaire par joueur filtre toujours pour un joueur actif
+        let seul = g.etat_reseau_pour(2);
+        assert_eq!(seul.mobs.len(), 20);
+        assert_eq!(seul.conteneurs.len(), 1);
+    }
+
+    #[test]
+    fn blocs_modifies_filtres_autour_d_une_position() {
+        let d = Dossier::neuf("blocs-autour");
+        let mut g = partie_essai(&d, "monde");
+        attendre_colonne(&mut g, 8, 8);
+        let (cx, cz) = (8 >> 5, 8 >> 5);
+        let (x, y, z) = (4, 100, 4);
+        let avant = g.world.get(x, y, z);
+        let nouveau = if avant == ROCHE as u16 {
+            TERRE as u16
+        } else {
+            ROCHE as u16
+        };
+        g.world.set(x, y, z, nouveau);
+        let proche = g.blocs_modifies_autour(DVec3::new(8.5, 100.0, 8.5), g.world.radius);
+        assert!(
+            proche
+                .iter()
+                .any(|b| (b.x, b.y, b.z, b.s) == (x, y, z, nouveau)),
+            "le bloc modifié est dans le rayon du joueur"
+        );
+        let loin =
+            g.blocs_modifies_autour(DVec3::new(8.5 + 32.0 * 64.0, 100.0, 8.5), g.world.radius);
+        assert!(
+            loin.is_empty(),
+            "aucun bloc modifié autour d'une position lointaine"
+        );
+        let cols = g.colonnes_modifiees_autour(DVec3::new(8.5, 100.0, 8.5), g.world.radius);
+        assert_eq!(cols.len(), 1, "une colonne modifiée autour du joueur");
+        assert_eq!(cols[0].0, (cx, cz));
+        assert_eq!(cols[0].1.len(), proche.len());
+        assert_eq!(
+            g.blocs_modifies().len(),
+            proche.len(),
+            "sans filtre, tous les blocs modifiés restent émis"
+        );
+        // rayon nul : seule la colonne exacte du joueur
+        let exact = g.colonnes_modifiees_autour(DVec3::new(8.5, 100.0, 8.5), 0);
+        assert_eq!(exact.len(), 1);
+        let ailleurs = g.colonnes_modifiees_autour(DVec3::new(8.5 + 32.0, 100.0, 8.5), 0);
+        assert!(ailleurs.is_empty());
     }
 
     #[test]

@@ -547,3 +547,81 @@ export PATH="$HOME/.cargo/bin:$PATH" \
   transfert de chunks (F5), créatures et Léviathan toujours ciblés sur l'hôte (B6),
   colonnes en vol déchargées au tour suivant, pas de GPU/écran/Windows. Détail :
   `docs/CHARGEMENT-MULTIJOUEURS-F4.md` ; prochain lot : F5.
+
+## F5 — Synchronisation des chunks et des instantanés — VALIDE (31 décembre 2026)
+
+- **Objectif** : mesurer puis corriger les écarts relevés par les audits et P2 —
+  `Bienvenue.modifs` envoyait toutes les colonnes modifiées chargées à chaque invité
+  et rien n'arrivait pour une colonne lointaine chargée après l'accueil ; chaque
+  invité recevait le même instantané complet (entités de toutes les zones,
+  conteneurs de tous) ; `appliquer_etat` n'avait pas de garde-fou de tick côté
+  simulation. Sans changer le protocole V2, les formats de sauvegarde, les shaders,
+  les contrôles ni le gameplay.
+- **Code** :
+  - `src/game.rs` : `blocs_colonne` (lecture d'une colonne modifiée prête, même ordre
+    que `blocs_modifies_reference`) ; `colonnes_modifiees_autour(pos, rayon)` filtre
+    les colonnes modifiées `Lit` dans `dx²+dz² <= rayon²` et `blocs_modifies_autour`
+    en donne les blocs ; `construire_etat_reseau(pour)` filtre créatures (< 90 blocs,
+    64 max) et objets au sol (< 48 blocs, 96 max) sur la position d'un invité actif et
+    ne garde que le conteneur qu'il a ouvert (joueurs, listes globales, `sons`
+    inchangés ; `None` ou joueur inactif = comportement complet d'avant) ;
+    `etat_reseau()` inchangé, `etat_reseau_pour(id)` et `etats_reseau_pour(ids)` (un
+    seul incrément de tick par émission) ; `recevoir_etat` refuse tout tick égal ou
+    ancien via `classer_instantane` et mémorise `dernier_tick_etat` (privé, non
+    sauvegardé) ; `appliquer_etat` reste brut ;
+  - `src/session.rs` : `colonnes_synchronisees: Vec<FxHashSet<(i32, i32)>>` ;
+    `Bienvenue.modifs` limité aux colonnes chargées autour de l'invité à l'accueil ;
+    `synchroniser_colonnes(g)` envoie à chaque tick par `Bloc`/`Blocs` fiables les
+    colonnes modifiées nouvellement chargées autour de chaque invité (une seule fois
+    par colonne, ensemble vidé à la déconnexion/reconnexion) ; à 30 Hz :
+    `envoyer_etat(&g.etat_reseau())` sans invité, sinon
+    `envoyer_etats_pour(&g.etats_reseau_pour(&ids))` ;
+  - `src/reseau.rs` : `Hote::envoyer_etats_pour`, `CmdHote::EtatsPour`, `diffuser_etat`
+    factorise l'envoi existant (UDP, repli TCP, TCP > 60 000 o, `StatsReseau`,
+    `serie_ns` par sérialisation, retour immédiat si cible absente) ;
+    `VERSION_PROTOCOLE = 2` et messages/JSON inchangés ;
+  - `crates/fanal-client/src/app.rs` : `EvtInvite::Etat` passe par
+    `g.recevoir_etat(&e)` et ne met à jour `reference_invite` que si l'état est
+    accepté ; `monde.json` (52 clés), `FANALRG1`, `joueurs/<uuid>.json`, `src/serveur.rs`,
+    shaders, contrôles et gameplay inchangés.
+- **Tests ajoutés (6 actifs + 1 outil ignoré)** :
+  - `src/game.rs` : `recevoir_etat_ignore_obsolete_et_doublon`,
+    `instantanes_filtres_par_joueur_et_meme_tick`,
+    `blocs_modifies_filtres_autour_d_une_position` ;
+  - `src/reseau.rs` : `etats_par_joueur_vont_au_bon_invite` (deux vrais invités en
+    boucle locale, aucune fuite croisée) ;
+  - `tests/synchro_f5.rs` :
+    `hote_synchronise_les_colonnes_d_une_zone_lointaine_apres_l_accueil`,
+    `instantanes_filtres_par_joueur_envoyes_aux_invites`, plus l'outil ignoré
+    `bench_synchro_f5`.
+- **Mesures (release, VM Linux 4 cœurs, maillage désactivé, graine 7, rayon 2,
+  4 joueurs espacés de 64 chunks, 16 créatures et 24 objets par joueur, 200 itérations)**:
+  - instantané par émission pour 3 invités : 87 909 o (complet × 3) → 32 101 o
+    (10 710 / 10 701 / 10 690), −63,5 % ; débit à 30 Hz 2 575,5 → 940,5 Kio/s ;
+    construction 5,9 µs (1 état) → 5,1 µs (3 états) ; sérialisation 44,7 µs (1 état) →
+    46,3 µs (3 états) ; 64 créatures / 96 objets par état complet contre 16 / 24 par
+    état filtré ;
+  - accueil `Bienvenue.modifs` : 40 blocs (8 colonnes) → 10 blocs (−75 %), 1 216 →
+    311 o, construction 12,2 µs (`blocs_modifies`) → 2,3 µs (`blocs_modifies_autour`),
+    scan `colonnes_modifiees_autour` 0,5 µs/appel ;
+  - lecture : gain réseau net sur les instantanés (le coût de sérialisation par état
+    reste presque constant, JSON à 25 clés) et sur l'accueil ; valeurs indicatives
+    (VM bruyante, boucle locale, pas de GPU).
+- **Validation locale** : `cargo fmt --all -- --check` 0 ; `cargo check --workspace
+  --locked --all-targets` et `--features robot` 0 ; `cargo clippy --workspace --locked
+  --all-targets --quiet -- -D warnings` std et robot 0 ; `outils/verifier-serveur.py`
+  0 ; `outils/site/verifier.py` 0 ; **std** 280 tests actifs verts par sous-ensembles
+  (`--test-threads=1`) : lib `fanal` 111, client 23, `fanal-core` 19, launcher 23,
+  `fanal-protocol` 53, `fanal-render` 7, `fanal-world` 14, intégrations 30
+  (`meta_p31f3` 1, `monde_p31c4` 11, `protocole` 6, `sauvegarde_p31c3` 1 + 2 ignorés,
+  `sauvegarde_p31c4` 1 + 2 ignorés, `serveur_dedie` 5, `chargement_f4` 3 + 1 ignoré,
+  `synchro_f5` 2 + 1 ignoré) ; 0 échec, 7 ignorés (dont `bench_monde`,
+  `bench_chargement_multi_centres`, `bench_synchro_f5`) ; **robot** : mêmes 280 tests
+  actifs verts (0 échec, 7 ignorés).
+- **Limites / suite** : pas de protocole delta ni binaire (V2 et JSON inchangés,
+  listes globales et `sons` non filtrés, pas de gain CPU de sérialisation) ; pas de
+  transfert du terrain généré (l'invité régénère avec la graine, seuls les blocs
+  modifiés sont synchronisés) ; même rayon pour tous ; suivi `colonnes_synchronisees`
+  en mémoire de session ; créatures et Léviathan toujours ciblés sur l'hôte (B6) ; pas
+  de test deux machines/GPU/Windows. Détail : `docs/SYNCHRO-MULTIJOUEURS-F5.md` ;
+  prochain lot : F6.

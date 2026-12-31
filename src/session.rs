@@ -20,6 +20,7 @@ use crate::nef::NefS;
 use crate::reseau::{
     BlocReseau, EntreeJoueur, EvtHote, Hote, MessageHote, MessageInvite, RoleJeu, VERSION_PROTOCOLE,
 };
+use rustc_hash::FxHashSet;
 
 /// Cadence d'envoi des instantanés de l'hôte, en secondes (identique à l'application).
 pub const PERIODE_INSTANTANE: f32 = 0.033;
@@ -40,6 +41,8 @@ pub struct SessionHote {
     pub adresse_publique: Option<String>,
     /// journal d'événements pour le serveur dédié (connexions, déconnexions, UPnP)
     pub journal: Vec<String>,
+    /// colonnes modifiées déjà envoyées à chaque invité (lot F5), par numéro de joueur
+    colonnes_synchronisees: Vec<FxHashSet<(i32, i32)>>,
 }
 
 impl std::ops::Deref for SessionHote {
@@ -87,6 +90,7 @@ impl SessionHote {
             net_t: 0.0,
             adresse_publique: None,
             journal: vec![],
+            colonnes_synchronisees: vec![],
         })
     }
 
@@ -125,7 +129,23 @@ impl SessionHote {
                     g.accueillir_joueur_reseau(id as usize, &nom);
                     let mut meta = g.meta.clone();
                     meta.fresh = false;
-                    let modifs = g.blocs_modifies();
+                    // lot F5 : blocs modifiés de la zone de l'invité déjà chargée sur
+                    // l'hôte ; ceux des colonnes chargées plus tard partent par
+                    // `synchroniser_colonnes` (mêmes messages `Bloc`/`Blocs`).
+                    let idx = id as usize;
+                    let pos = g.joueurs[idx].pl.pos;
+                    let rayon = g.world.radius;
+                    let colonnes = g.colonnes_modifiees_autour(pos, rayon);
+                    if self.colonnes_synchronisees.len() <= idx {
+                        self.colonnes_synchronisees
+                            .resize_with(idx + 1, FxHashSet::default);
+                    }
+                    self.colonnes_synchronisees[idx].clear();
+                    let mut modifs = vec![];
+                    for (k, mut v) in colonnes {
+                        self.colonnes_synchronisees[idx].insert(k);
+                        modifs.append(&mut v);
+                    }
                     let msg = MessageHote::Bienvenue {
                         id,
                         meta: Box::new(meta),
@@ -165,6 +185,9 @@ impl SessionHote {
                 }
                 EvtHote::Deconnexion { id, nom } => {
                     self.hote.joueurs.retain(|(j, _)| *j != id);
+                    if let Some(s) = self.colonnes_synchronisees.get_mut(id as usize) {
+                        s.clear();
+                    }
                     if g.role == RoleJeu::Hote {
                         // le profil est écrit avant de marquer le slot absent
                         g.sauvegarder_profil_joueur(id as usize);
@@ -226,10 +249,61 @@ impl SessionHote {
             self.nefs_envoyees = signature;
             self.hote.envoyer(None, &MessageHote::Nefs { nefs });
         }
+        // lot F5 : colonnes modifiées chargées autour des invités depuis le dernier
+        // tick (zones distantes ou déplacement) -> messages fiables `Bloc`/`Blocs`.
+        self.synchroniser_colonnes(g);
         self.net_t += dt_reseau;
         if self.net_t >= PERIODE_INSTANTANE {
             self.net_t = 0.0;
-            self.hote.envoyer_etat(&g.etat_reseau());
+            let ids: Vec<usize> = self
+                .hote
+                .joueurs
+                .iter()
+                .map(|(id, _)| *id as usize)
+                .collect();
+            if ids.is_empty() {
+                self.hote.envoyer_etat(&g.etat_reseau());
+            } else {
+                // un instantané filtré par invité, même tick et même format JSON
+                self.hote.envoyer_etats_pour(&g.etats_reseau_pour(&ids));
+            }
+        }
+    }
+
+    /// Envoie à chaque invité les blocs des colonnes modifiées chargées autour de lui
+    /// qui ne lui ont pas encore été envoyées (lot F5). Les blocs déjà connus de
+    /// l'hôte à l'accueil sont partis dans `Bienvenue.modifs` ; ce complément couvre
+    /// une zone lointaine chargée après l'arrivée ou un déplacement du joueur.
+    fn synchroniser_colonnes(&mut self, g: &Game) {
+        let ids: Vec<u8> = self.hote.joueurs.iter().map(|(id, _)| *id).collect();
+        for id in ids {
+            let i = id as usize;
+            if i == 0 || !g.actif(i) {
+                continue;
+            }
+            let pos = g.joueurs[i].pl.pos;
+            let colonnes = g.colonnes_modifiees_autour(pos, g.world.radius);
+            if colonnes.is_empty() {
+                continue;
+            }
+            if self.colonnes_synchronisees.len() <= i {
+                self.colonnes_synchronisees
+                    .resize_with(i + 1, FxHashSet::default);
+            }
+            let mut blocs = vec![];
+            for (k, mut v) in colonnes {
+                if self.colonnes_synchronisees[i].insert(k) {
+                    blocs.append(&mut v);
+                }
+            }
+            if blocs.is_empty() {
+                continue;
+            }
+            if blocs.len() == 1 {
+                self.hote.envoyer(Some(id), &MessageHote::Bloc(blocs[0]));
+            } else {
+                self.hote.envoyer(Some(id), &MessageHote::Blocs { blocs });
+            }
         }
     }
 

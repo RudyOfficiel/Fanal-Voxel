@@ -2,16 +2,17 @@
 
 Mise à jour après les lots F1 (audit réseau), F2 (validations réseau), F3
 (identité joueur et données persistantes séparées), l'optimisation petits PC sans
-carte graphique, la release v1.7.1 et F4 (chargement des colonnes autour de plusieurs
-joueurs) — 31 décembre 2026. À lire en premier si la session est interrompue.
+carte graphique, la release v1.7.1, F4 (chargement des colonnes autour de plusieurs
+joueurs) et F5 (synchronisation des chunks et des instantanés) — 31 décembre 2026.
+À lire en premier si la session est interrompue.
 
 ## 1. Branche
 
 `freebuff/0ceeca78f8d957b64a5c1200` (worktree de `/workspace/repo.git`). Les commits
 F1/F2 (`df0823c`), F3 (`4159538`), les docs de release v1.7.0 (`38b80db`),
 l'optimisation petits PC (`1752fc1`), la fusion `origin/main` (`965df5c`), les docs de
-release v1.7.1 (`71df6fe`) et le lot F4 (dernier commit de la branche, au-dessus de
-`71df6fe`) sont poussés sur cette branche. Le tag `v1.7.0` reste à `1ffa072` ; le tag
+release v1.7.1 (`71df6fe`), le lot F4 (`0075c59`) et le lot F5 (dernier commit de la
+branche, au-dessus de `0075c59`) sont poussés sur cette branche. Le tag `v1.7.0` reste à `1ffa072` ; le tag
 `v1.7.1` est sur `965df5c` et `main` est à `8147c6b` (commit du bot qui a mis
 `versions.json` à jour pour v1.7.1).
 
@@ -32,8 +33,8 @@ release v1.7.1 (`71df6fe`) et le lot F4 (dernier commit de la branche, au-dessus
 - Base release v1.7.0 : tag `v1.7.0` à `1ffa072` (« Corrige le nom d'étape YAML de la CI
   et documente la release v1.7.0 ») ; `main` à `d9d5d0c` (« Met à jour versions.json
   pour v1.7.0 », github-actions[bot]).
-- Lots F1/F2/F3/F4 : commits sur la branche au-dessus de `1ffa072` (F4 au-dessus de
-  `71df6fe`, voir `git log`), pas encore fusionnés dans `main`.
+- Lots F1/F2/F3/F4/F5 : commits sur la branche au-dessus de `1ffa072` (F4 `0075c59`,
+  F5 au-dessus, voir `git log`), pas encore fusionnés dans `main`.
 - Release **v1.7.0** publiée (id `504260036`,
   https://github.com/RudyOfficiel/Fanal-Voxel/releases/tag/v1.7.0, non brouillon,
   dernière release) **avec ses 5 assets** publiés par `github-actions[bot]` :
@@ -47,7 +48,7 @@ release v1.7.1 (`71df6fe`) et le lot F4 (dernier commit de la branche, au-dessus
 
 ## 3. État de l'arbre de travail
 
-Propre après le commit F4 (hors ce suivi). Aucun fichier ne doit traîner dans
+Propre après le commit F5 (hors ce suivi). Aucun fichier ne doit traîner dans
 `git status --short` avant le lot suivant.
 
 ## 4. Dernier lot terminé / validé
@@ -150,32 +151,76 @@ Propre après le commit F4 (hors ce suivi). Aucun fichier ne doit traîner dans
     `ready`/`charge` portent sur le centre principal, coût jusqu'à 4× en solo si les
     joueurs sont éloignés, pas de transfert de chunks (F5), créatures et Léviathan
     toujours ciblés sur l'hôte (B6), pas de GPU/écran/Windows.
+- **F5 — Synchronisation des chunks et des instantanés** —
+  `docs/SYNCHRO-MULTIJOUEURS-F5.md` :
+  - `src/game.rs` : `blocs_colonne` factorise la lecture d'une colonne modifiée prête
+    (même ordre que `blocs_modifies_reference`) ; `colonnes_modifiees_autour(pos, rayon)`
+    filtre les colonnes modifiées `Lit` dans `dx²+dz² <= rayon²` et
+    `blocs_modifies_autour` en donne les blocs ; `construire_etat_reseau(pour)`
+    filtre créatures (< 90 blocs, 64 max) et objets au sol (< 48 blocs, 96 max) sur la
+    position d'un invité actif et ne garde que le conteneur qu'il a ouvert (joueurs,
+    listes globales et `sons` inchangés) ; `etat_reseau_pour(id)` et
+    `etats_reseau_pour(ids)` (un seul tick par émission) ; `recevoir_etat` refuse tout
+    tick égal ou ancien via `classer_instantane` et mémorise `dernier_tick_etat`
+    (champ privé non sauvegardé) ; `appliquer_etat` reste brut ;
+  - `src/session.rs` : `colonnes_synchronisees` par joueur ; à l'accueil,
+    `Bienvenue.modifs` ne porte que les colonnes chargées autour de l'invité ;
+    `synchroniser_colonnes(g)` envoie à chaque tick, par `Bloc`/`Blocs` fiables, les
+    colonnes modifiées nouvellement chargées autour de chaque invité (une seule fois
+    par colonne, ensemble vidé à la déconnexion/reconnexion) ; instantané à 30 Hz :
+    `envoyer_etat(&g.etat_reseau())` sans invité, sinon
+    `envoyer_etats_pour(&g.etats_reseau_pour(&ids))` ;
+  - `src/reseau.rs` : `CmdHote::EtatsPour(Vec<(u8, EtatReseau)>)`,
+    `Hote::envoyer_etats_pour`, `diffuser_etat` factorise l'envoi existant (UDP, repli
+    TCP, TCP > 60 000 o, compteurs `StatsReseau`, `serie_ns` par sérialisation) ;
+    `VERSION_PROTOCOLE = 2` et messages/JSON inchangés ;
+  - `crates/fanal-client/src/app.rs` : `EvtInvite::Etat` passe par `g.recevoir_etat(&e)`
+    et ne met à jour `reference_invite` que si l'état est accepté ;
+  - **6 nouveaux tests** (4 lib : 3 `game::tests`, 1 `reseau::tests` ; 2 `synchro_f5`)
+    plus un outil ignoré `bench_synchro_f5` ;
+  - **Mesures (release, 4 cœurs, maillage désactivé, 4 joueurs, 16 créatures et
+    24 objets par joueur, 200 itérations)** : instantané par émission pour 3 invités
+    87 909 → 32 101 o (−63,5 %, 2 575,5 → 940,5 Kio/s à 30 Hz) ; construction 5,9 µs
+    (1 état) → 5,1 µs (3 états) ; sérialisation 44,7 → 46,3 µs (coût par état presque
+    constant, gain réseau seulement) ; accueil `Bienvenue.modifs` 40 → 10 blocs
+    (−75 %, 1 216 → 311 o, 12,2 → 2,3 µs) ; scan `colonnes_modifiees_autour`
+    0,5 µs/appel ;
+  - **Validé** : fmt 0 ; check std+robot 0 ; clippy std+robot `-D warnings` 0 ;
+    `outils/verifier-serveur.py` 0 ; `outils/site/verifier.py` 0 ; **280 tests actifs
+    verts** en std et en robot (0 échec, 7 ignorés) par sous-ensembles
+    (`--test-threads=1`) ;
+  - **Limites** : pas de protocole delta/binaire (JSON 25 clés, listes globales et
+    `sons` non filtrés, coût CPU de sérialisation par état inchangé), pas de transfert
+    du terrain généré (l'invité régénère avec la graine, seuls les blocs modifiés sont
+    synchronisés), même rayon pour tous, suivi `colonnes_synchronisees` en mémoire de
+    session, pas de test deux machines/GPU/Windows.
 
 ## 5. Lot en cours
 
-Aucun. Prochain lot : **F5 — synchronisation des chunks et des instantanés (mesurée)**.
+Aucun. Prochain lot : **F6 — déconnexion / reconnexion / tests de robustesse réseau**.
 
-## 6. Objectif exact du prochain lot (F5)
+## 6. Objectif exact du prochain lot (F6)
 
-Lire `docs/CHARGEMENT-MULTIJOUEURS-F4.md`, `docs/AUDIT-ARCHITECTURE-MULTIJOUEUR.md`
-§5.4, `docs/AUDIT-RESEAU-F1.md` §3 (I1, I2, I4) et `docs/PERFORMANCES-MULTIJOUEUR.md`.
-Mesurer d'abord tailles et fréquences des instantanés et des transferts ; définir la
-synchronisation des chunks et des instantanés (ordre des instantanés, filtrage par
-joueur, mesure avant/après) sans casser la simulation solo ni les formats de
-sauvegarde (`monde.json` 52 clés, `FANALRG1`, `joueurs/<uuid>.json`) ; ne pas modifier
-le protocole V2 sans justification et tests. Ajouter des tests locaux, mesurer,
-documenter les limites et mettre à jour `docs/PROGRESSION-AUTONOME.md`, `ROADMAP` et
-`REPRISE`.
+Lire `docs/SYNCHRO-MULTIJOUEURS-F5.md`, `docs/AUDIT-RESEAU-F1.md` §3 et
+`docs/JOUEURS-PERSISTANTS-F3.md` (limites). Traiter la déconnexion, la reconnexion et
+la robustesse réseau : plafond de `buf_out` TCP, délai d'inactivité des clients
+accueillis, reconnexion avec reprise, identité opaque éventuelle, tests locaux de
+robustesse (déconnexions brutales, trames partielles, saturation) sans casser la
+simulation solo ni les formats de sauvegarde (`monde.json` 52 clés, `FANALRG1`,
+`joueurs/<uuid>.json`) ; ne pas modifier le protocole V2 sans justification et tests.
+Ajouter des tests locaux, mesurer si nécessaire, documenter les limites et mettre à jour
+`docs/PROGRESSION-AUTONOME.md`, `ROADMAP` et `REPRISE`.
 
-## 7. Fichiers touchés par F4
+## 7. Fichiers touchés par F5
 
-- Nouveaux : `tests/chargement_f4.rs`, `docs/CHARGEMENT-MULTIJOUEURS-F4.md`.
-- Modifiés : `crates/fanal-world/src/world.rs`, `src/joueur.rs`, `src/game.rs`,
-  `docs/ARCHITECTURE.md`, `docs/PROGRESSION-AUTONOME.md`, `docs/ROADMAP-AUTONOME.md`,
+- Nouveaux : `tests/synchro_f5.rs`, `docs/SYNCHRO-MULTIJOUEURS-F5.md`.
+- Modifiés : `src/game.rs`, `src/session.rs`, `src/reseau.rs`,
+  `crates/fanal-client/src/app.rs`, `docs/ARCHITECTURE.md`,
+  `docs/PROGRESSION-AUTONOME.md`, `docs/ROADMAP-AUTONOME.md`,
   `docs/REPRISE-AUTONOME.md`.
 - Inchangés volontairement : `src/etat_partie.rs` (`Meta` 52 clés), formats
-  `monde.json`/`FANALRG1`/`joueurs/<uuid>.json`, `src/reseau.rs` et protocole V2,
-  `src/session.rs`, `src/serveur.rs`, shaders, contrôles, gameplay, `Globals`.
+  `monde.json`/`FANALRG1`/`joueurs/<uuid>.json`, protocole V2 (version, messages,
+  JSON), `src/serveur.rs`, shaders, contrôles, gameplay, `Globals`.
 
 ## 8. Tests à relancer
 
@@ -192,16 +237,19 @@ cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo clippy --workspace --locked --all-targets --features robot -- -D warnings
 cargo test --locked --test serveur_dedie
 cargo test --locked --test chargement_f4
+cargo test --locked --test synchro_f5
 python3 outils/verifier-serveur.py
 python3 outils/site/verifier.py
+cargo test --release --locked --test synchro_f5 -- --ignored --nocapture
 ```
 
-Attendu : 274 tests actifs, 0 échec, 6 ignorés (std et robot) ; scripts code 0.
-Répartition : lib `fanal` 107, client 23, `fanal-core` 19, launcher 23,
-`fanal-protocol` 53, `fanal-render` 7, `fanal-world` 14, intégrations 28
+Attendu : 280 tests actifs, 0 échec, 7 ignorés (std et robot) ; scripts code 0.
+Répartition : lib `fanal` 111, client 23, `fanal-core` 19, launcher 23,
+`fanal-protocol` 53, `fanal-render` 7, `fanal-world` 14, intégrations 30
 (`meta_p31f3` 1, `monde_p31c4` 11, `protocole` 6, `sauvegarde_p31c3` 1,
-`sauvegarde_p31c4` 1, `serveur_dedie` 5, `chargement_f4` 3) ; ignorés : 2+2
-sauvegardes, `bench_monde`, `bench_chargement_multi_centres`.
+`sauvegarde_p31c4` 1, `serveur_dedie` 5, `chargement_f4` 3, `synchro_f5` 2) ;
+ignorés : 2+2 sauvegardes, `bench_monde`, `bench_chargement_multi_centres`,
+`bench_synchro_f5`.
 Si la VM est chargée (constaté le 30 décembre 2026), les tests de génération de
 colonnes peuvent dépasser leurs délais internes de 30 s en parallèle
 (`serveur_dedie`, `sauvegarde_p31c4`) : lancer les sous-ensembles avec
@@ -222,9 +270,11 @@ séparées utilisées : `cargo test --locked --lib -- --test-threads=1`,
 - Limites réseau restantes détaillées dans `docs/AUDIT-RESEAU-F1.md` §3 ; limites F3
   dans `docs/JOUEURS-PERSISTANTS-F3.md` ; limites F4 dans
   `docs/CHARGEMENT-MULTIJOUEURS-F4.md` (même rayon pour tous, `ready` sur le centre
-  principal, coût jusqu'à 4×, pas de transfert de chunks, B6 créatures) ; limites de
-  l'optimisation petits PC dans `docs/PETITS-PC.md` (gain FPS non mesuré, pas de GPU
-  Windows local).
+  principal, coût jusqu'à 4×, pas de transfert de chunks, B6 créatures) ; limites F5
+  dans `docs/SYNCHRO-MULTIJOUEURS-F5.md` (pas de delta/binaire, listes globales et
+  `sons` non filtrés, pas de transfert du terrain généré, même rayon pour tous, suivi
+  `colonnes_synchronisees` en mémoire de session) ; limites de l'optimisation petits PC
+  dans `docs/PETITS-PC.md` (gain FPS non mesuré, pas de GPU Windows local).
 
 ## 10. Décisions déjà prises
 
@@ -253,19 +303,28 @@ séparées utilisées : `cargo test --locked --lib -- --test-threads=1`,
   invité seul) ; `pas_distant` ne simule pas un joueur dont la colonne n'est pas `Lit`.
   `monde.json`, `FANALRG1`, `joueurs/`, protocole V2, shaders, contrôles et gameplay
   inchangés ; coût mesuré par le banc ignoré `bench_chargement_multi_centres`.
+- F5 : protocole V2 inchangé (`VERSION_PROTOCOLE = 2`, mêmes messages et JSON) ; seul
+  le canal interne ajoute `CmdHote::EtatsPour`. Les blocs modifiés sont filtrés par
+  zone de joueur (`colonnes_modifiees_autour`, `synchroniser_colonnes` une fois par
+  colonne et par invité, `colonnes_synchronisees` vidé à la déconnexion) ; les
+  instantanés sont filtrés par invité (`etats_reseau_pour`, même tick, créatures
+  < 90 blocs, objets < 48 blocs, conteneurs ouverts par lui seulement, joueurs/listes
+  globales/`sons` inchangés) et `recevoir_etat` refuse côté simulation tout tick égal
+  ou ancien. Formats de sauvegarde, simulation solo et gameplay inchangés ; coût mesuré
+  par le banc ignoré `bench_synchro_f5` (gain réseau de 63,5 % sur les instantanés à
+  3 invités, pas de gain CPU de sérialisation).
 - Ne pas modifier `Meta`/`Beast`/`Drop` sans politique de version (G1) ; pas de
   `git add .`, pas de reset destructif.
 
 ## 11. Prochaine commande utile
 
 `git log -8 --oneline && git status --short`, puis lire `docs/ROADMAP-AUTONOME.md` §8,
-`docs/CHARGEMENT-MULTIJOUEURS-F4.md`, `docs/PETITS-PC.md`,
-`docs/JOUEURS-PERSISTANTS-F3.md` et ouvrir `src/game.rs` / `crates/fanal-world/src/world.rs`.
+`docs/SYNCHRO-MULTIJOUEURS-F5.md`, `docs/AUDIT-RESEAU-F1.md` §3,
+`docs/JOUEURS-PERSISTANTS-F3.md` et ouvrir `src/reseau.rs` / `src/session.rs`.
 
-## 12. Prochaine étape après F4
+## 12. Prochaine étape après F5
 
-F5 (synchronisation des chunks/instantanés mesurée), F6 (déconnexion / reconnexion /
-robustesse, plafond `buf_out`, inactivité, identité opaque), puis G1–G3 (sauvegardes,
-fixtures, écriture robuste, retrait éventuel du joueur 0 du serveur dédié), H/I
-(benchmarks, charge), J/K/L (qualité, config, CI/distribution), M1 (validation finale
-et rapport honnête).
+F6 (déconnexion / reconnexion / robustesse, plafond `buf_out`, inactivité, identité
+opaque), puis G1–G3 (sauvegardes, fixtures, écriture robuste, retrait éventuel du
+joueur 0 du serveur dédié), H/I (benchmarks, charge), J/K/L (qualité, config,
+CI/distribution), M1 (validation finale et rapport honnête).

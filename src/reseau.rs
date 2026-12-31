@@ -282,8 +282,13 @@ pub fn normaliser_adresse(s: &str) -> Result<SocketAddr, String> {
 }
 
 enum CmdHote {
-    Envoyer { cible: Option<u8>, msg: MessageHote },
+    Envoyer {
+        cible: Option<u8>,
+        msg: MessageHote,
+    },
     Etat(Box<EtatReseau>),
+    /// un instantané par invité (lot F5) : chaque destinataire reçoit le sien
+    EtatsPour(Vec<(u8, EtatReseau)>),
     Arreter,
 }
 
@@ -408,6 +413,11 @@ impl Hote {
     pub fn envoyer_etat(&self, etat: &EtatReseau) {
         let _ = self.cmd.send(CmdHote::Etat(Box::new(etat.clone())));
     }
+    /// Envoie à chaque invité son instantané filtré (lot F5) : même cadence et même
+    /// transport que `envoyer_etat` (UDP, repli TCP, TCP au-delà de 60 000 octets).
+    pub fn envoyer_etats_pour(&self, etats: &[(u8, EtatReseau)]) {
+        let _ = self.cmd.send(CmdHote::EtatsPour(etats.to_vec()));
+    }
 }
 impl Drop for Hote {
     fn drop(&mut self) {
@@ -504,6 +514,57 @@ fn entree_plus_recente(f: &mut FluxClient, seq: u32) -> bool {
     }
 }
 
+/// Sérialise un instantané et l'envoie aux clients concernés (tous si `cible` est
+/// `None`, sinon le seul invité de ce numéro) : UDP si possible, sinon repli TCP ou
+/// TCP au-delà de 60 000 octets. Utilisé par `CmdHote::Etat` et `CmdHote::EtatsPour`.
+fn diffuser_etat(
+    clients: &mut [FluxClient],
+    udp: &UdpSocket,
+    cible: Option<u8>,
+    etat: &EtatReseau,
+    stats: &StatsReseau,
+) {
+    if let Some(c) = cible {
+        if !clients.iter().any(|f| f.id == Some(c)) {
+            return;
+        }
+    }
+    // durée de sérialisation de l'instantané (lot P2)
+    let t0 = Instant::now();
+    let serialise = serde_json::to_vec(etat);
+    stats.serie(t0.elapsed().as_nanos() as u64);
+    let Ok(j) = serialise else {
+        return;
+    };
+    let mut tcp: Option<Vec<u8>> = None;
+    for f in clients.iter_mut() {
+        if f.id.is_none() || cible.is_some_and(|c| f.id != Some(c)) {
+            continue;
+        }
+        // un datagramme UDP tient dans 65 507 octets : au-delà, ou si l'UDP
+        // de l'invité ne passe pas, l'instantané part par TCP
+        if !f.tcp_etat && j.len() <= 60_000 {
+            if let Some(a) = f.udp.filter(|a| a.port() != 0) {
+                if let Ok(n) = udp.send_to(&j, a) {
+                    stats.udp_envoye(n);
+                    stats.message_envoye();
+                }
+                continue;
+            }
+        }
+        if j.len() > 60_000 {
+            stats.etat_tcp_lourd();
+        }
+        if tcp.is_none() {
+            tcp = trame(&MessageHote::Etat(Box::new(etat.clone()))).ok();
+        }
+        if let Some(t) = &tcp {
+            f.buf_out.extend_from_slice(t);
+            stats.message_envoye();
+        }
+    }
+}
+
 fn serveur(
     tcp: TcpListener,
     udp: UdpSocket,
@@ -544,39 +605,12 @@ fn serveur(
                     }
                 }
                 CmdHote::Etat(etat) => {
-                    // durée de sérialisation de l'instantané complet (lot P2)
-                    let t0 = Instant::now();
-                    let serialise = serde_json::to_vec(etat.as_ref());
-                    stats.serie(t0.elapsed().as_nanos() as u64);
-                    let Ok(j) = serialise else {
-                        continue;
-                    };
-                    let mut tcp: Option<Vec<u8>> = None;
-                    for f in &mut clients {
-                        if f.id.is_none() {
-                            continue;
-                        }
-                        // un datagramme UDP tient dans 65 507 octets : au-delà, ou si l'UDP
-                        // de l'invité ne passe pas, l'instantané part par TCP
-                        if !f.tcp_etat && j.len() <= 60_000 {
-                            if let Some(a) = f.udp.filter(|a| a.port() != 0) {
-                                if let Ok(n) = udp.send_to(&j, a) {
-                                    stats.udp_envoye(n);
-                                    stats.message_envoye();
-                                }
-                                continue;
-                            }
-                        }
-                        if j.len() > 60_000 {
-                            stats.etat_tcp_lourd();
-                        }
-                        if tcp.is_none() {
-                            tcp = trame(&MessageHote::Etat(etat.clone())).ok();
-                        }
-                        if let Some(t) = &tcp {
-                            f.buf_out.extend_from_slice(t);
-                            stats.message_envoye();
-                        }
+                    diffuser_etat(&mut clients, &udp, None, etat.as_ref(), &stats);
+                }
+                CmdHote::EtatsPour(etats) => {
+                    // lot F5 : un instantané filtré par invité (même tick, même JSON)
+                    for (id, etat) in &etats {
+                        diffuser_etat(&mut clients, &udp, Some(*id), etat, &stats);
                     }
                 }
             }
@@ -2092,6 +2126,74 @@ mod tests {
             "seuls les ticks strictement plus récents sont remontés"
         );
         drop(inv);
+    }
+
+    #[test]
+    fn etats_par_joueur_vont_au_bon_invite() {
+        let hote = Hote::demarrer_nomme(0, "Essai F5").unwrap();
+        let port = hote.port;
+        let mut inv_a = Invite::connecter(&format!("127.0.0.1:{port}"), "Alpha").unwrap();
+        let mut inv_b = Invite::connecter(&format!("127.0.0.1:{port}"), "Beta").unwrap();
+        let (mut a, mut b) = (0u8, 0u8);
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && (a == 0 || b == 0) {
+            if let Some(EvtHote::Connexion { id, nom }) =
+                attendre(&hote.evts, Duration::from_millis(50))
+            {
+                match nom.as_str() {
+                    "Alpha" => a = id,
+                    "Beta" => b = id,
+                    _ => {}
+                }
+            }
+        }
+        assert!(
+            a != 0 && b != 0 && a != b,
+            "deux invités accueillis : {a}, {b}"
+        );
+        // chaque invité envoie une entrée : l'hôte apprend son adresse UDP réelle
+        inv_a.envoyer_entree(a, &EntreeJoueur::default());
+        inv_b.envoyer_entree(b, &EntreeJoueur::default());
+        sleep(Duration::from_millis(150));
+        let etat = |tick: u32, x: i32| EtatReseau {
+            tick,
+            phares: vec![[x, 0, 0]],
+            ..Default::default()
+        };
+        hote.envoyer_etats_pour(&[(a, etat(5, 111)), (b, etat(5, 222))]);
+        let mut recus_a = Vec::new();
+        let mut recus_b = Vec::new();
+        let fin = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < fin && (recus_a.is_empty() || recus_b.is_empty()) {
+            if let Some(EvtInvite::Etat(e)) = attendre(&inv_a.evts, Duration::from_millis(30)) {
+                recus_a.push(e.phares);
+            }
+            if let Some(EvtInvite::Etat(e)) = attendre(&inv_b.evts, Duration::from_millis(30)) {
+                recus_b.push(e.phares);
+            }
+        }
+        assert_eq!(
+            recus_a,
+            vec![vec![[111, 0, 0]]],
+            "l'invité {a} reçoit son état"
+        );
+        assert_eq!(
+            recus_b,
+            vec![vec![[222, 0, 0]]],
+            "l'invité {b} reçoit son état"
+        );
+        // pas de fuite croisée : rien d'autre en attente après un court délai
+        sleep(Duration::from_millis(60));
+        assert!(
+            inv_a.evts.try_recv().is_err(),
+            "aucun état de l'autre invité pour {a}"
+        );
+        assert!(
+            inv_b.evts.try_recv().is_err(),
+            "aucun état de l'autre invité pour {b}"
+        );
+        drop(inv_a);
+        drop(inv_b);
     }
 
     #[test]

@@ -86,7 +86,7 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 | F2 | Autorité serveur et validation des entrées (tests cas limites) | VALIDE | `docs/AUDIT-RESEAU-F1.md` §2 ; 7 tests ajoutés (game 4, reseau 3) ; 257 tests std/robot verts, fmt/check/clippy 0 |
 | F3 | Identité joueur et données persistantes séparées | VALIDE | `docs/JOUEURS-PERSISTANTS-F3.md` ; `joueurs/<uuid>.json` atomique + `.bak`, `monde.json` 52 clés et `FANALRG1` inchangés, protocole V2 inchangé ; 10 tests ajoutés ; 267 tests std et 267 tests robot verts par sous-ensembles (délais VM sur exécutions parallèles), fmt/check/clippy 0 |
 | F4 | Chargement des chunks autour de plusieurs joueurs | VALIDE | `docs/CHARGEMENT-MULTIJOUEURS-F4.md` ; `World::stream_autour`, `Game::centres_chargement`, garde de `pas_distant` ; 4 tests ajoutés (1 `fanal-world`, 3 `chargement_f4`) ; 274 tests std/robot verts, fmt/check/clippy 0 ; formats `monde.json`/`FANALRG1`/`joueurs/` et protocole V2 inchangés ; coût mesuré (4 centres à R=4 : 548 colonnes, 3,1 s, 242 Mio RSS) |
-| F5 | Synchronisation des chunks et snapshots (mesurée) | TODO | |
+| F5 | Synchronisation des chunks et snapshots (mesurée) | VALIDE | `docs/SYNCHRO-MULTIJOUEURS-F5.md` ; blocs modifiés filtrés par zone (`colonnes_modifiees_autour`, `synchroniser_colonnes`) et instantanés filtrés par invité (`etats_reseau_pour`, `envoyer_etats_pour`, `recevoir_etat`) ; 6 tests ajoutés (4 lib + 2 `synchro_f5`) + banc ignoré ; 280 tests std/robot verts, fmt/check/clippy 0 ; protocole V2, `monde.json` 52 clés, `FANALRG1`, `joueurs/` inchangés ; instantanés 3 invités 87 909 → 32 101 o (−63,5 %), accueil 40 → 10 blocs (−75 %) |
 | F6 | Déconnexion / reconnexion / tests de robustesse réseau | TODO | |
 | G1 | Audit des sauvegardes et politique de version | TODO | |
 | G2 | Fixtures durables (provenance documentée) | TODO | |
@@ -179,6 +179,20 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
   changement de nom crée un nouveau profil, pas de jeton de reconnexion (F6). Un serveur
   dédié garde le joueur 0 inactif dans `Meta` pour compatibilité (retrait à décider en
   G1) et écrit les joueurs réseau dans `joueurs/`.
+- F5 : protocole V2 inchangé (`VERSION_PROTOCOLE = 2`, mêmes messages `Bloc`, `Blocs`,
+  `Bienvenue.modifs`, `EtatReseau` à 25 clés) ; seul le canal interne de l'hôte
+  ajoute `CmdHote::EtatsPour`. Côté chunks, `colonnes_modifiees_autour(pos, rayon)`
+  filtre les colonnes modifiées `Lit` dans `dx²+dz² <= rayon²` (rayon = `world.radius`) ;
+  `Bienvenue.modifs` ne porte que la zone de l'invité, et `SessionHote::synchroniser_colonnes`
+  envoie une seule fois par colonne (ensemble `colonnes_synchronisees` vidé à la
+  déconnexion) les colonnes chargées plus tard autour de chaque invité. Côté
+  instantanés, `etats_reseau_pour` construit un état par invité au même tick (créatures
+  < 90 blocs et objets < 48 blocs filtrés sur sa position, conteneurs seulement
+  ouverts par lui, joueurs/listes globales/`sons` inchangés) ; `envoyer_etats_pour`
+  réutilise le transport existant (UDP, repli TCP, TCP > 60 000 o) ; `recevoir_etat`
+  refuse côté simulation tout tick égal ou ancien. Formats de sauvegarde, simulation
+  solo et gameplay inchangés. Mesure : `tests/synchro_f5.rs::bench_synchro_f5`
+  (ignoré, release) ; limites dans `docs/SYNCHRO-MULTIJOUEURS-F5.md`.
 - F4 : `World::stream_autour(centres)` charge l'union des rayons de plusieurs centres
   (dédoublonnée, priorisée par distance au centre le plus proche, cache `ordre_multi`
   recalculé seulement si les chunks des centres ou le rayon changent) ; le premier
@@ -194,12 +208,11 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 
 ## 8. Prochaine action exacte
 
-Phase F5 — synchronisation des chunks et des instantanés (mesurée). Lire
-`docs/CHARGEMENT-MULTIJOUEURS-F4.md`, `docs/AUDIT-ARCHITECTURE-MULTIJOUEUR.md` §5.4 et
-`docs/AUDIT-RESEAU-F1.md` §3 (constats I1, I2, I4) ; mesurer d'abord tailles et
-fréquences des instantanés et des transferts ; ne pas modifier le protocole V2 sans
-justification et tests ; préserver `monde.json` (52 clés), `FANALRG1` et
-`joueurs/<uuid>.json`. La release v1.7.0 est publiée
+Phase F6 — déconnexion / reconnexion / robustesse réseau. Lire
+`docs/SYNCHRO-MULTIJOUEURS-F5.md`, `docs/AUDIT-RESEAU-F1.md` §3 (plafond `buf_out`,
+inactivité des clients accueillis, reconnexion avec reprise, identité opaque) et
+`docs/JOUEURS-PERSISTANTS-F3.md` §limites ; préserver `monde.json` (52 clés),
+`FANALRG1`, `joueurs/<uuid>.json` et le protocole V2. La release v1.7.0 est publiée
 avec ses 5 assets par le workflow `Paquets` (30 décembre 2026 ; runs `52800597607` et
 `52800596346` verts, `versions.json` 1.7.0 sur `main`, commit `d9d5d0c`).
 
@@ -221,3 +234,16 @@ simuler dans le vide ; solo, invité, serveur dédié, formats de sauvegarde et 
 V2 inchangés. Coût mesuré en release : à R=4, 137 colonnes pour 1 centre, 274 pour 2,
 548 pour 4 (3,1 s et 242 Mio RSS pour 4 centres éloignés). 4 tests ajoutés ; 274 tests
 actifs std et robot verts (6 ignorés), fmt/check/clippy 0.
+
+Le lot **F5 — synchronisation des chunks et des instantanés** est **VALIDE** le
+31 décembre 2026 (détail : `docs/SYNCHRO-MULTIJOUEURS-F5.md`) : `Bienvenue.modifs`
+ne porte que les blocs modifiés de la zone de l'invité et `synchroniser_colonnes`
+envoie une seule fois chaque colonne chargée plus tard autour de lui ; les instantanés
+sont filtrés par invité (`etats_reseau_pour`, même tick, mêmes 25 clés JSON) et
+`recevoir_etat` refuse tout tick ancien ou en double côté simulation ; protocole V2 et
+formats de sauvegarde inchangés. Mesuré en release (4 joueurs, 16 créatures et
+24 objets par joueur, 3 invités) : 87 909 → 32 101 octets par émission (−63,5 %,
+2 575,5 → 940,5 Kio/s à 30 Hz, sérialisation 44,7 → 46,3 µs pour 3 états) ; accueil :
+40 → 10 blocs (−75 %, 1 216 → 311 octets). 6 tests ajoutés (4 lib, 2 `synchro_f5`) plus
+un banc ignoré ; 280 tests actifs std et robot verts (7 ignorés), fmt/check/clippy 0,
+scripts serveur et site 0.
