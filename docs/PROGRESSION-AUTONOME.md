@@ -406,3 +406,61 @@ export PATH="$HOME/.cargo/bin:$PATH" \
   Windows, aucun paquet local n'a été publié.
 - **Suite** : lots F1/F2/F3 sur la branche de mission (non fusionnés dans `main`),
   puis F4.
+
+## Optimisation petits PC sans carte graphique — préparation v1.7.1 (31 décembre 2026)
+
+- **Demande du joueur** : optimiser le jeu pour les petits PC sans carte graphique,
+  puis committer, pousser et publier la release 1.7.1.
+- **Rendu adapté à la carte** (`crates/fanal-render/src/render.rs`) :
+  - `ClasseCarte` (`Dediee`, `Integree`, `Logiciel`) et `classe_carte(nom, type)` :
+    type wgpu complété par le nom de l'adaptateur (llvmpipe, softpipe, lavapipe,
+    swiftshader, software, basic render, warp → logiciel ; IntegratedGpu, VirtualGpu,
+    Intel UHD/HD/Iris, Radeon Graphics, Vega, Mali, Adreno, Apple, VMware, VirtualBox,
+    Parallels → intégrée ; sinon dédiée) ;
+  - `msaa_pour` : 1 échantillon sur petit PC au lieu de 4 ; `ombres_pour` : cartes
+    d'ombre 1024 au lieu de 2048 ; `flou_pour` : 4 niveaux de flou au lieu de 6 ;
+    carte dédiée inchangée (MSAA 4, ombres 2048, flou 6) ;
+  - chemin sans MSAA : la scène est rendue directement dans sa texture résolue
+    (`ms` = vue de `scene`, `resolve_target` absent, `StoreOp::Store` au lieu de
+    `Discard`), nouvelle passe de lecture de profondeur `depth_res1` avec le petit
+    shader `DEPTH_SIMPLE_WGSL` (`texture_depth_2d`), nouveau binding `bgl_ms1` ;
+  - repli logiciel automatique : si `request_adapter` échoue, second essai avec
+    `force_fallback_adapter = true` (`PowerPreference::LowPower`) avant l'erreur
+    définitive ;
+  - aucun shader existant modifié, aucun changement de tampon `Globals`.
+- **Réglages client** (`crates/fanal-client/src/app.rs`) :
+  - `Settings::appliquer_petit_pc` (8 chunks, 6 simulation, finesse 75 %, ombres et
+    transparences non, particules réduites, entités 75 %, 60 FPS max, FPS réduits
+    inactif) et `appliquer_qualite_normale` (valeurs graphiques d'origine) ;
+  - `Settings::charger_pour_carte` : premier lancement sans `reglages.json` → profil
+    léger sur carte intégrée/logicielle, réglages d'origine sur carte dédiée ; un
+    fichier existant n'est jamais modifié ;
+  - page Graphismes : boutons « Profil petit PC » et « Qualité normale » (panneau
+    196 unités) ; F3 affiche `MSAA n`.
+- **Nouveaux tests (3)** : `render::tests::classes_de_carte_et_reglages_petit_pc`,
+  `render::tests::shader_de_profondeur_valide_avec_et_sans_msaa` (analyse + validation
+  Naga via `wgpu::naga`), `app::tests::profil_petit_pc_applique_et_personnalisations_gardees`,
+  plus une extension de `app::tests::reglages_json_abime_est_borne` (choix au premier
+  lancement, fichier existant respecté).
+- **Version et notes** : paquet racine et `fanal-client` en **1.7.1** (`Cargo.lock`
+  aligné), `VERSIONS.md` (entrée v1.7.1, 44 versions), `actualites.json`
+  (`v1.7.1-petits-pc`), `outils/paquets/notes.md` (FR + EN), `docs/PETITS-PC.md`.
+  Launcher inchangé (0.3.1).
+- **Validation locale (VM Linux, 31 décembre 2026)** :
+  - `cargo fmt --all -- --check` : code 0.
+  - `cargo check --workspace --locked --all-targets` et avec `--features robot` : code 0.
+  - `cargo clippy --workspace --locked --all-targets --quiet -- -D warnings` : code 0 ;
+    idem avec `--features robot` : code 0.
+  - `python3 outils/verifier-serveur.py` : code 0 ; `python3 outils/site/verifier.py` :
+    code 0.
+  - **std** : 270 tests actifs verts par sous-ensembles (0 échec, 5 ignorés) : lib
+    `fanal` 107, client 23, `fanal-core` 19, launcher 23, `fanal-protocol` 53,
+    `fanal-render` 7, `fanal-world` 13, intégrations 25 (`meta_p31f3` 1,
+    `monde_p31c4` 11, `protocole` 6, `sauvegarde_p31c3` 1 + 2 ignorés,
+    `sauvegarde_p31c4` 1 + 2 ignorés, `serveur_dedie` 5) ; 1 ignoré `bench_monde`.
+  - **robot** : mêmes 270 tests actifs verts par sous-ensembles (0 échec, 5 ignorés).
+- **Limites** : aucun GPU, écran ni Windows dans la VM ; le gain réel en FPS et
+  l'exécution graphique du chemin sans MSAA ne sont pas vérifiés localement (les
+  workflows distants `Paquets` et la fumée robot de la CI les exercent).
+- **Suite** : release v1.7.1 poussée sur le tag `v1.7.1` (workflow `Paquets`), puis
+  F4 (inchangé).

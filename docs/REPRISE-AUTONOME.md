@@ -1,19 +1,28 @@
 # Fiche de reprise autonome — FANAL
 
-Mise à jour après les lots F1 (audit réseau), F2 (validations réseau) et F3
-(identité joueur et données persistantes séparées) et la publication de la release
-v1.7.0 — 30 décembre 2026. À lire en premier si la session est interrompue.
+Mise à jour après les lots F1 (audit réseau), F2 (validations réseau), F3
+(identité joueur et données persistantes séparées), l'optimisation petits PC sans
+carte graphique et la préparation de la release v1.7.1 — 31 décembre 2026. À lire en
+premier si la session est interrompue.
 
 ## 1. Branche
 
 `freebuff/0ceeca78f8d957b64a5c1200` (worktree de `/workspace/repo.git`). Les commits
-F1/F2 (`df0823c`) et F3 (au-dessus, voir `git log -3`) sont poussés sur cette branche.
-Le tag `v1.7.0` reste à `1ffa072` ; `main` est à `d9d5d0c` (commit du bot qui a mis
-`versions.json` à jour pour la release).
+F1/F2 (`df0823c`), F3 (`4159538`), les docs de release v1.7.0 (`38b80db`) et
+l'optimisation petits PC / release v1.7.1 (au-dessus, voir `git log -6`) sont poussés
+sur cette branche. Le tag `v1.7.0` reste à `1ffa072` ; `main` était à `d9d5d0c` (commit
+du bot qui a mis `versions.json` à jour pour la release v1.7.0) avant la fusion
+`origin/main` dans la branche pour v1.7.1.
 
 ## 2. HEAD et release
 
-- Base release : tag `v1.7.0` à `1ffa072` (« Corrige le nom d'étape YAML de la CI
+- Release **v1.7.1** : préparée le 31 décembre 2026 (paquet racine et `fanal-client`
+  en 1.7.1, notes `VERSIONS.md`/`actualites.json`/`outils/paquets/notes.md`, détail
+  `docs/PETITS-PC.md`). Les paquets Windows sont construits par le workflow `Paquets`
+  au tag `v1.7.1` ; état exact de la publication dans
+  `docs/PROGRESSION-AUTONOME.md` § « Optimisation petits PC… » et le présent §2 après
+  le retour du workflow.
+- Base release v1.7.0 : tag `v1.7.0` à `1ffa072` (« Corrige le nom d'étape YAML de la CI
   et documente la release v1.7.0 ») ; `main` à `d9d5d0c` (« Met à jour versions.json
   pour v1.7.0 », github-actions[bot]).
 - Lots F1/F2/F3 : commits sur la branche au-dessus de `1ffa072` (voir `git log -4`),
@@ -75,6 +84,31 @@ Propre après le commit F3 (hors ce suivi). Aucun fichier ne doit traîner dans
     reconnexion — F6), statistiques limitées à `deaths`, joueur 0 du serveur dédié
     encore dans `Meta` (G1), tests réels UPnP/deux machines/Windows/charge non faits.
   - Détail complet : `docs/JOUEURS-PERSISTANTS-F3.md`.
+- **Optimisation petits PC sans carte graphique (v1.7.1)** — `docs/PETITS-PC.md` :
+  - `crates/fanal-render/src/render.rs` : `ClasseCarte` (`Dediee`, `Integree`,
+    `Logiciel`) déduite du type wgpu et du nom de l'adaptateur ; sur carte intégrée ou
+    logicielle, MSAA 1 (scène rendue directement dans la texture résolue,
+    `resolve_target` absent, `StoreOp::Store`), cartes d'ombre 1024 au lieu de 2048,
+    flou lumineux 4 niveaux au lieu de 6 ; carte dédiée inchangée ; nouvelle passe de
+    profondeur simple (`depth_res1`, `DEPTH_SIMPLE_WGSL` sur `texture_depth_2d`,
+    validée par Naga) ; repli automatique sur l'adaptateur logiciel si aucune carte
+    n'est trouvée ; shaders existants et `Globals` inchangés ;
+  - `crates/fanal-client/src/app.rs` : `Settings::appliquer_petit_pc` (8 chunks, 6
+    simulation, finesse 75 %, sans ombres ni transparences, particules réduites,
+    entités 75 %, 60 FPS max, FPS réduits inactif), `appliquer_qualite_normale`,
+    `petit_pc`, `charger_pour_carte` (profil léger au premier lancement sur carte
+    faible, fichier `reglages.json` existant toujours respecté) ; boutons « Profil
+    petit PC » et « Qualité normale » dans Graphismes (panneau 196) ; F3 affiche
+    `MSAA n` ;
+  - **3 nouveaux tests** : 2 `fanal-render::render::tests` (classes/reglages, validation
+    Naga des shaders de profondeur) et 1 `fanal-client::app::tests` (profils et
+    préférences conservées), plus une extension de `reglages_json_abime_est_borne` ;
+  - **Validé** : fmt 0 ; check std+robot 0 ; clippy std+robot 0 ; scripts serveur et
+    site 0 ; **270 tests actifs verts** (std et robot, 0 échec, 5 ignorés) par
+    sous-ensembles (`--test-threads=1`) ;
+  - **Limites** : pas de GPU/écran/Windows dans la VM ; gain FPS réel non mesuré et
+    chemin sans MSAA non exécuté graphiquement localement (compilation + Naga + tests
+    unitaires seulement ; la CI robot/Windows l'exerce au prochain run).
 
 ## 5. Lot en cours
 
@@ -119,7 +153,9 @@ python3 outils/verifier-serveur.py
 python3 outils/site/verifier.py
 ```
 
-Attendu : 267 tests actifs, 0 échec, 5 ignorés (std et robot) ; scripts code 0.
+Attendu : 270 tests actifs, 0 échec, 5 ignorés (std et robot) ; scripts code 0.
+Répartition : lib `fanal` 107, client 23, `fanal-core` 19, launcher 23,
+`fanal-protocol` 53, `fanal-render` 7, `fanal-world` 13, intégrations 25.
 Si la VM est chargée (constaté le 30 décembre 2026), les tests de génération de
 colonnes peuvent dépasser leurs délais internes de 30 s en parallèle
 (`serveur_dedie`, `sauvegarde_p31c4`) : lancer les sous-ensembles avec
@@ -138,7 +174,8 @@ séparées utilisées : `cargo test --locked --lib -- --test-threads=1`,
 - ALSA système absente : le client Linux exige l'ALSA locale ; le serveur s'en passe.
 - `target/` n'est pas conservé entre sessions : recompiler après restauration.
 - Limites réseau restantes détaillées dans `docs/AUDIT-RESEAU-F1.md` §3 ; limites F3
-  dans `docs/JOUEURS-PERSISTANTS-F3.md`.
+  dans `docs/JOUEURS-PERSISTANTS-F3.md` ; limites de l'optimisation petits PC dans
+  `docs/PETITS-PC.md` (gain FPS non mesuré, pas de GPU Windows local).
 
 ## 10. Décisions déjà prises
 
@@ -151,13 +188,22 @@ séparées utilisées : `cargo test --locked --lib -- --test-threads=1`,
 - Release v1.7.0 terminée par le workflow standard (`Paquets` a publié les 5 assets
   et poussé `versions.json` sur `main`, commit `d9d5d0c`) ; aucune modification de
   `main` ni du tag par la mission ; les lots F1/F2/F3 restent sur la branche.
+- v1.7.1 (petits PC) : classement de carte par type wgpu + nom ; sur carte intégrée
+  ou logicielle MSAA 1, ombres 1024 et flou 4 niveaux sans toucher aux shaders
+  existants ; repli logiciel automatique ; profil léger au premier lancement
+  seulement (jamais un `reglages.json` existant) ; boutons de profil dans Graphismes
+  qui ne touchent pas aux préférences personnelles ; `monde.json`, `FANALRG1`,
+  protocole V2 et gameplay inchangés. `origin/main` est fusionné dans la branche
+  avant le tag pour que le workflow puisse pousser `versions.json` sur `main` en
+  avance rapide.
 - Ne pas modifier `Meta`/`Beast`/`Drop` sans politique de version (G1) ; pas de
   `git add .`, pas de reset destructif.
 
 ## 11. Prochaine commande utile
 
-`git log -6 --oneline && git status --short`, puis lire `docs/ROADMAP-AUTONOME.md` §8,
-`docs/JOUEURS-PERSISTANTS-F3.md` et ouvrir `src/game.rs` / `src/world.rs`.
+`git log -8 --oneline && git status --short`, puis lire `docs/ROADMAP-AUTONOME.md` §8,
+`docs/PETITS-PC.md`, `docs/JOUEURS-PERSISTANTS-F3.md` et ouvrir `src/game.rs` /
+`src/world.rs`.
 
 ## 12. Prochaine étape après F4
 

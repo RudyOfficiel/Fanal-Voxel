@@ -2,6 +2,13 @@
   "schema": 1,
   "entrees": [
     {
+      "id": "v1.7.1-petits-pc",
+      "date": "2026-12-31",
+      "titre": "FANAL v1.7.1 : plus léger sur les petits PC",
+      "version": "1.7.1",
+      "texte": "Une mise à jour de performance pour les machines sans carte graphique dédiée.\n\nLe jeu reconnaît une carte intégrée ou un rendu logiciel et allège le rendu : anticrénelage MSAA 4 → 1, cartes d'ombre 2048 → 1024 texels, flou lumineux 6 → 4 niveaux, et repli automatique sur le rendu logiciel si aucune carte compatible n'est trouvée. Sur un petit PC au premier lancement, un profil léger est appliqué : 8 chunks, 6 de simulation, finesse 75 %, sans ombres ni transparences, particules réduites, entités 75 %, 60 FPS max. La page Graphismes propose deux boutons, « Profil petit PC » et « Qualité normale », qui ne touchent pas aux préférences personnelles.\n\nLe gameplay, les contrôles, le protocole et les sauvegardes ne changent pas. La 1.7.0 reste incluse : serveur dédié indépendant et client séparé. Le launcher reste en 0.3.1."
+    },
+    {
       "id": "v1.7.0-serveur-independant",
       "date": "2026-12-30",
       "titre": "FANAL v1.7.0 : serveur dédié indépendant",

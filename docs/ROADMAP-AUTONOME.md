@@ -164,6 +164,13 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
   les réexports `fanal::render`/`fanal::textures` disparaissent (le client importe
   `fanal_render::render`/`textures`) ; le launcher inclut la police du client par
   `#[path]`.
+- v1.7.1 (petits PC) : la classe de carte (`Dediee`, `Integree`, `Logiciel`) est
+  déduite du type wgpu et du nom ; sur carte intégrée ou logicielle, MSAA 1 (scène
+  rendue directement dans la texture résolue, profondeur simple `DEPTH_SIMPLE_WGSL`),
+  ombres 1024 et flou 4 niveaux, sans toucher aux shaders existants ni aux formats ;
+  repli logiciel automatique si aucune carte n'est trouvée ; profil léger appliqué au
+  premier lancement sans `reglages.json` sur carte faible, jamais aux fichiers
+  existants ; boutons « Profil petit PC » et « Qualité normale » dans Graphismes.
 - F3 : le protocole V2 reste inchangé (`Bonjour` ne transporte que `nom`) ; l'identité
   stable d'un joueur réseau est un UUID déterministe dérivé du nom nettoyé
   (`profil_joueur::identite_depuis_nom`, forme v5). Les profils sont dans
@@ -185,3 +192,10 @@ sans casser la simulation solo, les formats de sauvegarde (`monde.json` 52 clés
 documenter les limites. Ne pas toucher aux shaders, contrôles ni au gameplay. La release v1.7.0 est publiée
 avec ses 5 assets par le workflow `Paquets` (30 décembre 2026 ; runs `52800597607` et
 `52800596346` verts, `versions.json` 1.7.0 sur `main`, commit `d9d5d0c`).
+
+La release **v1.7.1** (optimisation petits PC sans carte graphique, lots F1 à F3
+inclus ; détail dans `docs/PETITS-PC.md` et `docs/PROGRESSION-AUTONOME.md`) est
+préparée le 31 décembre 2026 : rendu allégé sur carte intégrée ou logicielle (MSAA 1,
+ombres 1024, flou 4 niveaux), repli logiciel automatique, profil léger au premier
+lancement et boutons « Profil petit PC » / « Qualité normale » dans Graphismes.
+Aucun shader existant, format de sauvegarde ni protocole V2 modifié.

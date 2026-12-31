@@ -8,7 +8,7 @@ use fanal::game::{list_worlds, Game, Meta};
 use fanal::geometrie_types::EV;
 use fanal::items;
 use fanal::models;
-use fanal_render::render::{Frame, Renderer};
+use fanal_render::render::{ClasseCarte, Frame, Renderer};
 use glam::{DVec3, Mat3, Vec3};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -94,6 +94,53 @@ fn slider_depuis_fps(f: u16) -> f32 {
     }
 }
 impl Settings {
+    /// Profil léger pour un petit PC (carte intégrée ou rendu logiciel) : moins de
+    /// chunks, image moins fine, sans ombres ni transparences, 60 images par seconde.
+    /// Les préférences personnelles (volume, touches, interface…) sont conservées.
+    pub fn appliquer_petit_pc(&mut self) {
+        self.radius = 8;
+        self.sim_dist = 6;
+        self.scale = 0.75;
+        self.shadows = false;
+        self.transparence = false;
+        self.fps_max = 60;
+        self.particules = 1;
+        self.entites = 75;
+        self.inactif = true;
+    }
+    /// Réglages graphiques d'origine (qualité normale).
+    pub fn appliquer_qualite_normale(&mut self) {
+        let d = Settings::default();
+        self.radius = d.radius;
+        self.sim_dist = d.sim_dist;
+        self.scale = d.scale;
+        self.shadows = d.shadows;
+        self.transparence = d.transparence;
+        self.fps_max = d.fps_max;
+        self.particules = d.particules;
+        self.entites = d.entites;
+        self.inactif = d.inactif;
+    }
+    /// Réglages par défaut d'un petit PC.
+    pub fn petit_pc() -> Settings {
+        let mut s = Settings::default();
+        s.appliquer_petit_pc();
+        s
+    }
+    /// Réglages du premier lancement selon la carte : profil léger sur carte intégrée
+    /// ou rendu logiciel, réglages d'origine sinon. Un fichier existant est respecté.
+    pub fn charger_pour_carte(classe: ClasseCarte) -> Settings {
+        if Self::path().exists() {
+            return Self::load();
+        }
+        let mut s = if classe.petit_pc() {
+            Settings::petit_pc()
+        } else {
+            Settings::default()
+        };
+        s.assainir();
+        s
+    }
     fn path() -> PathBuf {
         fanal::save::root().join("reglages.json")
     }
@@ -354,7 +401,7 @@ impl App {
     /// Application prête d'emblée (outils de test et scénarios du robot) : la scène du
     /// menu et le son sont construits tout de suite, sans écran de chargement.
     pub fn new(r: &mut Renderer, sound: bool) -> App {
-        let set = Settings::load();
+        let set = Settings::charger_pour_carte(r.classe);
         let audio = crate::audio::Audio::new(sound);
         let mut a = App::coquille(r, set, audio);
         a.panorama();
@@ -364,7 +411,7 @@ impl App {
     /// Lancement réel du jeu : l'écran de chargement s'affiche tout de suite ; la banque
     /// de sons est synthétisée de côté et le décor du menu se charge derrière l'écran.
     pub fn new_en_chargement(r: &mut Renderer, sound: bool) -> App {
-        let set = Settings::load();
+        let set = Settings::charger_pour_carte(r.classe);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(crate::audio::bank());
@@ -1397,7 +1444,7 @@ impl App {
             }
             Screen::Graphismes => {
                 ui.rect(0.0, 0.0, w, h, hex(0x0a0f1e, 0.55));
-                let (pw, ph) = (380.0_f32.min(w - 16.0), 180.0);
+                let (pw, ph) = (380.0_f32.min(w - 16.0), 196.0);
                 let (x, y) = ((cx - pw / 2.0).round(), (h - ph) / 2.0);
                 ui.panel(x, y, pw, ph);
                 ui.center(cx, y + 9.0, "GRAPHISMES", BRASS);
@@ -1515,7 +1562,15 @@ impl App {
                 ) {
                     s.shadows = !s.shadows;
                 }
-                if ui.button(cx - 50.0, y + 154.0, 100.0, 18.0, "Retour", true) {
+                row += 22.0;
+                // raccourcis pour les petits PC : appliquent un profil complet d'un clic
+                if ui.button(a, row, sw, 16.0, "Profil petit PC", true) {
+                    s.appliquer_petit_pc();
+                }
+                if ui.button(b, row, sw, 16.0, "Qualité normale", true) {
+                    s.appliquer_qualite_normale();
+                }
+                if ui.button(cx - 50.0, y + 170.0, 100.0, 18.0, "Retour", true) {
                     self.set.store();
                     self.screen = Screen::Settings;
                 }
@@ -2601,8 +2656,8 @@ fn hud(
                 (td.fract() * 60.0) as i32
             ),
             format!(
-                "sections {}/{} · tâches {:?} · rayon {:.1}",
-                r.stats[0], r.stats[1], g.world.inflight, g.world.ready_radius
+                "sections {}/{} · tâches {:?} · rayon {:.1} · MSAA {}",
+                r.stats[0], r.stats[1], g.world.inflight, g.world.ready_radius, r.msaa
             ),
             format!(
                 "instances {} · créatures {} · particules {} · fluide {}",
@@ -3309,6 +3364,11 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::env::set_var("FANAL_MONDES", &d);
         let chemin = d.join("reglages.json");
+        // premier lancement sans fichier : profil léger sur carte faible, normal sinon
+        let p = Settings::charger_pour_carte(ClasseCarte::Integree);
+        assert!(!p.shadows && p.scale < 1.0);
+        let ded = Settings::charger_pour_carte(ClasseCarte::Dediee);
+        assert_eq!((ded.radius, ded.shadows), (11, true));
         std::fs::write(
             &chemin,
             br#"{"fov":9999,"sens":-50,"radius":-3,"scale":0.0,"volume":42,"music":-1,"menu":255}"#,
@@ -3326,8 +3386,61 @@ mod tests {
         std::fs::write(&chemin, vec![b'{'; 300 * 1024]).unwrap();
         let s = Settings::load();
         assert_eq!(s.fov, 75.0);
+        // un fichier existant est respecté, même sur carte faible
+        std::fs::write(&chemin, br#"{"radius":5,"scale":0.7}"#).unwrap();
+        let c = Settings::charger_pour_carte(ClasseCarte::Integree);
+        assert_eq!((c.radius, c.scale), (5, 0.7));
         std::env::remove_var("FANAL_MONDES");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn profil_petit_pc_applique_et_personnalisations_gardees() {
+        let d = Settings::default();
+        let p = Settings::petit_pc();
+        assert_eq!((p.radius, p.sim_dist, p.scale), (8, 6, 0.75));
+        assert!(!p.shadows && !p.transparence);
+        assert_eq!(
+            (p.fps_max, p.particules, p.entites, p.inactif),
+            (60, 1, 75, true)
+        );
+        assert!(p.radius < d.radius && p.sim_dist < d.sim_dist && p.scale < d.scale);
+        assert!(p.particules < d.particules && p.entites < d.entites);
+        let mut s = Settings {
+            fov: 90.0,
+            sens: 1.5,
+            volume: 0.3,
+            music: 0.2,
+            menu: 2,
+            touches: vec![crate::touches::Lien(K::KeyE, K::KeyI, "I".into())],
+            ..Default::default()
+        };
+        s.appliquer_petit_pc();
+        assert_eq!(
+            (s.fov, s.sens, s.volume, s.music, s.menu),
+            (90.0, 1.5, 0.3, 0.2, 2)
+        );
+        assert_eq!(s.touches.len(), 1);
+        s.appliquer_qualite_normale();
+        assert_eq!(
+            (s.radius, s.sim_dist, s.scale),
+            (d.radius, d.sim_dist, d.scale)
+        );
+        assert_eq!(
+            (s.shadows, s.transparence, s.inactif),
+            (d.shadows, d.transparence, d.inactif)
+        );
+        assert_eq!(
+            (s.fps_max, s.particules, s.entites),
+            (d.fps_max, d.particules, d.entites)
+        );
+        assert_eq!(s.volume, 0.3);
+        // les deux profils sont déjà bornés : l'assainissement ne les change pas
+        for mut x in [Settings::default(), Settings::petit_pc()] {
+            let avant = serde_json::to_value(&x).unwrap();
+            x.assainir();
+            assert_eq!(serde_json::to_value(&x).unwrap(), avant);
+        }
     }
 
     #[test]

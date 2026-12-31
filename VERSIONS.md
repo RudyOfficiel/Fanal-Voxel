@@ -2,7 +2,7 @@
 
 Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance : 18:34:00.
 
-Cet historique garde les **42 versions** publiées (v0.1.0 → v1.6.0) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
+Cet historique garde les **44 versions** publiées (v0.1.0 → v1.7.1) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
 
 Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'architecture](docs/ARCHITECTURE.md), [les tests](docs/TESTS.md) et le [rapport d'analyse](RAPPORT-ANALYSE.md). Les images de référence sont dans [`captures/`](captures/).
 
@@ -353,3 +353,13 @@ Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'a
 - **Client séparé** : la fenêtre, les entrées, l'interface, l'audio réel, les réglages et les outils robot vivent dans la crate `fanal-client` (binaire `fanal`) ; le rendu GPU dans `fanal-render` ; la simulation, le monde et le protocole restent dans `fanal`. Le launcher reste en 0.3.1.
 - **Limites connues** : mêmes limites multijoueur que la 1.4.5/1.4.6/1.6.0 ; le client n'a pas été exécuté graphiquement dans l'environnement de développement (pas de GPU, d'écran ni de carte son) et Windows n'a pas été testé localement.
 - **Vérifications** : formatage, Clippy (workspace, standard et robot), 250 tests workspace verts (standard et robot, 5 ignorés), création et rechargement headless réels du serveur (3 s chacun, 119,7 ticks/s, 0 tick sauté, compteurs graphiques 0/0/0), vérification du site (127 glyphes).
+
+## v1.7.1 — Plus léger sur les petits PC sans carte graphique
+
+- **Date** : 31 décembre 2026 (hors défi)
+- **Rendu adapté à la carte** : au démarrage, le jeu classe la carte graphique en dédiée, intégrée ou logicielle (llvmpipe, SwiftShader, WARP, pilote basique de Windows, noms Intel UHD/HD/Iris, Radeon Graphics, etc.). Sur carte intégrée ou rendu logiciel, l'anticrénelage de la scène passe de MSAA 4 à aucune MSAA (1 échantillon), les cartes d'ombre de 2048 à 1024 texels et le flou lumineux de 6 à 4 niveaux ; sur carte dédiée, rien ne change. Si aucune carte compatible Vulkan, DirectX 12 ou Metal n'est trouvée, le jeu essaie automatiquement le rendu logiciel avant d'abandonner.
+- **Premier lancement sur petit PC** : sans fichier `reglages.json`, une carte intégrée ou logicielle reçoit un profil léger : 8 chunks d'affichage, 6 de simulation, finesse 75 %, ombres et transparences désactivées, particules réduites, entités 75 %, 60 images par seconde au maximum et FPS réduits au repos. Un fichier de réglages existant n'est jamais modifié.
+- **Page Graphismes** : deux boutons, « Profil petit PC » et « Qualité normale », appliquent ces réglages en un clic sans toucher aux préférences personnelles (volume, touches, interface, champ de vision, souris). Le F3 affiche aussi le nombre d'échantillons MSAA.
+- **Inchangé** : gameplay, contrôles, protocole V2, sauvegardes (`monde.json` 52 clés, `FANALRG1`), shaders existants, formats et launcher 0.3.1. Les lots F1 à F3 (audit réseau, validations, profils persistants) restent inclus.
+- **Limites connues** : aucun GPU, écran ni Windows dans l'environnement de développement ; le gain réel en images par seconde n'a pas été mesuré sur une vraie carte intégrée et le nouveau chemin sans MSAA est validé par compilation et tests unitaires, pas par une exécution graphique locale.
+- **Vérifications** : formatage, vérification et Clippy du workspace (standard et robot), 270 tests workspace verts (standard et robot, 5 ignorés), vérification du serveur et du site.

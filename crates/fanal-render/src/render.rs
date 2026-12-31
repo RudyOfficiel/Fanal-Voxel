@@ -14,8 +14,101 @@ pub const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 pub const LDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SHADOW: u32 = 2048;
+const SHADOW_PETIT: u32 = 1024;
 const MAX_SEC: usize = 16384;
 const MSAA: u32 = 4;
+const FLOU_MAX: usize = 6;
+const FLOU_PETIT: usize = 4;
+
+/// Classe de la carte graphique, pour adapter le rendu aux petits PC sans carte dédiée.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ClasseCarte {
+    /// Carte dédiée (ou inconnue) : qualité normale.
+    Dediee,
+    /// Carte intégrée : réglages allégés.
+    Integree,
+    /// Rendu logiciel sans carte graphique : réglages les plus légers.
+    Logiciel,
+}
+impl ClasseCarte {
+    /// Vrai pour une carte intégrée ou un rendu logiciel : petit PC.
+    pub fn petit_pc(self) -> bool {
+        !matches!(self, ClasseCarte::Dediee)
+    }
+}
+/// Classe déduite du type de l'adaptateur et de son nom : certains pilotes
+/// déclarent une carte intégrée comme dédiée.
+pub fn classe_carte(nom: &str, type_: wgpu::DeviceType) -> ClasseCarte {
+    let n = nom.to_ascii_lowercase();
+    let logiciel = matches!(type_, wgpu::DeviceType::Cpu)
+        || [
+            "llvmpipe",
+            "softpipe",
+            "lavapipe",
+            "swiftshader",
+            "software",
+            "basic render",
+            "warp",
+        ]
+        .iter()
+        .any(|m| n.contains(m));
+    if logiciel {
+        return ClasseCarte::Logiciel;
+    }
+    let integre = matches!(
+        type_,
+        wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::VirtualGpu
+    ) || (n.contains("radeon") && n.contains("graphics"))
+        || [
+            "uhd graphics",
+            "hd graphics",
+            "iris",
+            "vega",
+            "mali",
+            "adreno",
+            "apple",
+            "virgl",
+            "vmware",
+            "virtualbox",
+            "parallels",
+        ]
+        .iter()
+        .any(|m| n.contains(m));
+    if integre {
+        ClasseCarte::Integree
+    } else {
+        ClasseCarte::Dediee
+    }
+}
+/// Nombre d'échantillons MSAA : 4 sur carte dédiée, aucun sur petit PC.
+pub fn msaa_pour(classe: ClasseCarte) -> u32 {
+    if classe.petit_pc() {
+        1
+    } else {
+        MSAA
+    }
+}
+/// Côté de la carte d'ombre en texels.
+pub fn ombres_pour(classe: ClasseCarte) -> u32 {
+    if classe.petit_pc() {
+        SHADOW_PETIT
+    } else {
+        SHADOW
+    }
+}
+/// Niveaux du flou lumineux (chaque niveau ajoute deux passes).
+pub fn flou_pour(classe: ClasseCarte) -> usize {
+    if classe.petit_pc() {
+        FLOU_PETIT
+    } else {
+        FLOU_MAX
+    }
+}
+
+/// Lit la profondeur multi-échantillonnée (MSAA 4) pour la passe d'eau.
+const DEPTH_MS_WGSL: &str = "@group(0) @binding(0) var t: texture_depth_multisampled_2d;\n@vertex fn vs(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4f { return vec4f(vec2f(f32((vi << 1u) & 2u), f32(vi & 2u)) * 2.0 - 1.0, 0.0, 1.0); }\n@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f { return vec4f(textureLoad(t, vec2i(p.xy), 0), 0.0, 0.0, 1.0); }";
+/// Même lecture sans MSAA (petit PC) : texture de profondeur simple.
+const DEPTH_SIMPLE_WGSL: &str = "@group(0) @binding(0) var t: texture_depth_2d;\n@vertex fn vs(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4f { return vec4f(vec2f(f32((vi << 1u) & 2u), f32(vi & 2u)) * 2.0 - 1.0, 0.0, 1.0); }\n@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f { return vec4f(textureLoad(t, vec2i(p.xy), 0), 0.0, 0.0, 1.0); }";
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -279,6 +372,14 @@ pub struct Renderer {
     pub adapter_name: String,
     /// aucune carte graphique : le processeur dessine, très lentement
     pub logiciel: bool,
+    /// classe de la carte : qualité normale ou réglages petit PC
+    pub classe: ClasseCarte,
+    /// nombre d'échantillons MSAA des pipelines de scène (1 sur petit PC)
+    pub msaa: u32,
+    /// côté de la carte d'ombre en texels
+    pub ombres_taille: u32,
+    /// nombre de niveaux du flou lumineux
+    flou_niveaux: usize,
     globals: wgpu::Buffer,
     bg0: wgpu::BindGroup,
     bg1: wgpu::BindGroup,
@@ -317,6 +418,7 @@ pub struct Renderer {
     bgl_post: wgpu::BindGroupLayout,
     bgl_scene: wgpu::BindGroupLayout,
     bgl_ms: wgpu::BindGroupLayout,
+    bgl_ms1: wgpu::BindGroupLayout,
     p: Pipes,
     t: Option<Targets>,
     pub scale: f32,
@@ -346,6 +448,7 @@ struct Pipes {
     sh_ent: wgpu::RenderPipeline,
     sh_vit: wgpu::RenderPipeline,
     depth_res: wgpu::RenderPipeline,
+    depth_res1: wgpu::RenderPipeline,
     copy: wgpu::RenderPipeline,
     vol: wgpu::RenderPipeline,
     bright: wgpu::RenderPipeline,
@@ -421,12 +524,26 @@ impl Renderer {
         inst: &wgpu::Instance,
         surface: Option<&wgpu::Surface>,
     ) -> Result<Renderer, String> {
-        let adapter = pollster::block_on(inst.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: surface,
-            force_fallback_adapter: std::env::var("FANAL_API").is_ok_and(|v| v == "logiciel"),
-        }))
-        .ok_or("aucune carte graphique compatible Vulkan, DirectX 12 ou Metal")?;
+        let force_logiciel = std::env::var("FANAL_API").is_ok_and(|v| v == "logiciel");
+        let demander = |fallback: bool| {
+            pollster::block_on(inst.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: if fallback {
+                    wgpu::PowerPreference::LowPower
+                } else {
+                    wgpu::PowerPreference::HighPerformance
+                },
+                compatible_surface: surface,
+                force_fallback_adapter: fallback,
+            }))
+        };
+        // sans carte compatible, on essaie le rendu logiciel avant d'abandonner
+        let mut adapter = demander(force_logiciel);
+        if adapter.is_none() && !force_logiciel {
+            adapter = demander(true);
+        }
+        let adapter = adapter.ok_or(
+            "aucune carte graphique compatible Vulkan, DirectX 12 ou Metal, et aucun rendu logiciel disponible",
+        )?;
         let lim = adapter.limits();
         let max_buf = lim.max_buffer_size.min(256 << 20);
         let storage = (lim.max_storage_buffer_binding_size as u64)
@@ -492,6 +609,10 @@ impl Renderer {
         let max_detail = (max_buf / 16).min(u32::MAX as u64) as u32;
         let max_models = (max_buf / std::mem::size_of::<EV>() as u64).min(u32::MAX as u64) as u32;
         let info = adapter.get_info();
+        let classe = classe_carte(&info.name, info.device_type);
+        let msaa = msaa_pour(classe);
+        let ombres_taille = ombres_pour(classe);
+        let flou_niveaux = flou_pour(classe);
         let format = surface.map_or(LDR, |s| {
             let c = s.get_capabilities(&adapter);
             c.formats
@@ -561,6 +682,7 @@ impl Renderer {
             ],
         );
         let bgl_ms = bgl("ms", &[tex_entry(0, TD::D2, TS::Depth, true)]);
+        let bgl_ms1 = bgl("ms simple", &[tex_entry(0, TD::D2, TS::Depth, false)]);
         let ui_bgl = bgl(
             "ui",
             &[
@@ -718,8 +840,8 @@ impl Renderer {
         let sh_tex = dev.create_texture(&wgpu::TextureDescriptor {
             label: Some("ombres"),
             size: wgpu::Extent3d {
-                width: SHADOW,
-                height: SHADOW,
+                width: ombres_taille,
+                height: ombres_taille,
                 depth_or_array_layers: 3,
             },
             mip_level_count: 1,
@@ -746,8 +868,8 @@ impl Renderer {
         let vit_tex = dev.create_texture(&wgpu::TextureDescriptor {
             label: Some("vitraux"),
             size: wgpu::Extent3d {
-                width: SHADOW / 2,
-                height: SHADOW / 2,
+                width: ombres_taille / 2,
+                height: ombres_taille / 2,
                 depth_or_array_layers: 2,
             },
             mip_level_count: 1,
@@ -850,7 +972,8 @@ impl Renderer {
             format!("{common}{}", include_str!("shaders/post.wgsl")),
         );
         let m_ui = module("ui", include_str!("shaders/ui.wgsl").into());
-        let m_ms = module("profondeur", "@group(0) @binding(0) var t: texture_depth_multisampled_2d;\n@vertex fn vs(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4f { return vec4f(vec2f(f32((vi << 1u) & 2u), f32(vi & 2u)) * 2.0 - 1.0, 0.0, 1.0); }\n@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f { return vec4f(textureLoad(t, vec2i(p.xy), 0), 0.0, 0.0, 1.0); }".into());
+        let m_ms = module("profondeur", DEPTH_MS_WGSL.into());
+        let m_ms1 = module("profondeur simple", DEPTH_SIMPLE_WGSL.into());
         let layout = |g: &[&wgpu::BindGroupLayout]| {
             dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: None,
@@ -866,6 +989,7 @@ impl Renderer {
         let l_post = layout(&[&bgl0, &bgl_post]);
         let l_vol = layout(&[&bgl0, &bgl_vol, &bgl_sh]);
         let l_ms = layout(&[&bgl_ms]);
+        let l_ms1 = layout(&[&bgl_ms1]);
         let l_ui = layout(&[&ui_bgl]);
 
         let dv_attr =
@@ -1020,7 +1144,7 @@ impl Renderer {
                 fmt: h,
                 cull: true,
                 depth: 1,
-                ms: MSAA,
+                ms: msaa,
                 blend: None,
             }),
             cut: mk(Pd {
@@ -1032,7 +1156,7 @@ impl Renderer {
                 fmt: h,
                 cull: false,
                 depth: 1,
-                ms: MSAA,
+                ms: msaa,
                 blend: None,
             }),
             phase: mk(Pd {
@@ -1044,7 +1168,7 @@ impl Renderer {
                 fmt: h,
                 cull: false,
                 depth: 1,
-                ms: MSAA,
+                ms: msaa,
                 blend: None,
             }),
             detail: mk(Pd {
@@ -1056,7 +1180,7 @@ impl Renderer {
                 fmt: h,
                 cull: false,
                 depth: 1,
-                ms: MSAA,
+                ms: msaa,
                 blend: None,
             }),
             sky: mk(Pd {
@@ -1068,7 +1192,7 @@ impl Renderer {
                 fmt: h,
                 cull: false,
                 depth: 2,
-                ms: MSAA,
+                ms: msaa,
                 blend: None,
             }),
             far: mk(Pd {
@@ -1080,7 +1204,7 @@ impl Renderer {
                 fmt: h,
                 cull: false,
                 depth: 1,
-                ms: MSAA,
+                ms: msaa,
                 blend: None,
             }),
             ent: mk(Pd {
@@ -1092,7 +1216,7 @@ impl Renderer {
                 fmt: h,
                 cull: false,
                 depth: 1,
-                ms: MSAA,
+                ms: msaa,
                 blend: None,
             }),
             water: mk(Pd {
@@ -1202,6 +1326,18 @@ impl Renderer {
                 ms: 1,
                 blend: None,
             }),
+            depth_res1: mk(Pd {
+                l: &l_ms1,
+                m: &m_ms1,
+                vs: "vs",
+                fs: "fs",
+                v: &[],
+                fmt: Some(wgpu::TextureFormat::R32Float),
+                cull: false,
+                depth: 0,
+                ms: 1,
+                blend: None,
+            }),
             copy: post("fs_copy", HDR, None),
             vol: mk(Pd {
                 l: &l_vol,
@@ -1253,6 +1389,10 @@ impl Renderer {
         let mut r = Renderer {
             adapter_name: format!("{} ({:?})", info.name, info.backend),
             logiciel: info.device_type == wgpu::DeviceType::Cpu,
+            classe,
+            msaa,
+            ombres_taille,
+            flou_niveaux,
             dev,
             queue,
             globals,
@@ -1292,6 +1432,7 @@ impl Renderer {
             bgl_post,
             bgl_scene,
             bgl_ms,
+            bgl_ms1,
             p,
             t: None,
             scale: 1.0,
@@ -1665,9 +1806,14 @@ impl Renderer {
             })
         };
         let v = |t: &wgpu::Texture| t.create_view(&Default::default());
-        let ms = v(&tex("ms", w, h, HDR, MSAA, TU::empty()));
-        let ms_depth = v(&tex("ms z", w, h, DEPTH, MSAA, TU::TEXTURE_BINDING));
         let scene = v(&tex("scene", w, h, HDR, 1, TU::TEXTURE_BINDING));
+        // sans MSAA, la scène est dessinée directement dans sa texture résolue
+        let ms = if self.msaa > 1 {
+            v(&tex("ms", w, h, HDR, self.msaa, TU::empty()))
+        } else {
+            scene.clone()
+        };
+        let ms_depth = v(&tex("ms z", w, h, DEPTH, self.msaa, TU::TEXTURE_BINDING));
         let hdr = v(&tex("hdr", w, h, HDR, 1, TU::TEXTURE_BINDING));
         let depth1 = v(&tex(
             "z",
@@ -1681,7 +1827,7 @@ impl Renderer {
         let vol = v(&tex("vol", w / 2, h / 2, HDR, 1, TU::TEXTURE_BINDING));
         let mut bloom = vec![];
         let (mut bw, mut bh) = (w / 2, h / 2);
-        for _ in 0..6 {
+        for _ in 0..self.flou_niveaux {
             bloom.push((v(&tex("flou", bw, bh, HDR, 1, TU::TEXTURE_BINDING)), bw, bh));
             bw = (bw / 2).max(1);
             bh = (bh / 2).max(1);
@@ -1705,7 +1851,14 @@ impl Renderer {
         };
         let bgl_vol = self.p.vol.get_bind_group_layout(1);
         self.t = Some(Targets {
-            bg_depth_src: bg(&self.bgl_ms, &[&ms_depth]),
+            bg_depth_src: bg(
+                if self.msaa > 1 {
+                    &self.bgl_ms
+                } else {
+                    &self.bgl_ms1
+                },
+                &[&ms_depth],
+            ),
             bg_scene_tex: bg(&self.bgl_scene, &[&scene, &depth1]),
             bg_copy: bg(&self.bgl_post, &[&scene, &scene, &scene]),
             bg_vol: bg(&bgl_vol, &[&depth1, &scene, &scene]),
@@ -1762,7 +1915,7 @@ impl Renderer {
             let r = splits[i] * 1.06;
             // décale le centre vers l'avant : moins de texels perdus derrière la caméra
             let c = f.cam.dir() * splits[i] * 0.0;
-            let texel = 2.0 * r / SHADOW as f32;
+            let texel = 2.0 * r / self.ombres_taille as f32;
             let (rd, ud) = (right.as_dvec3(), upv.as_dvec3());
             let cx = (cam.dot(rd) + c.dot(right) as f64) / texel as f64;
             let cy = (cam.dot(ud) + c.dot(upv) as f64) / texel as f64;
@@ -2017,18 +2170,24 @@ impl Renderer {
                 }
             }
         }
-        // --- scène opaque multi-échantillonnée
+        // --- scène opaque multi-échantillonnée (ou simple sans MSAA)
         {
+            let resolve = (self.msaa > 1).then_some(&t.scene);
             let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scene"),
                 timestamp_writes: None,
                 occlusion_query_set: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &t.ms,
-                    resolve_target: Some(&t.scene),
+                    resolve_target: resolve,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Discard,
+                        // sans MSAA, la cible est la texture résolue elle-même : on la garde
+                        store: if self.msaa > 1 {
+                            wgpu::StoreOp::Discard
+                        } else {
+                            wgpu::StoreOp::Store
+                        },
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -2200,7 +2359,11 @@ impl Renderer {
             "z",
             &t.depth1,
             false,
-            &self.p.depth_res,
+            if self.msaa > 1 {
+                &self.p.depth_res
+            } else {
+                &self.p.depth_res1
+            },
             &[&t.bg_depth_src],
         );
         pass(
@@ -2524,5 +2687,64 @@ mod tests {
         let r = reduire(2, 2, &px, 1, 1);
         assert_eq!(r, vec![55, 65, 75, 255]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn classes_de_carte_et_reglages_petit_pc() {
+        use wgpu::DeviceType as T;
+        assert_eq!(
+            classe_carte("llvmpipe (LLVM 19.1.0, 256 bits)", T::Cpu),
+            ClasseCarte::Logiciel
+        );
+        assert_eq!(
+            classe_carte("Microsoft Basic Render Driver", T::Other),
+            ClasseCarte::Logiciel
+        );
+        assert_eq!(
+            classe_carte("SwiftShader Device (Subzero)", T::Other),
+            ClasseCarte::Logiciel
+        );
+        assert_eq!(
+            classe_carte("Intel(R) UHD Graphics 620", T::IntegratedGpu),
+            ClasseCarte::Integree
+        );
+        assert_eq!(
+            classe_carte("AMD Radeon(TM) Graphics", T::DiscreteGpu),
+            ClasseCarte::Integree
+        );
+        assert_eq!(
+            classe_carte("NVIDIA GeForce RTX 3060", T::DiscreteGpu),
+            ClasseCarte::Dediee
+        );
+        assert_eq!(
+            classe_carte("Intel(R) Arc(TM) A770 Graphics", T::DiscreteGpu),
+            ClasseCarte::Dediee
+        );
+        assert!(ClasseCarte::Integree.petit_pc());
+        assert!(ClasseCarte::Logiciel.petit_pc());
+        assert!(!ClasseCarte::Dediee.petit_pc());
+        assert_eq!(msaa_pour(ClasseCarte::Dediee), 4);
+        assert_eq!(msaa_pour(ClasseCarte::Integree), 1);
+        assert_eq!(msaa_pour(ClasseCarte::Logiciel), 1);
+        assert_eq!(ombres_pour(ClasseCarte::Dediee), 2048);
+        assert_eq!(ombres_pour(ClasseCarte::Integree), 1024);
+        assert_eq!(ombres_pour(ClasseCarte::Logiciel), 1024);
+        assert_eq!(flou_pour(ClasseCarte::Dediee), 6);
+        assert_eq!(flou_pour(ClasseCarte::Integree), 4);
+        assert_eq!(flou_pour(ClasseCarte::Logiciel), 4);
+    }
+
+    #[test]
+    fn shader_de_profondeur_valide_avec_et_sans_msaa() {
+        for (nom, src) in [("ms", DEPTH_MS_WGSL), ("simple", DEPTH_SIMPLE_WGSL)] {
+            let module =
+                wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{nom} : {e}"));
+            wgpu::naga::valid::Validator::new(
+                wgpu::naga::valid::ValidationFlags::all(),
+                wgpu::naga::valid::Capabilities::empty(),
+            )
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{nom} : {e:?}"));
+        }
     }
 }
