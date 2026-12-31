@@ -88,7 +88,7 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 | F4 | Chargement des chunks autour de plusieurs joueurs | VALIDE | `docs/CHARGEMENT-MULTIJOUEURS-F4.md` ; `World::stream_autour`, `Game::centres_chargement`, garde de `pas_distant` ; 4 tests ajoutés (1 `fanal-world`, 3 `chargement_f4`) ; 274 tests std/robot verts, fmt/check/clippy 0 ; formats `monde.json`/`FANALRG1`/`joueurs/` et protocole V2 inchangés ; coût mesuré (4 centres à R=4 : 548 colonnes, 3,1 s, 242 Mio RSS) |
 | F5 | Synchronisation des chunks et snapshots (mesurée) | VALIDE | `docs/SYNCHRO-MULTIJOUEURS-F5.md` ; blocs modifiés filtrés par zone (`colonnes_modifiees_autour`, `synchroniser_colonnes`) et instantanés filtrés par invité (`etats_reseau_pour`, `envoyer_etats_pour`, `recevoir_etat`) ; 6 tests ajoutés (4 lib + 2 `synchro_f5`) + banc ignoré ; 280 tests std/robot verts, fmt/check/clippy 0 ; protocole V2, `monde.json` 52 clés, `FANALRG1`, `joueurs/` inchangés ; instantanés 3 invités 87 909 → 32 101 o (−63,5 %), accueil 40 → 10 blocs (−75 %) |
 | F6 | Déconnexion / reconnexion / tests de robustesse réseau | VALIDE | `docs/DECONNEXION-RECONNEXION-F6.md` ; plafond `buf_out` 1 Mio serveur et client, délai d'inactivité 30 s (entrées ou TCP réguliers gardent en vie), `Ferme` motivée, reconnexion avec reprise du profil `joueurs/<uuid>.json` et renvoi des blocs de la zone, correctif `peak` à la reprise, signe de vie invité pendant le chargement ; 4 tests ajoutés (3 lib + 1 `reseau_f6`) ; 284 tests actifs std/robot verts (7 ignorés), fmt/check/clippy 0 ; protocole V2, `monde.json` 52 clés, `FANALRG1`, `joueurs/` inchangés |
-| G1 | Audit des sauvegardes et politique de version | TODO | |
+| G1 | Audit des sauvegardes et politique de version | VALIDE | `docs/SAUVEGARDES-G1.md` ; inventaire des fichiers (`monde.json`, `.bak`, `FANALRG1`, `joueurs/<uuid>.json`, `.tmp`, `.corrompu`), formats et règles serde actuelles, chemins d'écriture/lecture, 8 constats C1–C8, politique R1–R8 (schéma 52 clés additif, `FANALRG1` figé, profils versionnés, joueur 0 du serveur dédié maintenu), suite G2/G3 ; aucun code ni format modifié ; tests de sauvegarde ciblés verts (8+4+1+8+7 lib, `meta_p31f3` 1, C3 1, C4 1, `serveur_dedie` 5) |
 | G2 | Fixtures durables (provenance documentée) | TODO | |
 | G3 | Écriture robuste et mesure des sauvegardes | TODO | |
 | H1 | Instrumentation client (FPS, temps de frame, chunks, maillage, réseau) | TODO | |
@@ -180,6 +180,7 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
   dédié garde le joueur 0 inactif dans `Meta` pour compatibilité (retrait à décider en
   G1) et écrit les joueurs réseau dans `joueurs/`.
 - F6 (réseau) : protocole V2 strictement inchangé (pas de jeton ni d'identité opaque ; `Bonjour` inchangé) ; l'identité reste l'UUID dérivé du nom (F3) et la reconnexion avec reprise recharge `joueurs/<uuid>.json` dans le nouveau numéro attribué, avec `colonnes_synchronisees` vidé et entrées en attente purgées. `src/reseau.rs` : `DELAI_INACTIVITE = 30 s` (client accueilli sans TCP lu ni paquet UDP légitime → `Ferme` « Déconnecté pour inactivité. » puis `Deconnexion`), `PLAFOND_BUF_OUT = 1 Mio` (`pousser_sortie` ferme un client saturé sans bloquer les autres ; une trame seule plus grande passe si le tampon est vide ; même plafond côté invité), `ContexteHote`/`serveur_avec` pour les réglages de test, fin TCP traitée après les trames déjà lues pour ne pas perdre un `Ferme` motivé. `src/session.rs` : purge des entrées à la connexion/déconnexion, entrée ignorée si joueur inactif. `src/profil_joueur.rs` : `appliquer_a` remet `pl.peak`/`ground`/`smooth_y` à la position reprise (évite une chute imaginaire mortelle à la reconnexion). `crates/fanal-client/src/app.rs` : signe de vie `EntreeJoueur::default()` chaque image pendant `tick_chargement` côté invité. Limites documentées : homonymes partagent un profil, pas de secret ni de jeton, nom GUI inchangé, pas de test 30 s réelles/deux machines/GPU/Windows.
+- G1 : audit et politique de version dans `docs/SAUVEGARDES-G1.md`, sans changement de code ni de format. Décisions : `monde.json` reste le schéma 52 clés à évolution strictement additive/facultative (verrou de clés et fixtures mis à jour dans le même lot ; un champ essentiel ou une rupture passe par un nouveau format/fichier, jamais par une réinterprétation) ; `Meta.version` est la version du jeu (diagnostic, réécrite à chaque sauvegarde), pas une version de format ; `FANALRG1` est figé (tout changement passerait par un nouveau magic lu en plus de l'ancien, jamais avant une garde contre la mise de côté `.corrompu` par les anciennes versions) ; `joueurs/<uuid>.json` garde `VERSION_PROFIL = 1` (version de format numérique, version future déjà refusée sans écrasement) ; le joueur 0 placeholder du serveur dédié est conservé dans `Meta` ; protocole V2 inchangé. Constats à traiter en G3 : garde d'écrasement d'un `monde.json` plus récent (C1), futur magic de région (C2), reprise `.bak` pour `fanal-server --monde <dossier>` (C3), synchronisation du dossier parent et nettoyage `.tmp` (C4), sauvegarde partielle (C5), ordre non déterministe des régions multi-colonnes/`vu` pour les fixtures (C6, G2), bornes de taille et archive `.corrompu` unique (C7). G2 doit fournir des fixtures durables dans le dépôt avec provenance et SHA-256 ; les références `/tmp` actuelles ne sont pas durables.
 - F5 : protocole V2 inchangé (`VERSION_PROTOCOLE = 2`, mêmes messages `Bloc`, `Blocs`,
   `Bienvenue.modifs`, `EtatReseau` à 25 clés) ; seul le canal interne de l'hôte
   ajoute `CmdHote::EtatsPour`. Côté chunks, `colonnes_modifiees_autour(pos, rayon)`
@@ -209,9 +210,9 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 
 ## 8. Prochaine action exacte
 
-Phase G1 — audit des sauvegardes et politique de version (puis G2 fixtures durables,
-G3 écriture robuste et mesure ; retrait éventuel du joueur 0 placeholder du serveur
-dédié à décider). Lire `docs/JOUEURS-PERSISTANTS-F3.md`, `docs/DECONNEXION-RECONNEXION-F6.md`
+Phase G2 — fixtures durables (provenance documentée), puis G3 écriture robuste et
+mesure des sauvegardes. Lire `docs/SAUVEGARDES-G1.md` (constats C1–C8, règles R1–R8,
+liste de contrôle et décision sur le joueur 0 maintenu), `docs/JOUEURS-PERSISTANTS-F3.md`
 et les tests `sauvegarde_p31c3`/`sauvegarde_p31c4` ; préserver `monde.json` (52 clés),
 `FANALRG1`, `joueurs/<uuid>.json` et le protocole V2. La release v1.7.0 est publiée
 avec ses 5 assets par le workflow `Paquets` (30 décembre 2026 ; runs `52800597607` et
@@ -259,3 +260,13 @@ reprise pour éviter une chute imaginaire), signe de vie de l'invité pendant le
 chargement ; protocole V2 et formats de sauvegarde inchangés. 4 tests ajoutés (3 lib,
 1 `reseau_f6`) ; 284 tests actifs std et robot verts (7 ignorés), fmt/check/clippy 0,
 scripts serveur et site 0.
+
+Le lot **G1 — audit des sauvegardes et politique de version** est **VALIDE** le
+31 décembre 2026 (détail : `docs/SAUVEGARDES-G1.md`) : inventaire complet des fichiers
+et formats (`monde.json` 52 clés, `monde.json.bak`, régions `FANALRG1`, `.corrompu`,
+`joueurs/<uuid>.json` v1 et `.bak`, `.tmp`), chemins d'écriture et de lecture, constats
+C1–C8, politique R1–R8 (évolution additive/facultative, `Meta.version` de diagnostic,
+`FANALRG1` figé, profil versionné, joueur 0 du serveur dédié maintenu, fixtures G2
+canoniques, liste de contrôle) et suite G2/G3. Aucun code, format ni protocole V2
+modifié ; tests de sauvegarde ciblés verts (lib 8+4+1+8 et 7 `fanal-world`,
+`meta_p31f3` 1, `sauvegarde_p31c3` 1, `sauvegarde_p31c4` 1, `serveur_dedie` 5).

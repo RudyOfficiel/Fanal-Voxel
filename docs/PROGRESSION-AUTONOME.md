@@ -696,3 +696,56 @@ export PATH="$HOME/.cargo/bin:$PATH" \
   secret ni de jeton, nom GUI inchangé) ; constantes de production 30 s / 1 Mio non
   testées en durée réelle ; pas de test deux machines/UPnP réel/GPU/Windows. Détail :
   `docs/DECONNEXION-RECONNEXION-F6.md` ; prochain lot : G1.
+
+## G1 — Audit des sauvegardes et politique de version — VALIDE (31 décembre 2026)
+
+- **Objectif** : auditer tous les fichiers et formats de sauvegarde, leurs chemins
+  d'écriture/lecture, leurs secours et leurs risques, puis fixer une politique de
+  version pour G2 (fixtures durables) et G3 (écriture robuste et mesure), sans
+  casser les formats existants ni le protocole V2. Lot documentaire : **aucun code de
+  jeu, aucun test, aucun format, aucune trame ne changent**.
+- **Audit (`docs/SAUVEGARDES-G1.md`)** :
+  - inventaire de `monde.json` (52 clés, `Meta`, `serde_json` pretty, `version` =
+    version du jeu, `#[serde(default)]`), `monde.json.bak`, `.tmp`, régions
+    `regions/r.X.Z.fnl` (`FANALRG1` : en-tête 8 octets + `(i32 x, z, n, zlib)` par
+    colonne, `Uni`/`Dense`, 128 teintes, refus stricts, `.corrompu`, pas de `.bak`),
+    profils `joueurs/<uuid>.json` (`VERSION_PROFIL = 1`, 15 clés, assainissement,
+    `.bak`, version future refusée sans écrasement, taille 256 Kio) et `plantage.log` ;
+  - chemins d'écriture (`Game::save` : monde, régions, `.bak`, `monde.json`, profils ;
+    erreurs cumulées, toast, `derniere_sauvegarde_ok`, code 1 du serveur) et de
+    lecture (`list_worlds_dans` puis `.bak` et restauration ; `Store::get` paresseux ;
+    `lire_profil` puis `.bak`) ; écriture atomique (`ecrire_atomique` : `.tmp`,
+    `sync_all`, jusqu'à 5 renommages puis copie, sans sync du dossier parent) ;
+  - compatibilité démontrée par les tests existants (C3/C4, `meta_p31f3`,
+    `etat_partie::tests`, `fanal-world::save::tests`, `profil_joueur::tests`,
+    `joueur::tests`, `serveur_dedie`) ; références C3/C4 recréées en F3 dans `/tmp`,
+    non durables.
+- **Constats C1–C8** : C1 `Meta.version` non garde de format (perte silencieuse de
+  champs inconnus si une ancienne version resauvegarde un monde plus récent) ; C2
+  futur magic de région classé `.corrompu` puis réécrit ; C3 `fanal-server --monde
+  <dossier>` sans reprise `.bak` contrairement à `list_worlds` ; C4 pas de sync du
+  dossier parent et `.tmp` résiduel possible après échec ; C5 sauvegarde partielle
+  non transactionnelle mais toujours signalée ; C6 ordre non déterministe des régions
+  multi-colonnes (`HashMap`) et de `vu` (`FxHashSet`) ; C7 pas de borne de taille pour
+  `monde.json` et un seul `.corrompu` par région ; C8 placeholder joueur 0 du serveur
+  dédié.
+- **Politique R1–R8** : R1 formats = contrats, jamais confondus avec la version du jeu
+  ni `VERSION_PROTOCOLE` ; R2 `monde.json` = schéma 52 clés, évolution additive et
+  facultative uniquement (`#[serde(default)]`, verrou et fixtures mis à jour dans le
+  même lot), champ essentiel ou rupture → nouveau fichier/format avec migration,
+  `version` = version du jeu de diagnostic, garde d'écrasement d'un monde plus récent
+  décidée pour G3 ; R3 `FANALRG1` figé, tout changement par nouveau magic lu en plus
+  de l'ancien, jamais avant une garde contre `.corrompu` (G3) ; R4 profils versionnés
+  par `VERSION_PROFIL = 1`, ajout compatible ou incrément avec migration ; R5
+  protocole V2 indépendant et inchangé ; R6 joueur 0 placeholder du serveur dédié
+  **maintenu** (question F3 tranchée) ; R7 fixtures G2 durables avec provenance et
+  comparaison canonique ; R8 liste de contrôle en 6 points pour tout changement futur.
+- **Validation ciblée** (31 décembre 2026, tous verts) : `etat_partie::tests` 8,
+  `profil_joueur::tests` 4, `game::tests::liste_des_mondes_et_recuperation` 1,
+  `joueur::tests` 8, `fanal-world::save::tests` 7, `meta_p31f3` 1,
+  `sauvegarde_p31c3` 1 (+2 ignorés), `sauvegarde_p31c4` 1 (+2 ignorés),
+  `serveur_dedie` 5. Les tests de référence ignorés (dossiers `/tmp`) ne sont pas
+  relancés : G2 les remplace par des fixtures durables.
+- **Limites / suite** : fixtures `/tmp` non durables (G2) ; constats C1–C5/C7 à traiter
+  en G3 ; pas de Windows/GPU réel. Détail : `docs/SAUVEGARDES-G1.md` ; prochain lot :
+  G2.

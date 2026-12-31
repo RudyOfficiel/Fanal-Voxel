@@ -3,8 +3,9 @@
 Mise à jour après les lots F1 (audit réseau), F2 (validations réseau), F3
 (identité joueur et données persistantes séparées), l'optimisation petits PC sans
 carte graphique, la release v1.7.1, F4 (chargement des colonnes autour de plusieurs
-joueurs), F5 (synchronisation des chunks et des instantanés) et F6 (déconnexion,
-reconnexion et robustesse réseau) — 31 décembre 2026.
+joueurs), F5 (synchronisation des chunks et des instantanés), F6 (déconnexion,
+reconnexion et robustesse réseau) et G1 (audit des sauvegardes et politique de
+version) — 31 décembre 2026.
 À lire en premier si la session est interrompue.
 
 ## 1. Branche
@@ -12,8 +13,9 @@ reconnexion et robustesse réseau) — 31 décembre 2026.
 `freebuff/0ceeca78f8d957b64a5c1200` (worktree de `/workspace/repo.git`). Les commits
 F1/F2 (`df0823c`), F3 (`4159538`), les docs de release v1.7.0 (`38b80db`),
 l'optimisation petits PC (`1752fc1`), la fusion `origin/main` (`965df5c`), les docs de
-release v1.7.1 (`71df6fe`), le lot F4 (`0075c59`), le lot F5 (`38dd8db`) et le lot F6
-(dernier commit de la branche, au-dessus de `38dd8db`) sont poussés sur cette branche. Le tag `v1.7.0` reste à `1ffa072` ; le tag
+release v1.7.1 (`71df6fe`), le lot F4 (`0075c59`), le lot F5 (`38dd8db`), le lot F6
+(`2d2fde9`) et le lot G1 (dernier commit de la branche, au-dessus de `2d2fde9`) sont
+poussés sur cette branche. Le tag `v1.7.0` reste à `1ffa072` ; le tag
 `v1.7.1` est sur `965df5c` et `main` est à `8147c6b` (commit du bot qui a mis
 `versions.json` à jour pour v1.7.1).
 
@@ -34,8 +36,9 @@ release v1.7.1 (`71df6fe`), le lot F4 (`0075c59`), le lot F5 (`38dd8db`) et le l
 - Base release v1.7.0 : tag `v1.7.0` à `1ffa072` (« Corrige le nom d'étape YAML de la CI
   et documente la release v1.7.0 ») ; `main` à `d9d5d0c` (« Met à jour versions.json
   pour v1.7.0 », github-actions[bot]).
-- Lots F1/F2/F3/F4/F5/F6 : commits sur la branche au-dessus de `1ffa072` (F4 `0075c59`,
-  F5 `38dd8db`, F6 au-dessus, voir `git log`), pas encore fusionnés dans `main`.
+- Lots F1/F2/F3/F4/F5/F6/G1 : commits sur la branche au-dessus de `1ffa072` (F4
+  `0075c59`, F5 `38dd8db`, F6 `2d2fde9`, G1 au-dessus, voir `git log`), pas encore
+  fusionnés dans `main`.
 - Release **v1.7.0** publiée (id `504260036`,
   https://github.com/RudyOfficiel/Fanal-Voxel/releases/tag/v1.7.0, non brouillon,
   dernière release) **avec ses 5 assets** publiés par `github-actions[bot]` :
@@ -49,7 +52,7 @@ release v1.7.1 (`71df6fe`), le lot F4 (`0075c59`), le lot F5 (`38dd8db`) et le l
 
 ## 3. État de l'arbre de travail
 
-Propre après le commit F6 (hors ce suivi). Aucun fichier ne doit traîner dans
+Propre après le commit G1 (hors ce suivi). Aucun fichier ne doit traîner dans
 `git status --short` avant le lot suivant.
 
 ## 4. Dernier lot terminé / validé
@@ -152,6 +155,37 @@ Propre après le commit F6 (hors ce suivi). Aucun fichier ne doit traîner dans
     `ready`/`charge` portent sur le centre principal, coût jusqu'à 4× en solo si les
     joueurs sont éloignés, pas de transfert de chunks (F5), créatures et Léviathan
     toujours ciblés sur l'hôte (B6), pas de GPU/écran/Windows.
+- **G1 — Audit des sauvegardes et politique de version** — `docs/SAUVEGARDES-G1.md` :
+  - **Aucun code de jeu modifié**, aucun format (`monde.json` 52 clés, `FANALRG1`,
+    `joueurs/<uuid>.json`) ni le protocole V2 ne changent ; aucun nouveau test.
+  - **Audit** : inventaire des fichiers (`monde.json`, `.bak`, `.tmp`, régions
+    `FANALRG1`, `.corrompu`, profils v1 et `.bak`, `plantage.log`), formats et règles
+    serde actuelles (52 clés, 15 clés de profil, `#[serde(default)]`, champs inconnus
+    ignorés, types invalides refusés), chemins d'écriture (`Game::save`,
+    `ecrire_atomique`, `remplacer`) et de lecture/récupération (`list_worlds_dans`,
+    `.bak`, `Store::charger`, `lire_profil`).
+  - **Constats C1–C8** : version de jeu non garde de format (C1), futur magic de région
+    classé `.corrompu` (C2), `fanal-server --monde <dossier>` sans reprise `.bak` (C3),
+    pas de sync du dossier parent / `.tmp` résiduel possible (C4), sauvegarde partielle
+    non transactionnelle mais signalée (C5), ordre non déterministe des régions
+    multi-colonnes et de `vu` (C6, G2), pas de borne de taille pour `monde.json` ni
+    d'archive `.corrompu` multiple (C7), placeholder joueur 0 du serveur dédié (C8).
+  - **Politique R1–R8** : `monde.json` = schéma 52 clés à évolution additive et
+    facultative uniquement (sinon nouveau format/fichier/migration) ; `Meta.version` =
+    version du jeu de diagnostic, réécrite à chaque sauvegarde ; `FANALRG1` figé (tout
+    changement par nouveau magic lu en plus de l'ancien, jamais avant une garde contre
+    la mise de côté `.corrompu`) ; `joueurs/<uuid>.json` versionné par
+    `VERSION_PROFIL = 1` (version future déjà refusée sans écrasement) ; joueur 0
+    placeholder du serveur dédié **maintenu** (question F3 tranchée) ; fixtures G2
+    durables avec provenance et comparaison canonique ; liste de contrôle en 6 points
+    pour tout futur changement de format.
+  - **Validé** : tests de sauvegarde ciblés verts — `etat_partie::tests` 8,
+    `profil_joueur::tests` 4, `game::tests::liste_des_mondes_et_recuperation` 1,
+    `joueur::tests` 8, `fanal-world::save::tests` 7, `meta_p31f3` 1,
+    `sauvegarde_p31c3` 1 (+2 ignorés), `sauvegarde_p31c4` 1 (+2 ignorés),
+    `serveur_dedie` 5 ; références `/tmp` non relancées (G2).
+  - **Limites / suite** : fixtures `/tmp` non durables (G2) ; constats C1–C5/C7 à
+    traiter en G3 ; pas de Windows/GPU réel.
 - **F6 — Déconnexion, reconnexion et robustesse réseau** —
   `docs/DECONNEXION-RECONNEXION-F6.md` :
   - `src/reseau.rs` : `DELAI_INACTIVITE = 30 s` (client accueilli sans TCP lu ni paquet
@@ -234,29 +268,31 @@ Propre après le commit F6 (hors ce suivi). Aucun fichier ne doit traîner dans
 
 ## 5. Lot en cours
 
-Aucun. Prochain lot : **G1 — audit des sauvegardes et politique de version**.
+Aucun. Prochain lot : **G2 — fixtures durables (provenance documentée)**.
 
-## 6. Objectif exact du prochain lot (G1)
+## 6. Objectif exact du prochain lot (G2)
 
-Lire `docs/JOUEURS-PERSISTANTS-F3.md`, `docs/DECONNEXION-RECONNEXION-F6.md`,
-`docs/AUDIT-RESEAU-F1.md` §3 et les tests `sauvegarde_p31c3`/`sauvegarde_p31c4`.
-Auditer les sauvegardes et fixer la politique de version (`Meta` 52 clés, régions
-`FANALRG1`, profils `joueurs/<uuid>.json`, compatibilité ascendante, `.bak`,
-écriture atomique), puis G2 (fixtures durables avec provenance documentée) et G3
-(écriture robuste et mesure des sauvegardes) ; décider du retrait éventuel du joueur 0
-placeholder du serveur dédié (F3). Ne pas casser la simulation solo, les formats
-actuels ni le protocole V2 ; mettre à jour `PROGRESSION`, `ROADMAP` et `REPRISE`.
+Lire `docs/SAUVEGARDES-G1.md` (règles R1–R8 et R7 pour les fixtures, constats C6),
+`docs/JOUEURS-PERSISTANTS-F3.md` §11 (références C3/C4 recréées en `/tmp`, non
+durables) et les tests `tests/sauvegarde_p31c3.rs` / `tests/sauvegarde_p31c4.rs`.
+Créer dans le dépôt des fixtures de sauvegarde durables avec provenance documentée
+(date, commit/checkpoint générateur, graine/options, SHA-256), couvrant au minimum
+un `monde.json` C3 + sa région, un `monde.json` C4 + ses régions multi-colonnes, un
+`monde.json` minimal ancien, un profil valide et un profil de version future ; les
+tests lisent des copies, ne modifient jamais les originaux et comparent le contenu
+canonique (colonnes triées, `vu` trié) sans dépendre de `/tmp` ni de variables
+d'environnement manuelles. Ne pas casser `monde.json` (52 clés), `FANALRG1`,
+`joueurs/<uuid>.json` ni le protocole V2 ; mettre à jour `PROGRESSION`, `ROADMAP` et
+`REPRISE`.
 
-## 7. Fichiers touchés par F6
+## 7. Fichiers touchés par G1
 
-- Nouveaux : `tests/reseau_f6.rs`, `docs/DECONNEXION-RECONNEXION-F6.md`.
-- Modifiés : `src/reseau.rs`, `src/session.rs`, `src/profil_joueur.rs`,
-  `crates/fanal-client/src/app.rs`, `docs/ARCHITECTURE.md`,
+- Nouveau : `docs/SAUVEGARDES-G1.md`.
+- Modifiés : `docs/ARCHITECTURE.md`, `docs/JOUEURS-PERSISTANTS-F3.md`,
   `docs/PROGRESSION-AUTONOME.md`, `docs/ROADMAP-AUTONOME.md`,
   `docs/REPRISE-AUTONOME.md`.
-- Inchangés volontairement : `src/etat_partie.rs` (`Meta` 52 clés), formats
-  `monde.json`/`FANALRG1`/`joueurs/<uuid>.json`, protocole V2 (version, messages,
-  JSON), `src/serveur.rs`, shaders, contrôles, gameplay, `Globals`.
+- Aucun fichier de code, test, configuration ou format modifié ; `monde.json` (52 clés),
+  `FANALRG1`, `joueurs/<uuid>.json` et le protocole V2 restent inchangés.
 
 ## 8. Tests à relancer
 
@@ -287,7 +323,9 @@ Répartition : lib `fanal` 114, client 23, `fanal-core` 19, launcher 23,
 `sauvegarde_p31c4` 1, `serveur_dedie` 5, `chargement_f4` 3, `synchro_f5` 2,
 `reseau_f6` 1) ; ignorés : 2+2 sauvegardes, `bench_monde`,
 `bench_chargement_multi_centres`, `bench_synchro_f5`. Le test `reseau_f6` est stable
-(relancé 6 fois de suite en robot après le correctif `peak` de `appliquer_a`).
+(relancé 6 fois de suite en robot après le correctif `peak` de `appliquer_a`). G1
+n'ajoute aucun test (lot documentaire) ; ses vérifications ciblées sont dans
+`docs/SAUVEGARDES-G1.md` §10 (tests de sauvegarde existants relancés et verts).
 Si la VM est chargée (constaté le 30 décembre 2026), les tests de génération de
 colonnes peuvent dépasser leurs délais internes de 30 s en parallèle
 (`serveur_dedie`, `sauvegarde_p31c4`) : lancer les sous-ensembles avec
@@ -314,7 +352,11 @@ séparées utilisées : `cargo test --locked --lib -- --test-threads=1`,
   `colonnes_synchronisees` en mémoire de session) ; limites F6 dans
   `docs/DECONNEXION-RECONNEXION-F6.md` (homonymes partagent un profil, pas de secret
   ni de jeton, délai 30 s et plafond 1 Mio non testés en durée réelle, pas de deux
-  machines/GPU/Windows) ; limites de l'optimisation petits PC
+  machines/GPU/Windows) ; constats et limites des sauvegardes dans
+  `docs/SAUVEGARDES-G1.md` (C1–C8 : garde de version de `monde.json`, futur magic de
+  région, reprise `.bak` pour `fanal-server --monde <dossier>`, sync dossier parent et
+  `.tmp`, sauvegarde partielle, ordre non déterministe, bornes de taille ; fixtures
+  `/tmp` non durables à reprendre en G2) ; limites de l'optimisation petits PC
   dans `docs/PETITS-PC.md` (gain FPS non mesuré, pas de GPU Windows local).
 
 ## 10. Décisions déjà prises
@@ -369,19 +411,29 @@ séparées utilisées : `cargo test --locked --lib -- --test-threads=1`,
   chute imaginaire mortelle à la reconnexion). `crates/fanal-client/src/app.rs` :
   signe de vie `EntreeJoueur::default()` chaque image pendant `tick_chargement` côté
   invité. Formats de sauvegarde, simulation solo et gameplay inchangés.
+- G1 : aucun changement de code ni de format. Politique dans `docs/SAUVEGARDES-G1.md` :
+  `monde.json` reste le schéma 52 clés à évolution additive/facultative uniquement
+  (sinon nouveau fichier/format avec migration) ; `Meta.version` est la version du jeu
+  de diagnostic, réécrite à chaque sauvegarde, pas une version de format ; `FANALRG1`
+  est figé (tout changement par nouveau magic lu en plus de l'ancien, jamais avant une
+  garde contre la mise en `.corrompu` par les anciennes versions) ;
+  `joueurs/<uuid>.json` garde `VERSION_PROFIL = 1` (version de format numérique,
+  future refusée sans écrasement) ; le joueur 0 placeholder du serveur dédié est
+  maintenu dans `Meta` ; protocole V2 inchangé. Constats C1–C8 à traiter en G2 (C6) et
+  G3 (C1–C5, C7).
 - Ne pas modifier `Meta`/`Beast`/`Drop` sans politique de version (G1) ; pas de
   `git add .`, pas de reset destructif.
 
 ## 11. Prochaine commande utile
 
 `git log -8 --oneline && git status --short`, puis lire `docs/ROADMAP-AUTONOME.md` §8,
-`docs/JOUEURS-PERSISTANTS-F3.md`, `docs/DECONNEXION-RECONNEXION-F6.md`,
-`docs/AUDIT-RESEAU-F1.md` §3, `src/etat_partie.rs`, `src/profil_joueur.rs` et les tests
-`sauvegarde_p31c3`/`sauvegarde_p31c4`.
+`docs/SAUVEGARDES-G1.md` (R1–R8, constats C1–C8, R7 pour G2),
+`docs/JOUEURS-PERSISTANTS-F3.md` §11, `crates/fanal-world/src/save.rs`,
+`src/profil_joueur.rs` et les tests `sauvegarde_p31c3`/`sauvegarde_p31c4`.
 
-## 12. Prochaine étape après F6
+## 12. Prochaine étape après G1
 
-G1–G3 (audit des sauvegardes, politique de version, fixtures durables, écriture robuste
-et mesure, retrait éventuel du joueur 0 placeholder du serveur dédié), puis H/I
-(benchmarks, charge), J/K/L (qualité, config, CI/distribution), M1 (validation finale
-et rapport honnête).
+G2–G3 (fixtures durables avec provenance et comparaison canonique, puis écriture
+robuste et mesure : garde de version, futur magic de région, reprise `.bak` du serveur
+en mode dossier, sync/nettoyage `.tmp`, bornes), puis H/I (benchmarks, charge),
+J/K/L (qualité, config, CI/distribution), M1 (validation finale et rapport honnête).

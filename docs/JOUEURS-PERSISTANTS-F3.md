@@ -118,8 +118,9 @@ Limites assumées de cette clé :
 ## Limites restantes
 
 - Le serveur dédié conserve le joueur 0 inactif dans `Meta` (`monde.json`) pour ne pas
-  changer le format ni casser les tests de compatibilité ; le retrait de ce
-  placeholder impose une décision de version (lot G1).
+  changer le format ni casser les tests de compatibilité. **Décision G1
+  (`docs/SAUVEGARDES-G1.md`, règle R6) : ce placeholder est maintenu** ; le retirer
+  imposerait un nouveau format et une migration, hors périmètre actuel.
 - Les profils ne contiennent pas encore les listes de progression du carnet ni
   d'autres statistiques par joueur qui n'existent pas encore dans `Joueur`.
 - Le chargement des colonnes autour de plusieurs joueurs (F4), la synchronisation

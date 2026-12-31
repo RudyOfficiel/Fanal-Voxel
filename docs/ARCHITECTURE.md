@@ -278,6 +278,18 @@ La lecture par position physique évite un écueil classique : sur un clavier AZ
 - `melodie.txt` : code `FANAL-MEL-1-…` de la dernière mélodie partagée par le composeur de carillons.
 - `plantage.log` : dernière panique, erreur de démarrage ou incident de sauvegarde.
 
+- `joueurs/<uuid>.json` par joueur réseau (F3) : profil JSON à 15 clés, `version: 1` (`VERSION_PROFIL`), écriture atomique avec `joueurs/<uuid>.json.bak` ; un fichier de version future est ignoré à la lecture et refusé à l'écriture, sans écrasement. Un monde solo ne crée pas `joueurs/`.
+
+### Politique de version (lot G1)
+
+Décrite et motivée dans [SAUVEGARDES-G1.md](SAUVEGARDES-G1.md) (audit, constats C1–C8, règles R1–R8) :
+
+- `monde.json` reste le schéma JSON à **52 clés** ; seuls des champs facultatifs avec `#[serde(default)]` peuvent être ajoutés tant que leur perte par une version ancienne reste sans conséquence, avec mise à jour du verrou de clés et des fixtures dans le même lot. Toute rupture ou tout champ essentiel passe par un nouveau fichier/format avec migration, jamais par une réinterprétation des clés existantes. `Meta.version` est la version du jeu qui a sauvegardé (diagnostic, réécrite à chaque `Game::save`), pas une version de format ; les champs inconnus sont ignorés à la lecture.
+- `FANALRG1` est figé (magic = format et version 1) ; un changement incompatible passerait par un nouveau magic lu en plus de l'ancien, jamais avant une garde contre la mise en `.corrompu` par les anciennes versions (constat C2, G3).
+- `joueurs/<uuid>.json` est versionné par `VERSION_PROFIL = 1` (version de format numérique) : version future refusée sans écrasement ; un incrément incompatible s'accompagne d'une migration dans `lire_fichier`.
+- Le joueur 0 placeholder du serveur dédié reste dans `Meta`/`monde.json` (décision G1) ; les invités restent dans `joueurs/`.
+- Le protocole V2 (`VERSION_PROTOCOLE = 2`) est indépendant de ces formats et reste inchangé.
+
 Pourquoi deux formats ? Le JSON de `Meta` reste lisible et tolérant (`#[serde(default)]`) pour les réglages, l'inventaire et les découvertes, qui changent souvent. Les blocs modifiés sont nombreux et réguliers : un format binaire compressé par région garde les sauvegardes petites et rapides à écrire, et permet de ne réécrire que la région touchée.
 
 ## Launcher (`launcher/`)
