@@ -3,6 +3,20 @@
   "updated": "2026-12-31",
   "versions": [
     {
+      "version": "1.7.2",
+      "tag": "v1.7.2",
+      "date": "2026-12-31",
+      "title": "Fixtures durables de sauvegarde",
+      "channel": "stable",
+      "notes": "- Date : 31 décembre 2026 (hors défi)\n- Jeu 1.7.2 : version technique. Aucune règle de jeu, aucun contrôle, aucun format de sauvegarde, aucun shader et aucun protocole ne changent ; le gameplay reste celui de la 1.7.1 (et de la 1.6.0).\n- Sauvegardes de référence durables (lot G2) : deux sauvegardes complètes du format 1.7.0 sont versionnées dans tests/fixtures/ : sauvegarde_p31c3 (monde « Sauvegarde P3.1-C3 », graine 7, une région, une colonne) et sauvegarde_p31c4 (monde « Sauvegarde P3.1-C4 », graine fanal, quatre colonnes sur trois régions, phare généré). Le test tests/fixtures_g2.rs les relit et les sauvegarde sur copie à chaque cargo test : empreintes SHA-256, contenu (blocs, coffre, fourneau, sac, équipement, néf, foyer du phare), absence de fichier temporaire ou en quarantaine et stabilité des régions. Provenance, empreintes et régénération : docs/G2-FIXTURES-DURABLES.md.\n- Inchangé : monde.json (52 clés), régions FANALRG1, protocole V2, shaders, contrôles, gameplay, launcher 0.3.1. Les lots F1 à F3 (audit réseau, validations, profils persistants) et l'optimisation petits PC de la 1.7.1 restent inclus ; le serveur dédié reste indépendant (1.7.0).\n- Limites connues : fixtures créées par le code 1.7.0 du dépôt (références reproductibles, pas des sauvegardes historiques antérieures) ; champs non exercés (objets au sol, bêtes, barques, mélodies, cadres, balises) couverts par les tests JSON existants ; pas de GPU, d'écran ni de Windows dans l'environnement de développement, le client n'a pas été exécuté graphiquement.\n- Vérifications : formatage, Clippy ciblé fanal, tests/fixtures_g2.rs (3 tests), meta_p31f3, protocole, sauvegarde_p31c3 et sauvegarde_p31c4, fanal --lib (107 tests), fanal-world (13 tests), tests du launcher, vérification du serveur et du site ; validation complète du workspace par la CI et le workflow Paquets.",
+      "windows_x64": {
+        "file": "Fanal-1.7.2-windows-x64.zip",
+        "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.7.2/Fanal-1.7.2-windows-x64.zip",
+        "size": 4002691,
+        "sha256": "6540752787d0825d8e6f67b1ef55fbd3bb8a8d516b00cf40f6866b657d7aa6d7"
+      }
+    },
+    {
       "version": "1.7.1",
       "tag": "v1.7.1",
       "date": "2026-12-31",
@@ -188,8 +202,8 @@
   "launcher": {
     "version": "0.3.1",
     "file": "Fanal-Launcher-Windows.exe",
-    "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.7.1/Fanal-Launcher-Windows.exe",
+    "url": "https://github.com/RudyOfficiel/Fanal-Voxel/releases/download/v1.7.2/Fanal-Launcher-Windows.exe",
     "size": 6556160,
-    "sha256": "cdf974ec3e0f5e963773d35d064a6a188f3983e8aca8ed9f79ab5500d3002037"
+    "sha256": "566d9b2bd2671df1e47368e9238de593b477a105f25845def3d0cb7fd36e4d2d"
   }
 }
