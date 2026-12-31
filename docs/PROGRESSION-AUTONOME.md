@@ -407,7 +407,7 @@ export PATH="$HOME/.cargo/bin:$PATH" \
 - **Suite** : lots F1/F2/F3 sur la branche de mission (non fusionnés dans `main`),
   puis F4.
 
-## Optimisation petits PC sans carte graphique — préparation v1.7.1 (31 décembre 2026)
+## Optimisation petits PC sans carte graphique — release v1.7.1 (31 décembre 2026)
 
 - **Demande du joueur** : optimiser le jeu pour les petits PC sans carte graphique,
   puis committer, pousser et publier la release 1.7.1.
@@ -462,5 +462,30 @@ export PATH="$HOME/.cargo/bin:$PATH" \
 - **Limites** : aucun GPU, écran ni Windows dans la VM ; le gain réel en FPS et
   l'exécution graphique du chemin sans MSAA ne sont pas vérifiés localement (les
   workflows distants `Paquets` et la fumée robot de la CI les exercent).
-- **Suite** : release v1.7.1 poussée sur le tag `v1.7.1` (workflow `Paquets`), puis
-  F4 (inchangé).
+- **Publication (vérifiée via GitHub le 31 décembre 2026)** : `origin/main` (`d9d5d0c`,
+  `versions.json` 1.7.0) fusionné dans la branche (`965df5c`), commit d'optimisation
+  `1752fc1`, branche poussée ; tag **`v1.7.1`** créé sur `965df5c` via l'API GitHub.
+  Le workflow `Paquets` (run **52946887229**, event `push`, tag `v1.7.1`) est
+  **`success`** : job `windows` vert (essai robot `fanal.exe --test nef`, tests du
+  launcher, compilation release, installateur Inno Setup, installation puis lancement
+  du jeu installé 45 s sans plantage, ZIP portable vérifié) et job `publier-windows`
+  vert. La release **v1.7.1** est publiée (id **505213398**,
+  https://github.com/RudyOfficiel/Fanal-Voxel/releases/tag/v1.7.1, non brouillon,
+  dernière release) **avec ses 5 assets** :
+  - `Fanal-Windows.exe` : 4 717 778 o, sha256 `cf65c0771eb3df6341d60ec52990ad0ed59510eee7967cd8cdf2844d4bde3b63` ;
+  - `Fanal-Launcher-Windows.exe` : 6 556 160 o, sha256 `cdf974ec3e0f5e963773d35d064a6a188f3983e8aca8ed9f79ab5500d3002037` ;
+  - `Fanal-1.7.1-windows-x64.zip` : 4 002 886 o, sha256 `41c0b7b7d281414a0aa3d74b88edc69ae12e664e292e1bef03a648d2dbb5f61a` ;
+  - `Fanal-site-1.7.1.zip` : 2 035 517 o, sha256 `473b7b6f87f0b3e793f0963af37554f57dd28e6cc274874ababbeb2cef800951` ;
+  - `versions.json` : 32 672 o, sha256 `cdcf7d7de01169054ec813c0ae514be5e96bffc53ef687d9133c5158a8e95289`.
+- **Manifeste** : le workflow pousse `main` à **`8147c6b`** (« Met à jour
+  versions.json pour v1.7.1 », `github-actions[bot]`, parent `965df5c`) ; 13 versions,
+  entrée **1.7.1** en tête (titre « Plus léger sur les petits PC sans carte
+  graphique », ZIP taille et sha256 conformes au digest GitHub) et bloc `launcher`
+  0.3.1 sur `v1.7.1`. Le `versions.json` de la release est identique à celui de
+  `main`. Les 5 URLs répondent (HTTP 200, tailles conformes). Aucun run `Contrôles`
+  n'est déclenché par ce push (fait avec `GITHUB_TOKEN`), mais `Paquets` a exécuté
+  les contrôles Windows, le robot et la vérification du site. Aucune exécution
+  graphique locale possible (pas de GPU/écran/Windows dans la VM) ; le gain FPS réel
+  reste non mesuré.
+- **Suite** : F4 (inchangé) ; `main` et le tag `v1.7.1` portent désormais F1 à F3 et
+  l'optimisation petits PC.

@@ -195,7 +195,9 @@ avec ses 5 assets par le workflow `Paquets` (30 décembre 2026 ; runs `528005976
 
 La release **v1.7.1** (optimisation petits PC sans carte graphique, lots F1 à F3
 inclus ; détail dans `docs/PETITS-PC.md` et `docs/PROGRESSION-AUTONOME.md`) est
-préparée le 31 décembre 2026 : rendu allégé sur carte intégrée ou logicielle (MSAA 1,
+**publiée** le 31 décembre 2026 avec ses 5 assets par le workflow `Paquets` (run
+`52946887229`, tag `v1.7.1` sur `965df5c`, `main` à `8147c6b`, `versions.json` 1.7.1,
+release id `505213398`) : rendu allégé sur carte intégrée ou logicielle (MSAA 1,
 ombres 1024, flou 4 niveaux), repli logiciel automatique, profil léger au premier
 lancement et boutons « Profil petit PC » / « Qualité normale » dans Graphismes.
 Aucun shader existant, format de sauvegarde ni protocole V2 modifié.

@@ -8,20 +8,26 @@ premier si la session est interrompue.
 ## 1. Branche
 
 `freebuff/0ceeca78f8d957b64a5c1200` (worktree de `/workspace/repo.git`). Les commits
-F1/F2 (`df0823c`), F3 (`4159538`), les docs de release v1.7.0 (`38b80db`) et
-l'optimisation petits PC / release v1.7.1 (au-dessus, voir `git log -6`) sont poussés
-sur cette branche. Le tag `v1.7.0` reste à `1ffa072` ; `main` était à `d9d5d0c` (commit
-du bot qui a mis `versions.json` à jour pour la release v1.7.0) avant la fusion
-`origin/main` dans la branche pour v1.7.1.
+F1/F2 (`df0823c`), F3 (`4159538`), les docs de release v1.7.0 (`38b80db`),
+l'optimisation petits PC (`1752fc1`) et la fusion `origin/main` (`965df5c`) sont
+poussés sur cette branche. Le tag `v1.7.0` reste à `1ffa072` ; le tag `v1.7.1` est
+sur `965df5c` et `main` est à `8147c6b` (commit du bot qui a mis `versions.json` à
+jour pour v1.7.1).
 
 ## 2. HEAD et release
 
-- Release **v1.7.1** : préparée le 31 décembre 2026 (paquet racine et `fanal-client`
-  en 1.7.1, notes `VERSIONS.md`/`actualites.json`/`outils/paquets/notes.md`, détail
-  `docs/PETITS-PC.md`). Les paquets Windows sont construits par le workflow `Paquets`
-  au tag `v1.7.1` ; état exact de la publication dans
-  `docs/PROGRESSION-AUTONOME.md` § « Optimisation petits PC… » et le présent §2 après
-  le retour du workflow.
+- Release **v1.7.1** publiée le 31 décembre 2026 (id **505213398**,
+  https://github.com/RudyOfficiel/Fanal-Voxel/releases/tag/v1.7.1, non brouillon,
+  dernière release) **avec ses 5 assets** publiés par `github-actions[bot]` via le
+  workflow `Paquets` (run **52946887229**, tag `v1.7.1` sur `965df5c`, jobs `windows`
+  et `publier-windows` verts) : `Fanal-Windows.exe` 4 717 778 o,
+  `Fanal-Launcher-Windows.exe` 6 556 160 o, `Fanal-1.7.1-windows-x64.zip`
+  4 002 886 o, `Fanal-site-1.7.1.zip` 2 035 517 o, `versions.json` 32 672 o. `main`
+  est à **`8147c6b`** (« Met à jour versions.json pour v1.7.1 », parent `965df5c`),
+  manifeste 13 versions avec 1.7.1 en tête et bloc launcher 0.3.1 sur `v1.7.1` ; il
+  inclut F1 à F3 et l'optimisation petits PC. `Contrôles` n'est pas relancé sur ce
+  push (`GITHUB_TOKEN`), mais `Paquets` a exécuté les contrôles Windows, le robot et
+  la vérification du site. Détail complet dans `docs/PROGRESSION-AUTONOME.md`.
 - Base release v1.7.0 : tag `v1.7.0` à `1ffa072` (« Corrige le nom d'étape YAML de la CI
   et documente la release v1.7.0 ») ; `main` à `d9d5d0c` (« Met à jour versions.json
   pour v1.7.0 », github-actions[bot]).
