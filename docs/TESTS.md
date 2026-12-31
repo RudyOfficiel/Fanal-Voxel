@@ -12,7 +12,7 @@ Un jeu vidéo échoue rarement sur une fonction pure. Il échoue sur une **combi
 
 À l'inverse, tout tester de bout en bout coûte cher : il faut une carte graphique et un dossier de mondes jetable. D'où la séparation :
 
-- **Tests unitaires** (`cargo test --locked`) : sans GPU, ils verrouillent les formats et les règles fragiles — lecture/écriture des régions et refus des bombes zlib, refus de données abîmées, remplacement atomique, restauration de `monde.json.bak`, progression monotone de l'écran de chargement, textes de crédits, validation réseau côté hôte (conteneurs, entrées, créatures, sources UDP), options de monde, mélodies malformées, réglages bornés et carnet sans ruines.
+- **Tests unitaires** (`cargo test --locked`) : sans GPU, ils verrouillent les formats et les règles fragiles — lecture/écriture des régions et refus des bombes zlib, relecture des sauvegardes de référence durables (`tests/fixtures/`, lot G2), refus de données abîmées, remplacement atomique, restauration de `monde.json.bak`, progression monotone de l'écran de chargement, textes de crédits, validation réseau côté hôte (conteneurs, entrées, créatures, sources UDP), options de monde, mélodies malformées, réglages bornés et carnet sans ruines.
 - **Scénarios robot** (`--features robot`) : avec un adaptateur graphique, ils démarrent une vraie `App`, créent un vrai monde, simulent des touches et des clics, appellent `App::tick` et `Renderer::draw` comme la fenêtre, puis vérifient l'état du jeu.
 
 Cette combinaison donne un bon rapport coût/confiance : ce qui est lent à tester et facile à casser (les sauvegardes) est testé à chaque `cargo test` ; ce qui dépend du rendu et des entrées est testé par des scénarios rejouables.
@@ -26,6 +26,8 @@ cargo test --locked
 ```
 
 Aucun matériel particulier n'est nécessaire. C'est la commande que la CI lance sous Linux et Windows.
+
+Depuis le lot G2, cette commande relit aussi deux sauvegardes de référence durables versionnées dans `tests/fixtures/` (`sauvegarde_p31c3` et `sauvegarde_p31c4`, format 1.7.0) avec `tests/fixtures_g2.rs` : empreintes SHA-256, contenu, sauvegarde sur copie et stabilité des régions. Leur provenance, leurs limites et la procédure de régénération sont dans [G2-FIXTURES-DURABLES.md](G2-FIXTURES-DURABLES.md).
 
 Le launcher a ses propres tests unitaires (profils et PIN, cache du manifeste et des actualités, relecture de `versions.json` et `actualites.json`, validation du bloc launcher, comparaison des versions, vérification horaire des mises à jour, mise à jour automatique : préparation avec contrôle taille et SHA-256, refus des mauvais paquets, remplacement de l'exécutable avec essais et arguments du processus aide, SHA-256, CRC-32, extraction ZIP rangée et dégonflée, refus du zip-slip, du CRC abîmé, du repère robot et des empreintes fausses, sauvegarde des mondes avant changement de version) :
 

@@ -2,3 +2,6 @@
 *.png binary
 *.exe binary
 *.bin binary
+# Régions de sauvegarde FANALRG1 des fixtures durables (lot G2) : octets exacts, sans
+# conversion de fin de ligne, même sur un poste Windows.
+*.fnl binary
