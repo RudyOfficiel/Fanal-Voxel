@@ -565,8 +565,10 @@ impl Game {
         if !errs.is_empty() {
             self.say(format!("Problème de sauvegarde : {}", errs.join(" ; ")));
         }
-        self.world
-            .stream(self.pl.pos.x as f32, self.pl.pos.z as f32);
+        // lot F4 : colonnes chargées autour de chaque joueur actif (centre principal =
+        // joueur local, pour `ready` et l'écran de chargement) ; le solo garde un centre
+        let centres = self.centres_chargement();
+        self.world.stream_autour(&centres);
         self.world.flush_edits();
         let here = self
             .world
@@ -1560,6 +1562,16 @@ impl Game {
     /// `self.local` est basculé le temps du pas, puis remis.
     pub fn pas_distant(&mut self, i: usize, inp: &EntreeSimulation, dt: f32, sens: f32) {
         if i == self.local || i >= self.joueurs.len() || !self.actif(i) {
+            return;
+        }
+        // lot F4 : tant que la colonne du joueur distant n'est pas prête (joueur
+        // arrivé loin de l'hôte, par exemple depuis son profil F3), on ne le simule
+        // pas dans le vide : il reste à sa position le temps du chargement.
+        let pos = self.joueurs[i].pl.pos;
+        if !self
+            .world
+            .loaded(pos.x.floor() as i32, pos.z.floor() as i32)
+        {
             return;
         }
         let sauve = self.local;

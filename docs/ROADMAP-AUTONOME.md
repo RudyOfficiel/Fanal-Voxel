@@ -85,7 +85,7 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 | F1 | Audit réseau réel (protocole V2, identité, autorité, timeouts) | VALIDE | `docs/AUDIT-RESEAU-F1.md` ; inventaire classé, aucun changement du protocole V2 |
 | F2 | Autorité serveur et validation des entrées (tests cas limites) | VALIDE | `docs/AUDIT-RESEAU-F1.md` §2 ; 7 tests ajoutés (game 4, reseau 3) ; 257 tests std/robot verts, fmt/check/clippy 0 |
 | F3 | Identité joueur et données persistantes séparées | VALIDE | `docs/JOUEURS-PERSISTANTS-F3.md` ; `joueurs/<uuid>.json` atomique + `.bak`, `monde.json` 52 clés et `FANALRG1` inchangés, protocole V2 inchangé ; 10 tests ajoutés ; 267 tests std et 267 tests robot verts par sous-ensembles (délais VM sur exécutions parallèles), fmt/check/clippy 0 |
-| F4 | Chargement des chunks autour de plusieurs joueurs | TODO | |
+| F4 | Chargement des chunks autour de plusieurs joueurs | VALIDE | `docs/CHARGEMENT-MULTIJOUEURS-F4.md` ; `World::stream_autour`, `Game::centres_chargement`, garde de `pas_distant` ; 4 tests ajoutés (1 `fanal-world`, 3 `chargement_f4`) ; 274 tests std/robot verts, fmt/check/clippy 0 ; formats `monde.json`/`FANALRG1`/`joueurs/` et protocole V2 inchangés ; coût mesuré (4 centres à R=4 : 548 colonnes, 3,1 s, 242 Mio RSS) |
 | F5 | Synchronisation des chunks et snapshots (mesurée) | TODO | |
 | F6 | Déconnexion / reconnexion / tests de robustesse réseau | TODO | |
 | G1 | Audit des sauvegardes et politique de version | TODO | |
@@ -179,17 +179,27 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
   changement de nom crée un nouveau profil, pas de jeton de reconnexion (F6). Un serveur
   dédié garde le joueur 0 inactif dans `Meta` pour compatibilité (retrait à décider en
   G1) et écrit les joueurs réseau dans `joueurs/`.
+- F4 : `World::stream_autour(centres)` charge l'union des rayons de plusieurs centres
+  (dédoublonnée, priorisée par distance au centre le plus proche, cache `ordre_multi`
+  recalculé seulement si les chunks des centres ou le rayon changent) ; le premier
+  centre reste la référence de `charge` et `ready_radius` ; une colonne n'est déchargée
+  que hors du rayon élargi (`radius + 5`) de tous les centres ; `CENTRES_MAX = 8` borne
+  les centres ; `World::stream` garde le chemin mono-centre d'origine. `Game::centres_chargement`
+  donne le joueur local puis chaque autre joueur actif (borné par `MAX_JOUEURS` ; un
+  invité n'a que lui-même) ; `update_interne` appelle `stream_autour` ; `pas_distant`
+  ignore un joueur distant dont la colonne n'est pas `Lit` (pas de simulation dans le
+  vide). `update_invite`, `session`, `serveur`, `reseau`, formats de sauvegarde,
+  protocole V2, shaders, contrôles et gameplay inchangés. Mesure : `tests/chargement_f4.rs::bench_chargement_multi_centres`
+  (ignoré, release) ; limites dans `docs/CHARGEMENT-MULTIJOUEURS-F4.md`.
 
 ## 8. Prochaine action exacte
 
-Phase F4 — chargement des chunks autour de plusieurs joueurs. Lire `src/game.rs`
-(`update_hote`, chargement/streaming), `src/world.rs` / `src/world_store.rs`,
-`src/serveur.rs`, `tests/serveur_dedie.rs` et `docs/AUDIT-ARCHITECTURE-MULTIJOUEUR.md`
-§5.2 et §5.7. Constater que l'hôte ne charge les colonnes qu'autour de son propre
-joueur ; définir le chargement autour de chaque joueur actif (rayon borné, coût mesuré)
-sans casser la simulation solo, les formats de sauvegarde (`monde.json` 52 clés,
-`FANALRG1`) ni le protocole V2. Ajouter des tests avec deux joueurs éloignés et
-documenter les limites. Ne pas toucher aux shaders, contrôles ni au gameplay. La release v1.7.0 est publiée
+Phase F5 — synchronisation des chunks et des instantanés (mesurée). Lire
+`docs/CHARGEMENT-MULTIJOUEURS-F4.md`, `docs/AUDIT-ARCHITECTURE-MULTIJOUEUR.md` §5.4 et
+`docs/AUDIT-RESEAU-F1.md` §3 (constats I1, I2, I4) ; mesurer d'abord tailles et
+fréquences des instantanés et des transferts ; ne pas modifier le protocole V2 sans
+justification et tests ; préserver `monde.json` (52 clés), `FANALRG1` et
+`joueurs/<uuid>.json`. La release v1.7.0 est publiée
 avec ses 5 assets par le workflow `Paquets` (30 décembre 2026 ; runs `52800597607` et
 `52800596346` verts, `versions.json` 1.7.0 sur `main`, commit `d9d5d0c`).
 
@@ -201,3 +211,13 @@ release id `505213398`) : rendu allégé sur carte intégrée ou logicielle (MSA
 ombres 1024, flou 4 niveaux), repli logiciel automatique, profil léger au premier
 lancement et boutons « Profil petit PC » / « Qualité normale » dans Graphismes.
 Aucun shader existant, format de sauvegarde ni protocole V2 modifié.
+
+Le lot **F4 — chargement des colonnes autour de plusieurs joueurs** est **VALIDE** le
+31 décembre 2026 (détail : `docs/CHARGEMENT-MULTIJOUEURS-F4.md`) :
+`World::stream_autour` charge l'union des rayons des joueurs actifs (dédoublonnée,
+rayon borné par `MAX_JOUEURS`), `Game::centres_chargement` fournit les centres et
+`pas_distant` attend que la colonne d'un joueur distant soit prête au lieu de le
+simuler dans le vide ; solo, invité, serveur dédié, formats de sauvegarde et protocole
+V2 inchangés. Coût mesuré en release : à R=4, 137 colonnes pour 1 centre, 274 pour 2,
+548 pour 4 (3,1 s et 242 Mio RSS pour 4 centres éloignés). 4 tests ajoutés ; 274 tests
+actifs std et robot verts (6 ignorés), fmt/check/clippy 0.

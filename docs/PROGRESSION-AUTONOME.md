@@ -489,3 +489,61 @@ export PATH="$HOME/.cargo/bin:$PATH" \
   reste non mesuré.
 - **Suite** : F4 (inchangé) ; `main` et le tag `v1.7.1` portent désormais F1 à F3 et
   l'optimisation petits PC.
+
+## F4 — Chargement des colonnes autour de plusieurs joueurs — VALIDE (31 décembre 2026)
+
+- **Objectif** : corriger le constat B5 de `docs/AUDIT-ARCHITECTURE-MULTIJOUEUR.md` —
+  `update_interne` ne chargeait les colonnes qu'autour du joueur local ; un invité
+  éloigné était simulé dans le vide par `pas_distant` (et un profil F3 lointain
+  reproduisait le cas). Charger autour de chaque joueur actif, rayon borné, coût
+  mesuré, sans toucher aux formats de sauvegarde, au protocole V2, aux shaders, aux
+  contrôles ni au gameplay.
+- **Code** :
+  - `crates/fanal-world/src/world.rs` : `stream(px, pz)` délègue à
+    `stream_autour(&[(px, pz)])` (mono-centre identique) ; `stream_autour(centres)`
+    dédoublonne les centres en chunks (premier = centre principal pour `charge` et
+    `ready_radius`), fusionne les `ordre_colonnes(radius)` avec priorité par distance
+    au centre le plus proche, cache `ordre_multi` (recalcul si chunks ou rayon
+    changent), décharge seulement hors de `radius + 5` de tous les centres ;
+    `CENTRES_MAX = 8` ; `BilanStream` + `avancer_colonne` factorisent le traitement
+    d'une colonne sans changer les seuils `inflight` ni les priorités ;
+  - `src/joueur.rs` : `Game::centres_chargement()` = joueur local puis chaque autre
+    joueur actif (non absent), borné par `MAX_JOUEURS` ; côté `RoleJeu::Invite`, un
+    seul centre ;
+  - `src/game.rs` : `update_interne` appelle `stream_autour(&centres_chargement())` ;
+    `pas_distant` ignore un joueur distant dont la colonne n'est pas `Lit` (il reste à
+    sa position au lieu de tomber dans le vide) ; `update_invite`, `session`,
+    `serveur`, `reseau` inchangés ; `monde.json` (52 clés), `FANALRG1`,
+    `joueurs/<uuid>.json`, protocole V2, shaders, contrôles et gameplay inchangés.
+- **Tests ajoutés (4 actifs + 1 outil ignoré)** :
+  - `fanal-world::world::tests::stream_autour_charge_deux_centres_eloignes_et_decharge_les_anciens`
+    (deux centres à 40 chunks, borne de la réunion, dédoublonnage même chunk,
+    déchargement du centre parti) ;
+  - `tests/chargement_f4.rs` : `hote_charge_autour_de_deux_joueurs_eloignes_et_decharge_apres_depart`,
+    `profil_eloigne_est_charge_a_l_accueil_et_le_joueur_tient_debout`,
+    `solo_et_invite_gardent_un_seul_rayon_de_chargement` et l'outil ignoré
+    `bench_chargement_multi_centres`.
+- **Coût mesuré (release, VM Linux 4 cœurs, 2 ouvriers, maillage désactivé, graine 7,
+  centres espacés de 64 chunks, processus neuf par ligne, 31 décembre 2026)** :
+  - R=2 : 69 colonnes / 326 ms / 0,9 µs par appel au repos pour 1 centre ; 138 / 561 ms /
+    2,1 µs pour 2 ; 276 / 1 315 ms / 4,4 µs pour 4 (RSS après 34,0 / 55,5 / 120,6 Mio) ;
+  - R=4 : 137 colonnes / 787 ms / 1,7 µs pour 1 centre ; 274 / 1 390 ms / 3,6 µs pour
+    2 ; 548 / 3 091 ms / 8,9 µs pour 4 (RSS après 65,6 / 113,7 / 241,6 Mio) ;
+  - soit environ 0,43 Mio RSS par colonne chargée et un coût linéaire en nombre de
+    centres ; au pire 4 × 577 = 2 308 colonnes à R=11 (4 joueurs éloignés) contre 577
+    en solo ; valeurs indicatives (VM bruyante), aucun FPS ni GPU mesuré.
+- **Validation locale** : `cargo fmt --all -- --check` 0 ; `cargo check --workspace
+  --locked --all-targets` et `--features robot` 0 ; `cargo clippy --workspace --locked
+  --all-targets --quiet -- -D warnings` std et robot 0 ; `outils/verifier-serveur.py`
+  0 ; `outils/site/verifier.py` 0 ; **std** 274 tests actifs verts par sous-ensembles
+  (`--test-threads=1`) : lib `fanal` 107, client 23, `fanal-core` 19, launcher 23,
+  `fanal-protocol` 53, `fanal-render` 7, `fanal-world` 14, intégrations 28
+  (`meta_p31f3` 1, `monde_p31c4` 11, `protocole` 6, `sauvegarde_p31c3` 1 + 2 ignorés,
+  `sauvegarde_p31c4` 1 + 2 ignorés, `serveur_dedie` 5, `chargement_f4` 3 + 1 ignoré) ;
+  0 échec, 6 ignorés (dont `bench_monde`) ; **robot** : mêmes 274 tests actifs verts
+  (0 échec, 6 ignorés).
+- **Limites / suite** : même rayon pour tous (réglages de l'hôte ou `--rayon`),
+  `ready`/`charge` sur le centre principal, coût jusqu'à 4× si joueurs éloignés, pas de
+  transfert de chunks (F5), créatures et Léviathan toujours ciblés sur l'hôte (B6),
+  colonnes en vol déchargées au tour suivant, pas de GPU/écran/Windows. Détail :
+  `docs/CHARGEMENT-MULTIJOUEURS-F4.md` ; prochain lot : F5.

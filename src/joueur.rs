@@ -323,6 +323,25 @@ impl Game {
         }
         erreurs
     }
+    /// Centres de chargement des colonnes (lot F4) : le joueur local d'abord (centre
+    /// principal, référence de `ready` et de l'écran de chargement), puis chaque autre
+    /// joueur actif. Côté invité, seul le joueur local compte : son monde est régénéré
+    /// autour de lui. Le nombre de centres est borné par `MAX_JOUEURS` (4) ; `World`
+    /// borne aussi en défensif.
+    pub fn centres_chargement(&self) -> Vec<(f32, f32)> {
+        let mut v: Vec<(f32, f32)> = Vec::with_capacity(self.joueurs.len());
+        if let Some(j) = self.joueurs.get(self.local) {
+            v.push((j.pl.pos.x as f32, j.pl.pos.z as f32));
+        }
+        if self.role != RoleJeu::Invite {
+            for (i, j) in self.joueurs.iter().enumerate() {
+                if i != self.local && self.actif(i) && v.len() < crate::reseau::MAX_JOUEURS {
+                    v.push((j.pl.pos.x as f32, j.pl.pos.z as f32));
+                }
+            }
+        }
+        v
+    }
     pub fn joueur(&self, i: usize) -> &Joueur {
         &self.joueurs[i]
     }

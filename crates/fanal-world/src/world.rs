@@ -14,6 +14,10 @@ pub use crate::section::{li, secs, Sec, Secs, NS, SEC};
 
 pub const SKY: u16 = 0xF000;
 
+/// Nombre maximal de centres de chargement pris en compte par `World::stream_autour`
+/// (lot F4 ; borne défensive, le protocole limite déjà une partie à 4 joueurs).
+pub const CENTRES_MAX: usize = 8;
+
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 pub enum Stage {
     Wait,
@@ -132,6 +136,12 @@ pub struct World {
     _tx: Sender<Done>,
     pub inflight: [usize; 4],
     order: Vec<(i32, i32)>,
+    /// ordre fusionné des colonnes autour de plusieurs centres (lot F4), en coordonnées
+    /// absolues, trié par distance au centre le plus proche
+    ordre_multi: Vec<(i32, i32)>,
+    /// clé du cache de `ordre_multi` : centres triés et dédoublonnés, rayon associé
+    ordre_multi_cle: Vec<(i32, i32)>,
+    ordre_multi_rayon: i32,
     pub radius: i32,
     /// distance de simulation, en chunks (mobs, récoltes, eau) ; jamais plus que `radius`
     pub sim_radius: i32,
@@ -160,6 +170,13 @@ impl Drop for World {
         g.1 = true;
         self.q.cv.notify_all();
     }
+}
+
+/// Accumulateurs d'une passe de `World::stream_autour` pour le centre principal.
+struct BilanStream {
+    total: u32,
+    faits: u32,
+    ready: f32,
 }
 
 /// Colonnes à charger autour du joueur, de la plus proche à la plus lointaine.
@@ -210,6 +227,9 @@ impl World {
             _tx: tx,
             inflight: [0; 4],
             order: vec![],
+            ordre_multi: vec![],
+            ordre_multi_cle: vec![],
+            ordre_multi_rayon: -1,
             radius: 0,
             sim_radius: 0,
             edits: vec![],
@@ -427,8 +447,21 @@ impl World {
         (-1..=1).all(|dz| (-1..=1).all(|dx| self.cols.get(&(x + dx, z + dz)).is_some_and(&f)))
     }
 
-    /// Fait avancer le chargement autour du joueur.
+    /// Fait avancer le chargement autour d'un seul joueur (comportement d'origine).
     pub fn stream(&mut self, px: f32, pz: f32) {
+        self.stream_autour(&[(px, pz)]);
+    }
+
+    /// Fait avancer le chargement autour de plusieurs centres (lot F4).
+    ///
+    /// Chaque centre est une position en blocs (celle d'un joueur actif). Le premier
+    /// sert de centre principal pour `charge` et `ready_radius` (écran de chargement,
+    /// `Game::ready`) ; les colonnes de tous les centres sont fusionnées, dédoublonnées
+    /// et priorisées par distance au centre le plus proche. Une colonne n'est déchargée
+    /// que si elle sort du rayon élargi (`radius + 5`) de tous les centres. Avec un
+    /// seul centre, l'ordre et les résultats sont identiques à `stream`. `centres` est
+    /// borné à `CENTRES_MAX` entrées.
+    pub fn stream_autour(&mut self, centres: &[(f32, f32)]) {
         while let Ok(d) = self.rx.try_recv() {
             match d {
                 Done::Gen(x, z, blocks, tint, modified, diff) => {
@@ -476,14 +509,30 @@ impl World {
                 }
             }
         }
-        let (cx, cz) = ((px as i32) >> 5, (pz as i32) >> 5);
-        // déchargement
-        let lim = self.radius + 5;
+        // centres en chunks, dédoublonnés, ordre conservé (le premier = centre principal)
+        let mut cs: Vec<(i32, i32)> = Vec::new();
+        for &(px, pz) in centres.iter().take(CENTRES_MAX) {
+            let k = ((px as i32) >> 5, (pz as i32) >> 5);
+            if !cs.contains(&k) {
+                cs.push(k);
+            }
+        }
+        let Some(&(cx, cz)) = cs.first() else {
+            return;
+        };
+        // déchargement : hors du rayon élargi de tous les centres
+        let lim = self.radius as i64 + 5;
+        let lim2 = lim * lim;
         let out: Vec<(i32, i32)> = self
             .cols
             .keys()
             .copied()
-            .filter(|(x, z)| (x - cx).pow(2) + (z - cz).pow(2) > lim * lim)
+            .filter(|&(x, z)| {
+                cs.iter().all(|&(ax, az)| {
+                    let (dx, dz) = ((x - ax) as i64, (z - az) as i64);
+                    dx * dx + dz * dz > lim2
+                })
+            })
             .collect();
         for k in out {
             let c = &self.cols[&k];
@@ -498,96 +547,172 @@ impl World {
                 self.unloaded.push(k);
             }
         }
-        let mut ready = f32::MAX;
-        let (mut total, mut faits) = (0u32, 0u32);
-        let order = std::mem::take(&mut self.order);
-        for (n, &(dx, dz)) in order.iter().enumerate() {
-            let (x, z) = (cx + dx, cz + dz);
-            let dist = ((dx * dx + dz * dz) as f32).sqrt();
-            let pr = n as i64 * 4;
-            let stage = self.cols.get(&(x, z)).map(|c| c.stage);
-            match stage {
-                None => {
-                    if self.inflight[0] < 24 {
-                        self.cols.insert(
-                            (x, z),
-                            Column {
-                                blocks: std::array::from_fn(|_| Sec::Uni(0)),
-                                light: std::array::from_fn(|_| Sec::Uni(SKY)),
-                                tint: vec![],
-                                stage: Stage::Wait,
-                                rev: 0,
-                                dirty: 0,
-                                urgent: 0,
-                                mesh_req: [0; NS],
-                                mesh_got: [0; NS],
-                                modified: false,
-                                diff: vec![],
-                            },
-                        );
-                        self.push(0, pr + 2, Job::Gen(x, z));
-                    }
+        let mut bilan = BilanStream {
+            total: 0,
+            faits: 0,
+            ready: f32::MAX,
+        };
+        if cs.len() == 1 {
+            // un seul centre : ordre précalculé et comportement d'origine
+            let order = std::mem::take(&mut self.order);
+            for (n, &(dx, dz)) in order.iter().enumerate() {
+                let (x, z) = (cx + dx, cz + dz);
+                let dist = ((dx * dx + dz * dz) as f32).sqrt();
+                self.avancer_colonne(x, z, dist, dist, n as i64 * 4, &mut bilan);
+            }
+            self.order = order;
+        } else {
+            self.preparer_ordre_multi(&cs);
+            let ordre = std::mem::take(&mut self.ordre_multi);
+            for (n, &(x, z)) in ordre.iter().enumerate() {
+                let (dx, dz) = (x - cx, z - cz);
+                let dist_principal = ((dx * dx + dz * dz) as f32).sqrt();
+                let d2 = cs
+                    .iter()
+                    .map(|&(ax, az)| {
+                        let (a, b) = ((x - ax) as i64, (z - az) as i64);
+                        a * a + b * b
+                    })
+                    .min()
+                    .unwrap_or(0);
+                let dist = (d2 as f32).sqrt();
+                self.avancer_colonne(x, z, dist, dist_principal, n as i64 * 4, &mut bilan);
+            }
+            self.ordre_multi = ordre;
+        }
+        self.charge = if bilan.total == 0 {
+            1.0
+        } else {
+            bilan.faits as f32 / bilan.total as f32
+        };
+        self.ready_radius = if bilan.ready == f32::MAX {
+            self.radius as f32 + 0.5
+        } else {
+            bilan.ready
+        };
+    }
+
+    /// Prépare (ou réutilise) l'ordre fusionné des colonnes autour de plusieurs
+    /// centres : chaque colonne est prise une fois, triée par distance au centre le
+    /// plus proche. Recalculé seulement quand les centres (en chunks) ou le rayon
+    /// changent.
+    fn preparer_ordre_multi(&mut self, cs: &[(i32, i32)]) {
+        let mut cle = cs.to_vec();
+        cle.sort_unstable();
+        cle.dedup();
+        if self.ordre_multi_rayon == self.radius
+            && self.ordre_multi_cle == cle
+            && !self.ordre_multi.is_empty()
+        {
+            return;
+        }
+        let base = ordre_colonnes(self.radius);
+        let mut vus: rustc_hash::FxHashSet<(i32, i32)> = Default::default();
+        let mut v: Vec<(i64, i32, i32)> = Vec::new();
+        for &(cx, cz) in &cle {
+            for &(dx, dz) in &base {
+                let (x, z) = (cx + dx, cz + dz);
+                if !vus.insert((x, z)) {
+                    continue;
                 }
-                Some(Stage::Gen)
-                    if self.inflight[1] < 16
-                        && self.neighbours(x, z, |c| c.stage != Stage::Wait) =>
+                let d2 = cle
+                    .iter()
+                    .map(|&(ax, az)| {
+                        let (a, b) = ((x - ax) as i64, (z - az) as i64);
+                        a * a + b * b
+                    })
+                    .min()
+                    .unwrap_or(0);
+                v.push((d2, x, z));
+            }
+        }
+        v.sort_by_key(|e| e.0);
+        self.ordre_multi = v.into_iter().map(|(_, x, z)| (x, z)).collect();
+        self.ordre_multi_cle = cle;
+        self.ordre_multi_rayon = self.radius;
+    }
+
+    /// Avance une colonne du rayon de chargement (génération, lumière, maillage) et
+    /// met à jour le bilan du centre principal.
+    fn avancer_colonne(
+        &mut self,
+        x: i32,
+        z: i32,
+        dist: f32,
+        dist_principal: f32,
+        pr: i64,
+        bilan: &mut BilanStream,
+    ) {
+        let stage = self.cols.get(&(x, z)).map(|c| c.stage);
+        match stage {
+            None => {
+                if self.inflight[0] < 24 {
+                    self.cols.insert(
+                        (x, z),
+                        Column {
+                            blocks: std::array::from_fn(|_| Sec::Uni(0)),
+                            light: std::array::from_fn(|_| Sec::Uni(SKY)),
+                            tint: vec![],
+                            stage: Stage::Wait,
+                            rev: 0,
+                            dirty: 0,
+                            urgent: 0,
+                            mesh_req: [0; NS],
+                            mesh_got: [0; NS],
+                            modified: false,
+                            diff: vec![],
+                        },
+                    );
+                    self.push(0, pr + 2, Job::Gen(x, z));
+                }
+            }
+            Some(Stage::Gen)
+                if self.inflight[1] < 16 && self.neighbours(x, z, |c| c.stage != Stage::Wait) =>
+            {
+                let rev = self.rev_sum(x, z);
+                let b9: Box<[Secs; 9]> = Box::new(std::array::from_fn(|i| {
+                    self.cols[&(x + i as i32 % 3 - 1, z + i as i32 / 3 - 1)]
+                        .blocks
+                        .clone()
+                }));
+                self.cols.get_mut(&(x, z)).unwrap().stage = Stage::Lighting;
+                self.push(1, pr + 1, Job::Light(x, z, b9, rev));
+            }
+            Some(Stage::Lit) => {
+                let c = &self.cols[&(x, z)];
+                if self.maillage
+                    && c.dirty != 0
+                    && dist <= self.radius as f32
+                    && (self.inflight[2] < 48 || c.urgent != 0)
+                    && self.neighbours(x, z, |c| c.stage == Stage::Lit)
                 {
-                    let rev = self.rev_sum(x, z);
-                    let b: Box<[Secs; 9]> = Box::new(std::array::from_fn(|i| {
-                        self.cols[&(x + i as i32 % 3 - 1, z + i as i32 / 3 - 1)]
-                            .blocks
-                            .clone()
-                    }));
-                    self.cols.get_mut(&(x, z)).unwrap().stage = Stage::Lighting;
-                    self.push(1, pr + 1, Job::Light(x, z, b, rev));
-                }
-                Some(Stage::Lit) => {
-                    let c = &self.cols[&(x, z)];
-                    if self.maillage
-                        && c.dirty != 0
-                        && dist <= self.radius as f32
-                        && (self.inflight[2] < 48 || c.urgent != 0)
-                        && self.neighbours(x, z, |c| c.stage == Stage::Lit)
-                    {
-                        for s in 0..NS {
-                            if self.cols[&(x, z)].dirty >> s & 1 == 1 {
-                                self.request_mesh(x, z, s, pr);
-                            }
+                    for s in 0..NS {
+                        if self.cols[&(x, z)].dirty >> s & 1 == 1 {
+                            self.request_mesh(x, z, s, pr);
                         }
                     }
                 }
-                _ => {}
             }
-            if dist <= self.radius as f32 {
-                total += 1;
-                let ok = self.cols.get(&(x, z)).is_some_and(|c| {
-                    c.stage == Stage::Lit
-                        && (!self.maillage
-                            || (c
-                                .mesh_req
-                                .iter()
-                                .zip(&c.mesh_got)
-                                .all(|(a, b)| *b > 0 || *a == 0)
-                                && (c.dirty == 0 || c.mesh_got != [0; NS])))
-                });
-                if ok {
-                    faits += 1;
-                } else if dist < ready {
-                    ready = dist;
-                }
+            _ => {}
+        }
+        if dist_principal <= self.radius as f32 {
+            bilan.total += 1;
+            let ok = self.cols.get(&(x, z)).is_some_and(|c| {
+                c.stage == Stage::Lit
+                    && (!self.maillage
+                        || (c
+                            .mesh_req
+                            .iter()
+                            .zip(&c.mesh_got)
+                            .all(|(a, b)| *b > 0 || *a == 0)
+                            && (c.dirty == 0 || c.mesh_got != [0; NS])))
+            });
+            if ok {
+                bilan.faits += 1;
+            } else if dist_principal < bilan.ready {
+                bilan.ready = dist_principal;
             }
         }
-        self.order = order;
-        self.charge = if total == 0 {
-            1.0
-        } else {
-            faits as f32 / total as f32
-        };
-        self.ready_radius = if ready == f32::MAX {
-            self.radius as f32 + 0.5
-        } else {
-            ready
-        };
     }
     fn rev_sum(&self, x: i32, z: i32) -> u32 {
         (0..9)
@@ -986,5 +1111,56 @@ mod tests {
                 .windows(2)
                 .all(|w| w[0].0 * w[0].0 + w[0].1 * w[0].1 <= w[1].0 * w[1].0 + w[1].1 * w[1].1));
         }
+    }
+
+    #[test]
+    fn stream_autour_charge_deux_centres_eloignes_et_decharge_les_anciens() {
+        let mut w = World::new_mode(7, Store::new(None), 1, false);
+        w.desactiver_maillage();
+        let c1 = (0.5f32, 0.5f32);
+        // 40 chunks plus loin : aucune colonne commune, au-delà du rayon de déchargement
+        let c2 = (40.5 * 32.0, 0.5);
+        let fin = std::time::Instant::now() + std::time::Duration::from_secs(40);
+        while std::time::Instant::now() < fin {
+            w.stream_autour(&[c1, c2]);
+            if w.loaded(0, 0) && w.loaded(40 * 32 + 1, 1) && w.ready_radius > 1.4 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(w.loaded(0, 0), "colonne du centre 1 prête");
+        assert!(w.loaded(40 * 32 + 1, 1), "colonne du centre 2 prête");
+        assert!(
+            w.ready_radius > 1.4,
+            "rayon prêt autour du centre principal"
+        );
+        let par_centre = ordre_colonnes(1).len();
+        assert!(
+            w.cols.len() <= 2 * par_centre,
+            "colonnes bornées par la réunion des deux rayons : {} (max {})",
+            w.cols.len(),
+            2 * par_centre
+        );
+        // dédoublonnage : deux joueurs dans le même chunk ne chargent qu'un seul rayon ;
+        // le centre parti est déchargé (ses colonnes en vol finissent puis disparaissent)
+        let c1b = (31.5f32, 31.5f32);
+        let fin = std::time::Instant::now() + std::time::Duration::from_secs(40);
+        while std::time::Instant::now() < fin {
+            w.stream_autour(&[c1, c1b]);
+            if !w.cols.contains_key(&(40, 0)) && w.cols.len() <= par_centre {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(
+            !w.cols.contains_key(&(40, 0)),
+            "la colonne du centre parti est déchargée"
+        );
+        assert!(
+            w.cols.len() <= par_centre,
+            "un seul rayon restant : {} (max {par_centre})",
+            w.cols.len()
+        );
+        assert!(w.loaded(31, 31), "le chunk du second centre reste prêt");
     }
 }
