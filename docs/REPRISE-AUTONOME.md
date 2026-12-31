@@ -1,118 +1,63 @@
 # Fiche de reprise autonome — FANAL
 
-Mise à jour après les lots F1 (audit réseau), F2 (validations réseau), F3
-(identité joueur et données persistantes séparées), l'optimisation petits PC sans
-carte graphique et la préparation de la release v1.7.1 — 31 décembre 2026. À lire en
-premier si la session est interrompue.
+Mise à jour après le lot G2 (fixtures durables de sauvegarde), la release v1.7.2 et
+l'intégration des lots F1 à F3 et de l'optimisation petits PC (v1.7.1) — 31 décembre
+2026. À lire en premier si la session est interrompue.
 
 ## 1. Branche
 
-`freebuff/0ceeca78f8d957b64a5c1200` (worktree de `/workspace/repo.git`). Les commits
-F1/F2 (`df0823c`), F3 (`4159538`), les docs de release v1.7.0 (`38b80db`) et
-l'optimisation petits PC / release v1.7.1 (au-dessus, voir `git log -6`) sont poussés
-sur cette branche. Le tag `v1.7.0` reste à `1ffa072` ; `main` était à `d9d5d0c` (commit
-du bot qui a mis `versions.json` à jour pour la release v1.7.0) avant la fusion
-`origin/main` dans la branche pour v1.7.1.
+`main` et `freebuff/ff20db03b8559143c296332e` sont alignés sur la release v1.7.2
+(poussés sur `origin`). `main` contenait déjà, avant G2 : F1/F2 (`df0823c`), F3
+(`4159538`), les docs de release v1.7.0 (`38b80db`), l'optimisation petits PC / v1.7.1
+(`1752fc1`), la fusion de `origin/main` (`965df5c`, tag `v1.7.1`) et la mise à jour
+`versions.json` 1.7.1 (`8147c6b`). Le lot G2 a été rejoué par-dessus en `9c48805` ; la
+préparation de la release v1.7.2 est le commit suivant (voir `git log -4`).
 
-## 2. HEAD et release
+## 2. HEAD et releases
 
-- Release **v1.7.1** : préparée le 31 décembre 2026 (paquet racine et `fanal-client`
-  en 1.7.1, notes `VERSIONS.md`/`actualites.json`/`outils/paquets/notes.md`, détail
-  `docs/PETITS-PC.md`). Les paquets Windows sont construits par le workflow `Paquets`
-  au tag `v1.7.1` ; état exact de la publication dans
-  `docs/PROGRESSION-AUTONOME.md` § « Optimisation petits PC… » et le présent §2 après
-  le retour du workflow.
-- Base release v1.7.0 : tag `v1.7.0` à `1ffa072` (« Corrige le nom d'étape YAML de la CI
-  et documente la release v1.7.0 ») ; `main` à `d9d5d0c` (« Met à jour versions.json
-  pour v1.7.0 », github-actions[bot]).
-- Lots F1/F2/F3 : commits sur la branche au-dessus de `1ffa072` (voir `git log -4`),
-  pas encore fusionnés dans `main`.
-- Release **v1.7.0** publiée (id `504260036`,
-  https://github.com/RudyOfficiel/Fanal-Voxel/releases/tag/v1.7.0, non brouillon,
-  dernière release) **avec ses 5 assets** publiés par `github-actions[bot]` :
-  `Fanal-Windows.exe` 4 704 940 o, `Fanal-Launcher-Windows.exe` 6 556 160 o,
-  `Fanal-1.7.0-windows-x64.zip` 3 977 665 o, `Fanal-site-1.7.0.zip` 2 035 517 o,
-  `versions.json` 30 175 o. Les runs `Paquets` (tag `52800597607`) et `Contrôles`
-  (`main`, `52800596346`) se sont exécutés et sont verts (débloqués vers 20:50 UTC).
-  `versions.json` sur `main` est en 1.7.0 (entrée 1.7.0 + bloc launcher 0.3.1).
+- Release **v1.7.2** : préparée le 31 décembre 2026 (paquets racine et `fanal-client`
+  en 1.7.2, notes `VERSIONS.md`/`actualites.json`/`outils/paquets/notes.md`). Le tag
+  `v1.7.2` est poussé ; le workflow `Paquets` construit, essaie et publie les paquets
+  Windows (5 assets) puis met à jour `versions.json` sur `main`.
+- Releases **v1.7.1** (tag `965df5c`) et **v1.7.0** (tag `1ffa072`) : publiées avec
+  leurs 5 assets par le workflow `Paquets` ; `versions.json` sur `main` était en 1.7.1
+  (`8147c6b`) avant la 1.7.2.
+- Lots F1/F2/F3 et optimisation petits PC : inclus dans `main` et dans la 1.7.2.
 - Windows, GPU, écran, audio absents de la VM : les paquets Windows officiels sont
   construits par le workflow distant ; aucune exécution réelle du jeu Windows ici.
 
 ## 3. État de l'arbre de travail
 
-Propre après le commit F3 (hors ce suivi). Aucun fichier ne doit traîner dans
-`git status --short` avant le lot suivant.
+Propre après le commit de release v1.7.2. Seules les modifications du prochain lot
+doivent apparaître dans `git status --short`.
 
 ## 4. Dernier lot terminé / validé
 
-- **F1 — Audit réseau réel** (`docs/AUDIT-RESEAU-F1.md`) : inventaire classé de tous
-  les éléments réseau, sans changement de protocole V2, de trame, de JSON, de
-  sauvegarde, de shader, de contrôle ni de gameplay.
-- **F2 — Autorité serveur et validation des entrées** : `appliquer_etat_local`,
-  `appliquer_etat`, `recevoir_bloc`, plafond de connexions en attente, délai
-  `Bonjour`, limiteur d'entrées ; 7 tests ajoutés ; 257 tests actifs avant F3.
-- **F3 — Identité joueur et données persistantes séparées** :
-  - nouveau `src/profil_joueur.rs` : `ProfilJoueur` (version, id, nom, position,
-    orientation, sac 36, main, équipement, santé, faim, souffle, fanal, morts) dans
-    `<monde>/joueurs/<uuid>.json`, écriture atomique `ecrire_atomique` + `.bak` ;
-    reprise du `.bak` si le fichier principal est illisible ; fichier d'une version
-    future ignoré sans écrasement ; assainissement des piles, de l'équipement, des
-    jauges, des angles et de la position ; identité UUID canonique validée (nom de
-    fichier sûr) ;
-  - identité stable sans toucher au protocole V2 : `identite_depuis_nom` dérive un
-    UUID déterministe (forme v5, FNV-1a 128 bits) du nom réseau nettoyé (≤ 20
-    caractères, sans contrôle, sans bords, insensible à la casse) ;
-  - `src/joueur.rs` : `accueillir_joueur_reseau` (slot réinitialisé sans héritage,
-    identité + profil chargé), `sauvegarder_profil_joueur`,
-    `sauvegarder_profils_reseau` ; `Game::save` écrit les profils actifs et intègre
-    leurs erreurs à `derniere_sauvegarde_ok` ; un monde solo ne crée pas `joueurs/` ;
-  - `src/session.rs` : accueil via `accueillir_joueur_reseau`, sauvegarde du profil à
-    la déconnexion avant `retirer_joueur_reseau` ; le serveur dédié partage
-    `SessionHote` et écrit dans `joueurs/` ; `monde.json` reste à 52 clés et contient
-    toujours le joueur 0 (y compris placeholder du serveur dédié, retrait à décider
-    en G1) ;
-  - **10 nouveaux tests** : 4 `profil_joueur::tests`, 4 `joueur::tests`,
-    1 `session::tests` (vrai invité réseau), 1 `serveur_dedie` (vrai processus
-    `fanal-server`, inventaire d'un invité sauvegardé) ;
-  - **Validé** : fmt 0 ; check workspace std + robot 0 ; clippy workspace std + robot
-    `-D warnings` 0 ; `outils/verifier-serveur.py` 0 ; `outils/site/verifier.py` 0 ; tests
-    std **267/267 verts** et tests robot **267/267 verts** par sous-ensembles (0 échec,
-    5 ignorés ; relances ciblées après des dépassements de délai de 30 s sous charge CPU
-    de la VM, détail dans `docs/PROGRESSION-AUTONOME.md`) ;
-  - **Limites assumées** : identité dérivée du nom (deux homonymes partagent un
-    profil, un changement de nom crée un nouveau profil, pas de secret ni de jeton de
-    reconnexion — F6), statistiques limitées à `deaths`, joueur 0 du serveur dédié
-    encore dans `Meta` (G1), tests réels UPnP/deux machines/Windows/charge non faits.
-  - Détail complet : `docs/JOUEURS-PERSISTANTS-F3.md`.
-- **Optimisation petits PC sans carte graphique (v1.7.1)** — `docs/PETITS-PC.md` :
-  - `crates/fanal-render/src/render.rs` : `ClasseCarte` (`Dediee`, `Integree`,
-    `Logiciel`) déduite du type wgpu et du nom de l'adaptateur ; sur carte intégrée ou
-    logicielle, MSAA 1 (scène rendue directement dans la texture résolue,
-    `resolve_target` absent, `StoreOp::Store`), cartes d'ombre 1024 au lieu de 2048,
-    flou lumineux 4 niveaux au lieu de 6 ; carte dédiée inchangée ; nouvelle passe de
-    profondeur simple (`depth_res1`, `DEPTH_SIMPLE_WGSL` sur `texture_depth_2d`,
-    validée par Naga) ; repli automatique sur l'adaptateur logiciel si aucune carte
-    n'est trouvée ; shaders existants et `Globals` inchangés ;
-  - `crates/fanal-client/src/app.rs` : `Settings::appliquer_petit_pc` (8 chunks, 6
-    simulation, finesse 75 %, sans ombres ni transparences, particules réduites,
-    entités 75 %, 60 FPS max, FPS réduits inactif), `appliquer_qualite_normale`,
-    `petit_pc`, `charger_pour_carte` (profil léger au premier lancement sur carte
-    faible, fichier `reglages.json` existant toujours respecté) ; boutons « Profil
-    petit PC » et « Qualité normale » dans Graphismes (panneau 196) ; F3 affiche
-    `MSAA n` ;
-  - **3 nouveaux tests** : 2 `fanal-render::render::tests` (classes/reglages, validation
-    Naga des shaders de profondeur) et 1 `fanal-client::app::tests` (profils et
-    préférences conservées), plus une extension de `reglages_json_abime_est_borne` ;
-  - **Validé** : fmt 0 ; check std+robot 0 ; clippy std+robot 0 ; scripts serveur et
-    site 0 ; **270 tests actifs verts** (std et robot, 0 échec, 5 ignorés) par
-    sous-ensembles (`--test-threads=1`) ;
-  - **Limites** : pas de GPU/écran/Windows dans la VM ; gain FPS réel non mesuré et
-    chemin sans MSAA non exécuté graphiquement localement (compilation + Naga + tests
-    unitaires seulement ; la CI robot/Windows l'exerce au prochain run).
+- **G2 — Fixtures durables de sauvegarde** (31 décembre 2026) : deux sauvegardes de
+  référence du format 1.7.0 sont versionnées dans `tests/fixtures/` :
+  `sauvegarde_p31c3` (monde « Sauvegarde P3.1-C3 », graine 7, une région, une colonne)
+  et `sauvegarde_p31c4` (monde « Sauvegarde P3.1-C4 », graine `fanal`, quatre colonnes
+  sur trois régions, phare généré en `(48, 90, -86)`). Provenance, empreintes SHA-256
+  et procédure de régénération dans `docs/G2-FIXTURES-DURABLES.md` et
+  `tests/fixtures/PROVENANCE.md`. `tests/fixtures_g2.rs` (3 tests actifs, sans variable
+  d'environnement ni ignoré) vérifie liste, empreintes, contenu, sauvegarde sur copie,
+  `monde.json.bak`, absence de `.tmp`/`.corrompu`, stabilité des régions et intégrité de
+  la fixture d'origine. Aucun code de production, format de sauvegarde, shader ni
+  protocole V2 modifié ; aucune dépendance ajoutée. Commit G2 `9c48805`, rejoué sur
+  `origin/main` (`8147c6b`).
+- **Release v1.7.2** : version technique (G2 + 1.7.1 + 1.7.0), paquets et `Cargo.lock`
+  en 1.7.2, notes FR/EN, `VERSIONS.md` (45 versions), `actualites.json`, launcher
+  inchangé (0.3.1), tag `v1.7.2` poussé pour le workflow `Paquets`.
+- Précédent : F1/F2 (`df0823c`), F3 (`4159538`), optimisation petits PC et release
+  v1.7.1 (`1752fc1`, fusion `965df5c`), release v1.7.0 (`1ffa072`) ; détail dans
+  `docs/PROGRESSION-AUTONOME.md`, `docs/AUDIT-RESEAU-F1.md`,
+  `docs/JOUEURS-PERSISTANTS-F3.md` et `docs/PETITS-PC.md`.
 
 ## 5. Lot en cours
 
 Aucun. Prochain lot : **F4 — chargement des chunks autour de plusieurs joueurs**.
+G2 a été exécuté hors ordre, avant F4 ; G1 (audit des sauvegardes et politique de
+version) et G3 (écriture robuste et mesure des sauvegardes) restent TODO.
 
 ## 6. Objectif exact du prochain lot (F4)
 
@@ -125,15 +70,19 @@ protocole V2. Ajouter des tests avec deux joueurs éloignés et documenter les l
 Ne pas toucher aux shaders, contrôles ni au gameplay. Mettre à jour
 `docs/PROGRESSION-AUTONOME.md`, `ROADMAP` et `REPRISE`.
 
-## 7. Fichiers touchés par F3
+## 7. Fichiers touchés par G2 et la release v1.7.2
 
-- Nouveaux : `src/profil_joueur.rs`, `docs/JOUEURS-PERSISTANTS-F3.md`.
-- Modifiés : `src/lib.rs`, `src/joueur.rs`, `src/game.rs`, `src/session.rs`,
-  `tests/serveur_dedie.rs`, `docs/ARCHITECTURE.md`, `docs/PROGRESSION-AUTONOME.md`,
-  `docs/ROADMAP-AUTONOME.md`, `docs/REPRISE-AUTONOME.md`, `RAPPORT-MULTIJOUEUR.md`.
-- Inchangés volontairement : `src/etat_partie.rs` (`Meta` 52 clés), formats
-  `monde.json`/`FANALRG1`, `src/reseau.rs` et protocole V2, shaders, contrôles,
-  gameplay.
+- G2 (commit `9c48805`) : `tests/fixtures/sauvegarde_p31c3/**`,
+  `tests/fixtures/sauvegarde_p31c4/**`, `tests/fixtures/PROVENANCE.md`,
+  `tests/fixtures_g2.rs`, `docs/G2-FIXTURES-DURABLES.md`, `.gitattributes`
+  (`*.fnl binary`), `docs/ARCHITECTURE.md`, `docs/TESTS.md`.
+- Release v1.7.2 : `Cargo.toml`, `crates/fanal-client/Cargo.toml`, `Cargo.lock`,
+  `VERSIONS.md`, `actualites.json`, `outils/paquets/notes.md`,
+  `src/etat_partie.rs` et `tests/meta_p31f3.rs` (tests figés sur la version courante,
+  passés à 1.7.2), `docs/G2-FIXTURES-DURABLES.md`, `docs/ROADMAP-AUTONOME.md`,
+  `docs/PROGRESSION-AUTONOME.md`, `docs/REPRISE-AUTONOME.md`.
+- Inchangés volontairement : le reste de `src/`, `crates/*/src/`, `launcher/`, formats
+  `monde.json` (52 clés) et `FANALRG1`, protocole V2, shaders, contrôles, gameplay.
 
 ## 8. Tests à relancer
 
@@ -149,15 +98,19 @@ cargo test --workspace --locked --features robot
 cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo clippy --workspace --locked --all-targets --features robot -- -D warnings
 cargo test --locked --test serveur_dedie
+cargo test --locked --test fixtures_g2
 python3 outils/verifier-serveur.py
 python3 outils/site/verifier.py
 ```
 
-Attendu : 270 tests actifs, 0 échec, 5 ignorés (std et robot) ; scripts code 0.
-Répartition : lib `fanal` 107, client 23, `fanal-core` 19, launcher 23,
-`fanal-protocol` 53, `fanal-render` 7, `fanal-world` 13, intégrations 25.
-Si la VM est chargée (constaté le 30 décembre 2026), les tests de génération de
-colonnes peuvent dépasser leurs délais internes de 30 s en parallèle
+Attendu (référence sur `main` + 3 tests G2) : 273 tests actifs, 0 échec, 5 ignorés
+(std et robot) ; scripts code 0. Répartition : lib `fanal` 107, client 23,
+`fanal-core` 19, launcher 23, `fanal-protocol` 53, `fanal-render` 7, `fanal-world` 13,
+intégrations 28 (`meta_p31f3` 1, `monde_p31c4` 11, `protocole` 6, `sauvegarde_p31c3`
+1 + 2 ignorés, `sauvegarde_p31c4` 1 + 2 ignorés, `serveur_dedie` 5, `fixtures_g2` 3) ;
+1 ignoré `bench_monde`.
+Si la VM est chargée (constaté le 30 et le 31 décembre 2026), les tests de génération
+de colonnes peuvent dépasser leurs délais internes de 30 s en parallèle
 (`serveur_dedie`, `sauvegarde_p31c4`) : lancer les sous-ensembles avec
 `-- --test-threads=1` et relancer seul le test concerné. Commandes de validation
 séparées utilisées : `cargo test --locked --lib -- --test-threads=1`,
@@ -166,16 +119,20 @@ séparées utilisées : `cargo test --locked --lib -- --test-threads=1`,
 
 ## 9. Problèmes connus
 
-- GitHub Actions : la file d'attente des runners s'est débloquée le 30 décembre 2026
-  vers 20:50 UTC ; les runs `Paquets` (`52800597607`) et `Contrôles`
-  (`52800596346`) sont verts et la release v1.7.0 est complète.
 - Pas de GPU, pas d'affichage, pas d'audio, pas de Windows : validation visuelle/GPU et
   Windows impossibles localement.
 - ALSA système absente : le client Linux exige l'ALSA locale ; le serveur s'en passe.
+  Dans le bac à sable de la session du 31 décembre 2026 (soir), l'ALSA locale n'était
+  pas installée : seuls les tests ciblés sans ALSA ont été relancés localement.
 - `target/` n'est pas conservé entre sessions : recompiler après restauration.
-- Limites réseau restantes détaillées dans `docs/AUDIT-RESEAU-F1.md` §3 ; limites F3
-  dans `docs/JOUEURS-PERSISTANTS-F3.md` ; limites de l'optimisation petits PC dans
+- Limites réseau restantes dans `docs/AUDIT-RESEAU-F1.md` §3 ; limites F3 dans
+  `docs/JOUEURS-PERSISTANTS-F3.md` ; limites de l'optimisation petits PC dans
   `docs/PETITS-PC.md` (gain FPS non mesuré, pas de GPU Windows local).
+- Fixtures G2 : références reproductibles du format 1.7.0 (aucune sauvegarde
+  historique antérieure disponible) ; l'ordre des colonnes de `regions/r.0.0.fnl` de C4
+  dépend d'une `HashMap` (comparer le contenu par coordonnées, jamais les octets de ce
+  fichier) ; champs non exercés (objets au sol, bêtes, barques, mélodies, cadres,
+  balises, `Drop.v`) couverts par les tests JSON de `src/etat_partie.rs`.
 
 ## 10. Décisions déjà prises
 
@@ -185,9 +142,6 @@ séparées utilisées : `cargo test --locked --lib -- --test-threads=1`,
   identité UUID dérivée du nom car le protocole V2 n'a pas de champ d'identité ;
   sauvegarde à la déconnexion et dans `Game::save` ; échec d'écriture = sauvegarde en
   échec. Services et dépendances inchangés.
-- Release v1.7.0 terminée par le workflow standard (`Paquets` a publié les 5 assets
-  et poussé `versions.json` sur `main`, commit `d9d5d0c`) ; aucune modification de
-  `main` ni du tag par la mission ; les lots F1/F2/F3 restent sur la branche.
 - v1.7.1 (petits PC) : classement de carte par type wgpu + nom ; sur carte intégrée
   ou logicielle MSAA 1, ombres 1024 et flou 4 niveaux sans toucher aux shaders
   existants ; repli logiciel automatique ; profil léger au premier lancement
@@ -196,19 +150,27 @@ séparées utilisées : `cargo test --locked --lib -- --test-threads=1`,
   protocole V2 et gameplay inchangés. `origin/main` est fusionné dans la branche
   avant le tag pour que le workflow puisse pousser `versions.json` sur `main` en
   avance rapide.
-- Ne pas modifier `Meta`/`Beast`/`Drop` sans politique de version (G1) ; pas de
-  `git add .`, pas de reset destructif.
+- G2 : fixtures durables dans `tests/fixtures/` (`sauvegarde_p31c3`,
+  `sauvegarde_p31c4`), provenance et SHA-256 dans `docs/G2-FIXTURES-DURABLES.md`,
+  test `tests/fixtures_g2.rs` sans variable d'environnement ; `*.fnl binary` dans
+  `.gitattributes` ; comparaison des colonnes par coordonnées ; aucun code de
+  production, format ni protocole modifié.
+- Release v1.7.2 : version technique (G2 + 1.7.1 + 1.7.0), patch après la 1.7.1 ;
+  `VERSIONS.md` fournit le titre et les notes à `versions.py` ; le workflow `Paquets`
+  publie les 5 assets et pousse `versions.json` sur `main` ; launcher 0.3.1 inchangé.
+- Ne pas modifier `Meta`/`Beast`/`Drop` sans politique de version (G1) ; pas de reset
+  destructif, ne pas réécrire l'historique poussé.
 
 ## 11. Prochaine commande utile
 
 `git log -8 --oneline && git status --short`, puis lire `docs/ROADMAP-AUTONOME.md` §8,
-`docs/PETITS-PC.md`, `docs/JOUEURS-PERSISTANTS-F3.md` et ouvrir `src/game.rs` /
-`src/world.rs`.
+`docs/G2-FIXTURES-DURABLES.md`, `docs/AUDIT-ARCHITECTURE-MULTIJOUEUR.md` §5.2 et §5.7,
+et ouvrir `src/game.rs`, `src/world.rs`, `src/serveur.rs`.
 
 ## 12. Prochaine étape après F4
 
 F5 (synchronisation des chunks/snapshots mesurée), F6 (déconnexion / reconnexion /
-robustesse, plafond `buf_out`, inactivité, identité opaque), puis G1–G3 (sauvegardes,
-fixtures, écriture robuste, retrait éventuel du joueur 0 du serveur dédié), H/I
-(benchmarks, charge), J/K/L (qualité, config, CI/distribution), M1 (validation finale
-et rapport honnête).
+robustesse, plafond `buf_out`, inactivité, identité opaque), puis G1 et G3
+(sauvegardes : audit et politique de version, écriture robuste et mesures ; G2 fait),
+H/I (benchmarks, charge), J/K/L (qualité, config, CI/distribution), M1 (validation
+finale et rapport honnête).

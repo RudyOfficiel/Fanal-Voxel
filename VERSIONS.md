@@ -2,7 +2,7 @@
 
 Départ du défi : **23 décembre 2026, 13:34:00** (heure de Paris). Échéance : 18:34:00.
 
-Cet historique garde les **44 versions** publiées (v0.1.0 → v1.7.1) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
+Cet historique garde les **45 versions** publiées (v0.1.0 → v1.7.2) : pour chacune, ce que le joueur voyait de nouveau, l'heure du jalon et les défauts connus à ce moment-là. Les entrées ne sont pas réécrites quand une version ultérieure corrige un défaut : elles disent ce qui était vrai à leur date.
 
 Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'architecture](docs/ARCHITECTURE.md), [les tests](docs/TESTS.md) et le [rapport d'analyse](RAPPORT-ANALYSE.md). Les images de référence sont dans [`captures/`](captures/).
 
@@ -363,3 +363,12 @@ Pour découvrir le jeu actuel, voir le [README](README.md) (avec captures), [l'a
 - **Inchangé** : gameplay, contrôles, protocole V2, sauvegardes (`monde.json` 52 clés, `FANALRG1`), shaders existants, formats et launcher 0.3.1. Les lots F1 à F3 (audit réseau, validations, profils persistants) restent inclus.
 - **Limites connues** : aucun GPU, écran ni Windows dans l'environnement de développement ; le gain réel en images par seconde n'a pas été mesuré sur une vraie carte intégrée et le nouveau chemin sans MSAA est validé par compilation et tests unitaires, pas par une exécution graphique locale.
 - **Vérifications** : formatage, vérification et Clippy du workspace (standard et robot), 270 tests workspace verts (standard et robot, 5 ignorés), vérification du serveur et du site.
+
+## v1.7.2 — Fixtures durables de sauvegarde
+
+- **Date** : 31 décembre 2026 (hors défi)
+- **Jeu 1.7.2** : version technique. Aucune règle de jeu, aucun contrôle, aucun format de sauvegarde, aucun shader et aucun protocole ne changent ; le gameplay reste celui de la 1.7.1 (et de la 1.6.0).
+- **Sauvegardes de référence durables (lot G2)** : deux sauvegardes complètes du format 1.7.0 sont versionnées dans `tests/fixtures/` : `sauvegarde_p31c3` (monde « Sauvegarde P3.1-C3 », graine 7, une région, une colonne) et `sauvegarde_p31c4` (monde « Sauvegarde P3.1-C4 », graine `fanal`, quatre colonnes sur trois régions, phare généré). Le test `tests/fixtures_g2.rs` les relit et les sauvegarde sur copie à chaque `cargo test` : empreintes SHA-256, contenu (blocs, coffre, fourneau, sac, équipement, néf, foyer du phare), absence de fichier temporaire ou en quarantaine et stabilité des régions. Provenance, empreintes et régénération : `docs/G2-FIXTURES-DURABLES.md`.
+- **Inchangé** : `monde.json` (52 clés), régions `FANALRG1`, protocole V2, shaders, contrôles, gameplay, launcher 0.3.1. Les lots F1 à F3 (audit réseau, validations, profils persistants) et l'optimisation petits PC de la 1.7.1 restent inclus ; le serveur dédié reste indépendant (1.7.0).
+- **Limites connues** : fixtures créées par le code 1.7.0 du dépôt (références reproductibles, pas des sauvegardes historiques antérieures) ; champs non exercés (objets au sol, bêtes, barques, mélodies, cadres, balises) couverts par les tests JSON existants ; pas de GPU, d'écran ni de Windows dans l'environnement de développement, le client n'a pas été exécuté graphiquement.
+- **Vérifications** : formatage, Clippy ciblé `fanal`, `tests/fixtures_g2.rs` (3 tests), `meta_p31f3`, `protocole`, `sauvegarde_p31c3` et `sauvegarde_p31c4`, `fanal --lib` (107 tests), `fanal-world` (13 tests), tests du launcher, vérification du serveur et du site ; validation complète du workspace par la CI et le workflow `Paquets`.

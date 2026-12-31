@@ -6,6 +6,10 @@ aucun protocole et aucun shader ne sont modifiés : le lot ajoute deux sauvegard
 référence versionnées dans le dépôt, un test d'intégration automatique et la présente
 documentation de provenance.
 
+**Intégration** : commit G2 `9c48805`, rejoué sur `origin/main` (`8147c6b`, v1.7.1) le
+31 décembre 2026, puis publié dans la release technique **v1.7.2** (paquet 1.7.2).
+Aucun contenu des fixtures n'est modifié par ce rejeu.
+
 ## 1. État avant G2
 
 - `tests/sauvegarde_p31c3.rs` et `tests/sauvegarde_p31c4.rs` vérifient l'aller-retour
@@ -174,6 +178,10 @@ Le SHA-256 est calculé par une petite fonction locale au fichier de test (aucun
 dépendance ajoutée), d'abord vérifiée sur les vecteurs connus de la chaîne vide et de
 `"abc"`.
 
+Lorsqu'une copie est sauvegardée, `monde.json` de la copie passe à la version du paquet
+courant (`env!("CARGO_PKG_VERSION")`, `1.7.2` pour la release) ; la fixture versionnée
+garde `version = "1.7.0"` et n'est jamais modifiée.
+
 Les quatre outils manuels ignorés existants (`reference_p31c3_creer`,
 `reference_p31c3_relire`, `reference_p31c4_creer`, `reference_p31c4_relire`) restent
 inchangés et disponibles pour créer ou relire une référence externe.
@@ -209,26 +217,31 @@ nommer un nouveau dossier plutôt que d'écraser une fixture existante.
 
 Environnement : Linux x86_64, 2 vCPU, 3 Gio de RAM, Rust 1.101.0, sans GPU ni ALSA
 système. Les tests ciblés ci-dessous compilent le paquet racine `fanal` et `fanal-world`
-sans dépendance graphique.
+sans dépendance graphique. Rejeu sur `origin/main` (`8147c6b`) + G2, paquet `fanal`
+**1.7.2**, le 31 décembre 2026 :
 
 | Commande | Code | Résultat |
 |---|---:|---|
-| `cargo test --locked --test fixtures_g2` | 0 | 3 passés, 0 échec, 0 ignoré (11,92 s) |
+| `cargo test --locked --test fixtures_g2` | 0 | 3 passés, 0 échec, 0 ignoré (10,78 s) |
 | `cargo test --locked --test sauvegarde_p31c3 --test sauvegarde_p31c4` | 0 | C3 : 1 passé, 2 ignorés ; C4 : 1 passé, 2 ignorés |
 | `cargo test --locked --test protocole` | 0 | 6 passés, 0 échec |
 | `cargo test --locked --test meta_p31f3` | 0 | 1 passé, 0 échec |
-| `cargo test --locked -p fanal --lib` | 0 | 91 passés, 0 échec |
+| `cargo test --locked -p fanal --lib -- --test-threads=1` | 0 | 107 passés, 0 échec |
 | `cargo test --locked -p fanal-world` | 0 | 13 passés, 0 échec |
+| `cargo test --locked -p fanal-launcher` | 0 | 23 passés, 0 échec |
 | `cargo fmt --all -- --check` | 0 | aucun écart |
 | `cargo clippy --locked -p fanal --all-targets -- -D warnings` | 0 | aucun avertissement |
 | `python3 outils/verifier-serveur.py` | 0 | 25 paquets, interdits absents |
+| `python3 outils/site/verifier.py` | 0 | 5 boutons, 10 images, 9 questions FAQ, 127 glyphes |
 
 Non relancés dans cette session : tests du workspace complet (`fanal-client`,
-`fanal-render`, `fanal-launcher`) faute d'ALSA système et de GPU dans le bac à sable ;
+`fanal-render`) faute d'ALSA système et de GPU dans le bac à sable ;
 `tests/serveur_dedie.rs` et les scénarios robot, non touchés par le lot. Aucun code de
-production n'est modifié, donc le graphe, les binaires et le protocole V2 restent ceux
-validés aux lots précédents (`VERSION_PROTOCOLE = 2` inchangé, `git diff` vide sur
-`crates/`, `src/`, `Cargo.toml`, `Cargo.lock`).
+production n'est modifié par G2 ; pour la release v1.7.2, seuls les numéros de version
+(`Cargo.toml`, `crates/fanal-client/Cargo.toml`, `Cargo.lock`) et les tests figés sur la
+version courante (`src/etat_partie.rs`, `tests/meta_p31f3.rs`, passés à `1.7.2`)
+changent. Le graphe, les binaires et le protocole V2 restent ceux validés aux lots
+précédents (`VERSION_PROTOCOLE = 2` inchangé, `monde.json` 52 clés, `FANALRG1`).
 
 ## 8. Fichiers ajoutés ou modifiés
 
@@ -241,4 +254,7 @@ validés aux lots précédents (`VERSION_PROTOCOLE = 2` inchangé, `git diff` vi
 - `docs/ROADMAP-AUTONOME.md`, `docs/PROGRESSION-AUTONOME.md`, `docs/REPRISE-AUTONOME.md`,
   `docs/ARCHITECTURE.md`, `docs/TESTS.md` (suivi et références)
 
-Aucun commit n'est créé par ce lot (aucun commit demandé).
+Commit G2 : `9c48805` (« Ajoute les fixtures durables de sauvegarde (G2) »), rejoué sur
+`origin/main` (`8147c6b`, v1.7.1) le 31 décembre 2026, puis publié dans la release
+technique **v1.7.2** (`Cargo.toml`, `crates/fanal-client/Cargo.toml` et `Cargo.lock` en
+1.7.2, `VERSIONS.md`, `actualites.json`, `outils/paquets/notes.md`).

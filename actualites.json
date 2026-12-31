@@ -2,6 +2,13 @@
   "schema": 1,
   "entrees": [
     {
+      "id": "v1.7.2-fixtures-durables",
+      "date": "2026-12-31",
+      "titre": "FANAL v1.7.2 : sauvegardes de référence durables",
+      "version": "1.7.2",
+      "texte": "Une version technique consacrée à la fiabilité des sauvegardes.\n\nDeux sauvegardes complètes de référence du format 1.7.0 entrent dans le dépôt : une sauvegarde simple (une région, une colonne) et une sauvegarde à quatre colonnes sur trois régions avec un phare généré. Un test automatique les relit et les sauvegarde sur copie à chaque campagne de tests : empreintes SHA-256, blocs, coffre, fourneau, sac, équipement, néf et foyer du phare vérifiés, aucun fichier temporaire ni en quarantaine, régions stables. La provenance et la procédure de régénération sont documentées.\n\nAucune règle de jeu, aucun contrôle, aucun format de sauvegarde, aucun shader et aucun protocole ne changent. La 1.7.1 reste incluse (rendu allégé sur les petits PC, lots F1 à F3) ainsi que la 1.7.0 (serveur dédié indépendant et client séparé). Le launcher reste en 0.3.1."
+    },
+    {
       "id": "v1.7.1-petits-pc",
       "date": "2026-12-31",
       "titre": "FANAL v1.7.1 : plus léger sur les petits PC",

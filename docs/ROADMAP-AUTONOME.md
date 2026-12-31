@@ -89,7 +89,7 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
 | F5 | Synchronisation des chunks et snapshots (mesurée) | TODO | |
 | F6 | Déconnexion / reconnexion / tests de robustesse réseau | TODO | |
 | G1 | Audit des sauvegardes et politique de version | TODO | |
-| G2 | Fixtures durables (provenance documentée) | TODO | |
+| G2 | Fixtures durables (provenance documentée) | VALIDE | `docs/G2-FIXTURES-DURABLES.md` ; `tests/fixtures/sauvegarde_p31c3` et `sauvegarde_p31c4` (format 1.7.0, SHA-256 épinglés) ; `tests/fixtures_g2.rs` 3 tests ; aucun code de production, format ni protocole modifié |
 | G3 | Écriture robuste et mesure des sauvegardes | TODO | |
 | H1 | Instrumentation client (FPS, temps de frame, chunks, maillage, réseau) | TODO | |
 | H2 | Benchmarks reproductibles CPU/serveur et baseline mesurée | TODO | |
@@ -179,6 +179,12 @@ sont vérifiés par des commandes réelles (voir `PROGRESSION-AUTONOME.md`).
   changement de nom crée un nouveau profil, pas de jeton de reconnexion (F6). Un serveur
   dédié garde le joueur 0 inactif dans `Meta` pour compatibilité (retrait à décider en
   G1) et écrit les joueurs réseau dans `joueurs/`.
+- G2 : fixtures durables dans `tests/fixtures/` (`sauvegarde_p31c3`, `sauvegarde_p31c4`),
+  références reproductibles du format 1.7.0 avec provenance et empreintes SHA-256 dans
+  `docs/G2-FIXTURES-DURABLES.md` ; test `tests/fixtures_g2.rs` (3 tests, sans variable
+  d'environnement ni test ignoré) ; `*.fnl binary` dans `.gitattributes` ; aucun code de
+  production, format de sauvegarde ni protocole V2 modifié. Lot exécuté hors ordre
+  (avant F4), publié dans la release technique v1.7.2 ; le prochain lot reste F4.
 
 ## 8. Prochaine action exacte
 
@@ -199,3 +205,9 @@ préparée le 31 décembre 2026 : rendu allégé sur carte intégrée ou logicie
 ombres 1024, flou 4 niveaux), repli logiciel automatique, profil léger au premier
 lancement et boutons « Profil petit PC » / « Qualité normale » dans Graphismes.
 Aucun shader existant, format de sauvegarde ni protocole V2 modifié.
+
+Le lot **G2** (fixtures durables de sauvegarde, provenance documentée), exécuté hors
+ordre le 31 décembre 2026, est inclus dans la release technique **v1.7.2** : deux
+sauvegardes de référence du format 1.7.0, le test `tests/fixtures_g2.rs` et leur
+documentation. Aucun gameplay, format, shader ni protocole V2 modifié. Le prochain lot
+reste **F4**.

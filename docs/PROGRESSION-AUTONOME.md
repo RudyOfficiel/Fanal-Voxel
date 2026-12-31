@@ -464,3 +464,75 @@ export PATH="$HOME/.cargo/bin:$PATH" \
   workflows distants `Paquets` et la fumée robot de la CI les exercent).
 - **Suite** : release v1.7.1 poussée sur le tag `v1.7.1` (workflow `Paquets`), puis
   F4 (inchangé).
+
+## G2 — Fixtures durables de sauvegarde — VALIDE (31 décembre 2026)
+
+- **Demande du joueur** : passer au lot G2 (fixtures durables, provenance documentée)
+  en suivant la feuille de route, sans casser les formats existants ni le protocole V2.
+  Lot exécuté hors ordre, avant F4.
+- **Fixtures livrées** (`tests/fixtures/`, format 1.7.0 : `monde.json` 52 clés,
+  régions `FANALRG1`) :
+  - `sauvegarde_p31c3/` : monde « Sauvegarde P3.1-C3 », graine 7, `monde.json`
+    6 983 o, une région `r.0.0.fnl` 13 115 o, colonne `(0, 0)` ;
+  - `sauvegarde_p31c4/` : monde « Sauvegarde P3.1-C4 », graine `fanal`, `monde.json`
+    6 994 o, trois régions (`r.-1.0.fnl`, `r.0.-1.fnl`, `r.0.0.fnl`), quatre colonnes
+    `(-1, 0)`, `(1, -3)`, `(0, 0)`, `(1, 1)`, foyer du premier phare en `(48, 90, -86)` ;
+  - générateurs : tests manuels ignorés existants `reference_p31c3_creer` et
+    `reference_p31c4_creer`, sans retouche des fichiers produits, au commit `1ffa072`
+    (paquet 1.7.0). Empreintes SHA-256 épinglées dans `tests/fixtures/PROVENANCE.md`,
+    `docs/G2-FIXTURES-DURABLES.md` et `tests/fixtures_g2.rs`.
+- **Tests actifs ajoutés** (`tests/fixtures_g2.rs`, 3 tests, sans variable
+  d'environnement ni `#[ignore]`) : `fixtures_durables_empreintes_provenance_et_colonnes`,
+  `fixture_c3_relue_verifiee_et_stable`, `fixture_c4_relue_verifiee_et_stable` ; copies
+  temporaires uniquement, contrôle `monde.json.bak` identique, absence de `.tmp` ou
+  `.corrompu`, stabilité des régions, fixture d'origine inchangée, `monde.json` de la
+  copie sauvé à la version courante (`env!("CARGO_PKG_VERSION")`), comparaison des
+  colonnes par coordonnées (l'ordre dans un fichier multi-colonnes dépend d'une
+  `HashMap`).
+- **Documentation** : `docs/G2-FIXTURES-DURABLES.md` (provenance, contenu, empreintes,
+  limites, régénération, validation), `tests/fixtures/PROVENANCE.md`,
+  `.gitattributes` (`*.fnl binary`), `docs/ARCHITECTURE.md`, `docs/TESTS.md`.
+- **Inchangé** : aucun code de production, aucun format de sauvegarde, aucun shader,
+  aucun protocole (`VERSION_PROTOCOLE = 2`), aucune dépendance ajoutée.
+- **Commit G2** : `9c48805` — « Ajoute les fixtures durables de sauvegarde (G2) »,
+  rejoué sur `origin/main` (`8147c6b`, v1.7.1) après fusion des lots F1 à F3 et de
+  l'optimisation petits PC.
+- **Limites** : références reproductibles 1.7.0, pas des sauvegardes historiques
+  antérieures ; champs non exercés (objets au sol, bêtes, barques, mélodies, cadres,
+  balises, `Drop.v`) couverts par les tests JSON de `src/etat_partie.rs` ; tests du
+  workspace complet non relancés dans cette session (ALSA système absente), validés
+  par la CI et le workflow `Paquets`.
+
+## Release v1.7.2 — préparation et publication (31 décembre 2026)
+
+- **Demande du joueur** : committer et pousser tout le lot G2, puis publier une release.
+- **Version** : paquets racine et `fanal-client` en **1.7.2** (`Cargo.lock` aligné),
+  `VERSIONS.md` (entrée v1.7.2, 45 versions), `actualites.json`
+  (`v1.7.2-fixtures-durables`), `outils/paquets/notes.md` (FR + EN). Launcher inchangé
+  (0.3.1).
+- **Contenu** : 1.7.2 technique = G2 (fixtures durables et test associé) + tout 1.7.1
+  (petits PC, lots F1 à F3) + 1.7.0 (serveur indépendant, client séparé). Aucun
+  changement de gameplay, de contrôle, de format de sauvegarde, de shader ni de
+  protocole V2.
+- **Tests figés sur la version courante** : `src/etat_partie.rs` et
+  `tests/meta_p31f3.rs` passent leurs attentes de `1.7.1` à `1.7.2`, comme lors de la
+  préparation de la 1.7.1 ; aucune autre assertion modifiée.
+- **Validation locale (VM Linux, 31 décembre 2026)** :
+  - `cargo fmt --all -- --check` : code 0.
+  - `cargo clippy --locked -p fanal --all-targets -- -D warnings` : code 0.
+  - `cargo test --locked --test fixtures_g2` : code 0, 3 passés (10,78 s).
+  - `cargo test --locked --test sauvegarde_p31c3 --test sauvegarde_p31c4 --test
+    meta_p31f3 --test protocole` : code 0, C3 1 passé + 2 ignorés, C4 1 passé +
+    2 ignorés, `meta_p31f3` 1 passé, `protocole` 6 passés.
+  - `cargo test --locked -p fanal --lib -- --test-threads=1` : code 0, 107 passés.
+  - `cargo test --locked -p fanal-world` : code 0, 13 passés.
+  - `cargo test --locked -p fanal-launcher` : code 0, 23 passés.
+  - `python3 outils/verifier-serveur.py` : code 0 (25 paquets, interdits absents) ;
+    `python3 outils/site/verifier.py` : code 0 (127 glyphes, 2100 Ko).
+  - Non relancés localement : workspace complet (`fanal-client`, `fanal-render`),
+    faute d'ALSA système et de GPU dans le bac à sable ; la CI et le workflow
+    `Paquets` les exercent.
+- **Publication** : commit de release v1.7.2 poussé sur la branche et `main` (avance
+  rapide), tag `v1.7.2` poussé ; le workflow `Paquets` construit et essaie les paquets
+  Windows, publie les 5 assets et met à jour `versions.json` sur `main`.
+- **Suite** : lot F4 (inchangé).
